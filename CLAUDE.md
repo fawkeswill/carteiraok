@@ -1,0 +1,77 @@
+# Carteiraok – guia do projeto para o Claude Code
+
+Leia este arquivo inteiro antes de mexer no código.
+
+## O negócio
+
+**Carteiraok** é um produto da **Visão e Comando** (mesma marca-mãe do Visaolance). Nome escolhido pelo dono em 01/12/2026; Instagram e domínio carteiraok.com.br já são dele. O nome provisório "Comando7" foi descartado.
+
+Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comerciante, quem tem empresa): o bolso dele e o caixa das empresas no mesmo lugar, sem misturar. O cliente manda nota, comprovante, fatura do cartão ou extrato pelo WhatsApp (depois também por e-mail) e a IA lança tudo. O resultado é simples: quanto entrou, quanto saiu, quanto sobrou e quanto já está comprometido nos próximos meses.
+
+- Dono: Ronielson (empresário, não é programador: explique em português simples, sem jargão). Ele quer que o Claude atue como **especialista** no projeto inteiro, concordando e discordando com franqueza.
+- Idioma: tudo em português do Brasil (interface, mensagens, comentários, commits).
+- Duas pessoas lançam na mesma conta (ex.: o casal). Cada lançamento guarda quem lançou.
+- Primeiro usuário: o próprio dono, com os dados reais.
+
+## Modelo de referência: a planilha do dono
+
+`~/Downloads/Controle_FinanceiroRoni.xlsx` (não versionar: são dados pessoais).
+- Aba **Lançar**: meses nas colunas; ENTRADAS e DESPESAS em grupos com subgrupos (Moradia, Automóvel, Limpeza, Estudos, Família, Bancos, Cartões...); o dia de vencimento vem no nome ("Diarista (10)", "Prestação (5)"); no fim, diferença antes de investir, investimentos, resultado e acumulado.
+- **Uma aba por cartão**, com o nome feito de emissor + final + dia de vencimento ("I4443-5"). Cada compra é uma linha com **Quem** (Roni, Fawkes, Brake: pessoa ou empresa) e Tipo, e as parcelas se espalham pelos meses seguintes. A primeira linha soma quanto já está comprometido em cada mês.
+- Grupo **Retornos**: o que as empresas ou outras pessoas devem devolver (gasto da empresa no cartão pessoal).
+- A planilha está desatualizada e cheia de #REF!. Isso prova que a dor está em preencher, não no relatório.
+
+## Decisões de produto (não desfazer sem motivo)
+
+1. **A primeira tela é simples** (entrou, saiu, sobrou, comprometido nos cartões). A grade estilo planilha (meses × grupos que abrem e fecham) é a "Visão do ano", para os metódicos.
+2. **Contas fixas se repetem sozinhas** (recorrentes, com dia de vencimento), e o app só pede confirmação. Isso tira a maior parte do trabalho de preencher.
+3. **Cartão**: compra parcelada vira N lançamentos, um em cada fatura. O total da fatura do mês é a soma do que cai nela. Fechamento e vencimento ficam no cadastro do cartão.
+4. **"Quem" (titular)** em cada lançamento: a pessoa ou a empresa. Gasto de empresa em meio de pagamento pessoal gera "a receber da empresa" (os Retornos).
+5. **Bancos**: na primeira versão, pelo envio do extrato (PDF, OFX ou CSV). Open Finance só via agregador pago, e só quando houver clientes pagando por isso.
+6. **Guardar só o necessário**: do cartão só os 4 últimos dígitos; nunca número completo, CVV, senha ou dados de acesso ao banco. O arquivo enviado (fatura, extrato, nota) é apagado depois de lido; ficam os lançamentos. Valor sempre em **centavos (inteiro)**, nunca em ponto flutuante.
+
+## Escopo da 0.1 (fase 1)
+
+- Cadastro com login e senha, convite da segunda pessoa.
+- Grupos e subgrupos prontos (modelo baseado na planilha), editáveis.
+- Titulares (pessoas e empresas), meios de pagamento (banco, cartão com final e dias, dinheiro).
+- Lançamento manual rápido + recorrentes + parcelas no cartão.
+- Lançamento pelo WhatsApp: texto, áudio, foto de nota, PDF de fatura (IA = Gemini, saída JSON com `responseSchema`), sempre com confirmação antes de gravar.
+- Visão do mês e Visão do ano (estilo planilha).
+- Fase 2: extratos dos bancos e saldo por conta, e-mail de encaminhamento, importar a planilha antiga. Fase 3: projeções, análises, sugestões.
+
+## Arquitetura
+
+- **WordPress próprio** em carteiraok.com.br, na mesma Hostinger do Visaolance (decisão do dono, 01/12/2026), separado do visaoecomando.com.br para isolar dados financeiros e falhas.
+- Plugin `carteiraok/` (pasta que vai para `wp-content/plugins/carteiraok`), classes `Carteiraok_*`, tabelas `wp_carteiraok_*`, opção `carteiraok_config`.
+- Reaproveitar do Visaolance (`~/Documents/arremate/arremate/`), adaptando: login/cadastro (`class-arremate-conta.php`), planos/assinatura/Mercado Pago, WhatsApp Cloud API, Gemini (`class-arremate-ia.php`, detecção de modelos, controle de custo `ia_uso`), Telegram de avisos, LGPD (`class-arremate-privacidade.php`). O WhatsApp do Carteiraok precisa de **número próprio** (o (71) 93618-4965 já é do atendente do Visaolance).
+- Fuso: America/Bahia (`Carteiraok_Util::agora()`).
+
+### Tabelas (DB versão 1)
+
+| Tabela | Para quê |
+|---|---|
+| `carteiras` | a conta da família/negócio (nome, dono) |
+| `membros` | quem acessa cada carteira (até 2), papel e WhatsApp |
+| `titulares` | "Quem": pessoa ou empresa (CNPJ opcional) |
+| `grupos` | grupos e subgrupos (`pai_id`), tipo entrada/saída, ordem, dia de vencimento padrão |
+| `meios` | banco, cartão ou dinheiro; cartão: final (4 dígitos), dia de fechamento e de vencimento |
+| `recorrentes` | contas fixas que geram lançamentos previstos todo mês |
+| `lancamentos` | cada entrada/saída: data, mês de competência (fatura), valor em centavos, grupo, titular, meio, parcela n/total, `compra_id` das parcelas, origem, status previsto/confirmado, quem lançou |
+| `documentos` | arquivos recebidos e situação da leitura (o arquivo é apagado depois) |
+| `log` | eventos (30 dias) |
+
+## Como trabalhar neste projeto
+
+1. A cada mudança: subir `CARTEIRAOK_VERSION` (e `CARTEIRAOK_DB_VERSION` se mudar tabela, com migração em `Carteiraok_DB::verificar_atualizacao`), atualizar o `LEIA-ME.md`, rodar `php -l` (não há PHP no Mac: `ssh hostinger /opt/alt/php83/usr/bin/php -l < arquivo.php`).
+2. Segurança: nonces, `current_user_can`, `$wpdb->prepare`, escapar toda saída; **toda consulta filtra pela carteira do usuário** (nunca confiar em id vindo do navegador).
+3. Novas tabelas com dados do cliente entram na exportação/exclusão LGPD.
+4. Chaves de API só em `carteiraok_config` no banco; nunca no código, em commits ou em logs.
+5. Commits pequenos, mensagem em português explicando o porquê.
+6. Mostrar ao dono o resultado em linguagem de negócio.
+
+## Pendências do dono
+
+- Busca no INPI do nome Carteiraok (classes 36 e 9).
+- Adicionar o site carteiraok.com.br no hPanel da Hostinger e apontar o domínio no Registro.br para os servidores da Hostinger (`athena.dns-parking.com` e `apollo.dns-parking.com`, os mesmos do visaoecomando).
+- Número de WhatsApp próprio para o Carteiraok.

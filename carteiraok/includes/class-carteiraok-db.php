@@ -1,0 +1,201 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Tabelas próprias do plugin e migrações por CARTEIRAOK_DB_VERSION.
+ * Dinheiro sempre em centavos (BIGINT). Toda tabela com dado do cliente tem carteira_id.
+ */
+class Carteiraok_DB {
+
+	public static function tabela( $nome ) {
+		global $wpdb;
+		return $wpdb->prefix . 'carteiraok_' . $nome;
+	}
+
+	public static function ativar() {
+		self::criar_tabelas();
+		self::criar_papel();
+		update_option( 'carteiraok_db_versao', CARTEIRAOK_DB_VERSION, false );
+	}
+
+	public static function verificar_atualizacao() {
+		if ( (string) get_option( 'carteiraok_db_versao', '0' ) !== (string) CARTEIRAOK_DB_VERSION ) {
+			self::criar_tabelas();
+			self::criar_papel();
+			update_option( 'carteiraok_db_versao', CARTEIRAOK_DB_VERSION, false );
+		}
+	}
+
+	/** Função dos clientes: só acessam o painel do Carteiraok. */
+	public static function criar_papel() {
+		if ( ! get_role( 'carteiraok_cliente' ) ) {
+			add_role( 'carteiraok_cliente', 'Cliente Carteiraok', array( 'read' => true, 'carteiraok_acessar' => true ) );
+		}
+		$admin = get_role( 'administrator' );
+		if ( $admin && ! $admin->has_cap( 'carteiraok_acessar' ) ) {
+			$admin->add_cap( 'carteiraok_acessar' );
+		}
+	}
+
+	public static function criar_tabelas() {
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		$c = $wpdb->get_charset_collate();
+
+		// A conta da família ou do negócio.
+		$t = self::tabela( 'carteiras' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			nome VARCHAR(120) NOT NULL,
+			dono_id BIGINT UNSIGNED NOT NULL,
+			criado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY dono_id (dono_id)
+		) {$c};" );
+
+		// Quem acessa cada carteira (até config max_membros).
+		$t = self::tabela( 'membros' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			user_id BIGINT UNSIGNED NOT NULL,
+			papel VARCHAR(20) NOT NULL DEFAULT 'membro',
+			whatsapp VARCHAR(20) NULL,
+			criado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY carteira_user (carteira_id,user_id),
+			KEY user_id (user_id),
+			KEY whatsapp (whatsapp)
+		) {$c};" );
+
+		// "Quem": pessoa ou empresa a quem o gasto/ganho pertence.
+		$t = self::tabela( 'titulares' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			nome VARCHAR(80) NOT NULL,
+			tipo VARCHAR(10) NOT NULL DEFAULT 'pessoa',
+			cnpj VARCHAR(14) NULL,
+			ativo TINYINT(1) NOT NULL DEFAULT 1,
+			PRIMARY KEY  (id),
+			KEY carteira_id (carteira_id)
+		) {$c};" );
+
+		// Grupos e subgrupos (pai_id); dia_vencimento é o padrão das contas do subgrupo.
+		$t = self::tabela( 'grupos' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			pai_id BIGINT UNSIGNED NULL,
+			nome VARCHAR(80) NOT NULL,
+			tipo VARCHAR(10) NOT NULL DEFAULT 'saida',
+			ordem INT NOT NULL DEFAULT 0,
+			dia_vencimento TINYINT UNSIGNED NULL,
+			ativo TINYINT(1) NOT NULL DEFAULT 1,
+			PRIMARY KEY  (id),
+			KEY carteira_pai (carteira_id,pai_id)
+		) {$c};" );
+
+		// Meios: banco, cartão ou dinheiro. Do cartão só o final de 4 dígitos.
+		$t = self::tabela( 'meios' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			tipo VARCHAR(10) NOT NULL DEFAULT 'banco',
+			apelido VARCHAR(60) NOT NULL,
+			instituicao VARCHAR(60) NULL,
+			final4 CHAR(4) NULL,
+			titular_id BIGINT UNSIGNED NULL,
+			dia_fechamento TINYINT UNSIGNED NULL,
+			dia_vencimento TINYINT UNSIGNED NULL,
+			limite_centavos BIGINT NULL,
+			ativo TINYINT(1) NOT NULL DEFAULT 1,
+			PRIMARY KEY  (id),
+			KEY carteira_id (carteira_id)
+		) {$c};" );
+
+		// Contas fixas: geram lançamentos previstos todo mês.
+		$t = self::tabela( 'recorrentes' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			descricao VARCHAR(120) NOT NULL,
+			tipo VARCHAR(10) NOT NULL DEFAULT 'saida',
+			valor_centavos BIGINT NOT NULL DEFAULT 0,
+			valor_variavel TINYINT(1) NOT NULL DEFAULT 0,
+			dia TINYINT UNSIGNED NOT NULL DEFAULT 10,
+			grupo_id BIGINT UNSIGNED NULL,
+			titular_id BIGINT UNSIGNED NULL,
+			meio_id BIGINT UNSIGNED NULL,
+			inicio DATE NOT NULL,
+			fim DATE NULL,
+			gerado_ate DATE NULL,
+			ativo TINYINT(1) NOT NULL DEFAULT 1,
+			PRIMARY KEY  (id),
+			KEY carteira_id (carteira_id)
+		) {$c};" );
+
+		// Cada entrada ou saída. competencia = mês em que conta no resultado (no cartão, o mês da fatura).
+		$t = self::tabela( 'lancamentos' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			tipo VARCHAR(12) NOT NULL DEFAULT 'saida',
+			data DATE NOT NULL,
+			competencia DATE NOT NULL,
+			valor_centavos BIGINT NOT NULL,
+			descricao VARCHAR(160) NOT NULL DEFAULT '',
+			grupo_id BIGINT UNSIGNED NULL,
+			titular_id BIGINT UNSIGNED NULL,
+			meio_id BIGINT UNSIGNED NULL,
+			parcela TINYINT UNSIGNED NULL,
+			parcelas TINYINT UNSIGNED NULL,
+			compra_id BIGINT UNSIGNED NULL,
+			recorrente_id BIGINT UNSIGNED NULL,
+			reembolsavel TINYINT(1) NOT NULL DEFAULT 0,
+			origem VARCHAR(12) NOT NULL DEFAULT 'manual',
+			status VARCHAR(12) NOT NULL DEFAULT 'confirmado',
+			documento_id BIGINT UNSIGNED NULL,
+			lancado_por BIGINT UNSIGNED NULL,
+			criado_em DATETIME NOT NULL,
+			atualizado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY carteira_comp (carteira_id,competencia),
+			KEY carteira_meio (carteira_id,meio_id,competencia),
+			KEY compra_id (compra_id),
+			KEY recorrente_id (recorrente_id)
+		) {$c};" );
+
+		// Arquivos recebidos (fatura, extrato, nota). O arquivo é apagado depois de lido.
+		$t = self::tabela( 'documentos' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			enviado_por BIGINT UNSIGNED NULL,
+			canal VARCHAR(12) NOT NULL DEFAULT 'painel',
+			tipo VARCHAR(20) NULL,
+			mime VARCHAR(80) NULL,
+			hash CHAR(64) NULL,
+			status VARCHAR(12) NOT NULL DEFAULT 'recebido',
+			resumo TEXT NULL,
+			caminho VARCHAR(255) NULL,
+			criado_em DATETIME NOT NULL,
+			apagado_em DATETIME NULL,
+			PRIMARY KEY  (id),
+			KEY carteira_id (carteira_id),
+			KEY carteira_hash (carteira_id,hash)
+		) {$c};" );
+
+		$t = self::tabela( 'log' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			nivel VARCHAR(10) NOT NULL,
+			mensagem TEXT NOT NULL,
+			criado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY criado_em (criado_em)
+		) {$c};" );
+	}
+}
