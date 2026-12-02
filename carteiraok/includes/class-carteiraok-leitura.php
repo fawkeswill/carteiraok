@@ -1,0 +1,451 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Leitura de fatura de cartão, nota fiscal, comprovante e extrato pela IA.
+ *
+ * Fluxo: arquivo enviado → IA devolve os itens (rascunho, guardado em documentos.resumo) → o cliente confere
+ * e grava. O arquivo NUNCA é guardado: é lido direto do upload temporário do PHP, que o apaga sozinho.
+ * Fica só a "impressão" (hash) para avisar quando o mesmo arquivo é enviado de novo.
+ *
+ * Cuidados com dinheiro:
+ * - Parcela n/N de fatura que já existe como prevista (lançada no mês anterior) é CONFIRMADA, não duplicada.
+ * - Pagamento de fatura e transferência entre contas próprias não são gasto (o gasto já está no cartão).
+ */
+class Carteiraok_Leitura {
+
+	const MAX_BYTES = 15728640; // 15 MB
+	const TIPOS_ARQ = array(
+		'application/pdf' => 'pdf',
+		'image/jpeg'      => 'jpg',
+		'image/png'       => 'png',
+		'image/webp'      => 'webp',
+		'image/heic'      => 'heic',
+	);
+
+	/** Tipos de item que não viram lançamento por padrão. */
+	const IGNORAR = array( 'pagamento_fatura', 'transferencia', 'estorno' );
+
+	public static function esquema() {
+		return array(
+			'type'       => 'OBJECT',
+			'properties' => array(
+				'tipo_documento' => array( 'type' => 'STRING', 'enum' => array( 'fatura_cartao', 'nota_fiscal', 'comprovante', 'extrato_bancario', 'outro' ) ),
+				'emissor'        => array( 'type' => 'STRING', 'description' => 'Banco, loja ou empresa que emitiu o documento.' ),
+				'final_cartao'   => array( 'type' => 'STRING', 'description' => 'Só os 4 últimos dígitos do cartão ou da conta, se aparecerem.' ),
+				'vencimento'     => array( 'type' => 'STRING', 'description' => 'Fatura: data de vencimento AAAA-MM-DD.' ),
+				'total'          => array( 'type' => 'NUMBER', 'description' => 'Fatura: total a pagar. Nota/comprovante: valor pago.' ),
+				'aviso'          => array( 'type' => 'STRING', 'description' => 'Problema na leitura (página ilegível, documento cortado), ou vazio.' ),
+				'itens'          => array(
+					'type'  => 'ARRAY',
+					'items' => array(
+						'type'       => 'OBJECT',
+						'properties' => array(
+							'data'      => array( 'type' => 'STRING', 'description' => 'AAAA-MM-DD da compra ou movimento.' ),
+							'descricao' => array( 'type' => 'STRING', 'description' => 'Estabelecimento ou descrição curta, sem o texto da parcela.' ),
+							'valor'     => array( 'type' => 'NUMBER', 'description' => 'Valor positivo em reais (da parcela, se parcelado).' ),
+							'tipo'      => array( 'type' => 'STRING', 'enum' => array( 'saida', 'entrada', 'pagamento_fatura', 'transferencia', 'estorno', 'encargo' ) ),
+							'parcela'   => array( 'type' => 'INTEGER', 'description' => 'Número desta parcela (ex.: 3 em "03/10"), ou 0.' ),
+							'parcelas'  => array( 'type' => 'INTEGER', 'description' => 'Total de parcelas (ex.: 10 em "03/10"), ou 0.' ),
+							'grupo_id'  => array( 'type' => 'INTEGER', 'description' => 'id do grupo da lista que melhor descreve o gasto, ou 0.' ),
+						),
+						'required'   => array( 'data', 'descricao', 'valor', 'tipo' ),
+					),
+				),
+			),
+			'required'   => array( 'tipo_documento', 'itens' ),
+		);
+	}
+
+	/** Lista "id: Grupo > Subgrupo" para a IA escolher. */
+	private static function lista_grupos( $carteira_id ) {
+		$linhas = array();
+		foreach ( array( 'saida' => 'SAÍDAS', 'entrada' => 'ENTRADAS' ) as $tipo => $rot ) {
+			$linhas[] = $rot . ':';
+			foreach ( Carteiraok_Carteira::grupos( $carteira_id, $tipo ) as $g ) {
+				if ( ! $g->filhos ) {
+					$linhas[] = $g->id . ': ' . $g->nome;
+				}
+				foreach ( $g->filhos as $f ) {
+					$linhas[] = $f->id . ': ' . $g->nome . ' > ' . $f->nome;
+				}
+			}
+		}
+		return implode( "\n", $linhas );
+	}
+
+	private static function instrucao( $carteira_id, $texto_cliente ) {
+		$hoje = Carteiraok_Util::agora( 'Y-m-d' );
+		return "Você lê documentos financeiros brasileiros para um app de controle financeiro. Hoje é {$hoje}.\n"
+			. "Identifique o tipo do documento e extraia os lançamentos.\n\n"
+			. "Regras:\n"
+			. "- FATURA DE CARTÃO: um item por linha de compra, com a data da compra. Parcelado (\"PARC 03/10\", \"3/10\", \"03 DE 10\"): valor da PARCELA, parcela=3, parcelas=10, e tire o texto da parcela da descrição. "
+			. "\"Pagamento efetuado\"/\"pagamento recebido\" = pagamento_fatura. Estorno/crédito/devolução = estorno. Juros, multa, IOF, anuidade, encargos = encargo. Se a fatura tiver vários cartões (titular e adicionais), traga todos os itens. Não traga o resumo nem o \"total da fatura anterior\".\n"
+			. "- NOTA FISCAL OU CUPOM: UM item só com o total pago e o nome do estabelecimento (não liste produto a produto).\n"
+			. "- COMPROVANTE (Pix, boleto, transferência, recibo): um item. Recebido = entrada; pago = saida.\n"
+			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia. Ignore linhas de saldo.\n"
+			. "- Datas sem ano: use o ano coerente com o vencimento ou com o período do documento.\n"
+			. "- Valores sempre positivos, em reais, com centavos.\n"
+			. "- final_cartao: só os 4 últimos dígitos. Nunca copie o número completo do cartão, CPF ou dados de acesso.\n"
+			. "- grupo_id: escolha da lista abaixo o grupo mais provável para cada item (0 se não souber). Ex.: posto = Combustível; mercado = Supermercado; farmácia = Farmácia; padaria = Padaria.\n\n"
+			. "Grupos do cliente:\n" . self::lista_grupos( $carteira_id )
+			. ( '' !== trim( (string) $texto_cliente ) ? "\n\nObservação do cliente sobre este envio: " . mb_substr( trim( (string) $texto_cliente ), 0, 500 ) : '' );
+	}
+
+	/**
+	 * Lê um arquivo enviado e guarda o rascunho. Devolve id do documento ou WP_Error.
+	 * $arquivo: entrada de $_FILES (tmp_name, name, size, error).
+	 */
+	public static function ler_upload( $carteira_id, $user_id, array $arquivo, $observacao = '', $canal = 'painel' ) {
+		if ( ! empty( $arquivo['error'] ) || empty( $arquivo['tmp_name'] ) || ! is_uploaded_file( $arquivo['tmp_name'] ) ) {
+			return new WP_Error( 'upload', 'O arquivo não chegou. Tente de novo.' );
+		}
+		if ( (int) $arquivo['size'] > self::MAX_BYTES ) {
+			return new WP_Error( 'tamanho', 'O arquivo passa de 15 MB. Mande só as páginas com os lançamentos.' );
+		}
+		$bin = file_get_contents( $arquivo['tmp_name'] ); // phpcs:ignore
+		return self::ler_conteudo( $carteira_id, $user_id, $bin, $observacao, $canal );
+	}
+
+	/** Mesma leitura a partir do conteúdo (usado também pelo WhatsApp, depois). */
+	public static function ler_conteudo( $carteira_id, $user_id, $bin, $observacao = '', $canal = 'painel' ) {
+		global $wpdb;
+		if ( '' === (string) $bin ) {
+			return new WP_Error( 'vazio', 'O arquivo está vazio.' );
+		}
+		$mime = self::mime( $bin );
+		if ( ! isset( self::TIPOS_ARQ[ $mime ] ) ) {
+			return new WP_Error( 'tipo', 'Mande um PDF ou uma foto (JPG ou PNG).' );
+		}
+		if ( 'application/pdf' === $mime && self::pdf_com_senha( $bin ) ) {
+			return new WP_Error( 'senha', 'Este PDF tem senha (muitos bancos protegem a fatura com parte do CPF). Abra no celular e use "Imprimir → Salvar como PDF", ou mande um print das páginas.' );
+		}
+		$hash  = hash( 'sha256', $bin );
+		$tabela = Carteiraok_DB::tabela( 'documentos' );
+		$antes = $wpdb->get_row( $wpdb->prepare( "SELECT id, status FROM {$tabela} WHERE carteira_id = %d AND hash = %s ORDER BY id DESC LIMIT 1", $carteira_id, $hash ) ); // phpcs:ignore
+		if ( $antes && 'gravado' === $antes->status ) {
+			return new WP_Error( 'repetido', 'Este mesmo arquivo já foi lido e lançado antes.' );
+		}
+		if ( $antes && 'lido' === $antes->status ) {
+			return (int) $antes->id; // já lido e esperando conferência: não gasta IA de novo
+		}
+
+		$partes = array(
+			array( 'text' => self::instrucao( $carteira_id, $observacao ) ),
+			array( 'inline_data' => array( 'mime_type' => $mime, 'data' => base64_encode( $bin ) ) ), // phpcs:ignore
+		);
+		$r = Carteiraok_IA::gerar( (string) Carteiraok_Util::config( 'gemini_modelo_pdf' ), $partes, self::esquema(), $carteira_id, $user_id, 'leitura' );
+		unset( $bin, $partes );
+		if ( 'ok' !== $r['status'] ) {
+			return new WP_Error( 'ia', $r['mensagem'] );
+		}
+		$dados = self::limpar( $r['dados'] );
+		if ( ! $dados['itens'] ) {
+			return new WP_Error( 'nada', 'Não encontrei lançamentos neste arquivo.' . ( $dados['aviso'] ? ' (' . $dados['aviso'] . ')' : '' ) );
+		}
+		$wpdb->insert( $tabela, array(
+			'carteira_id' => (int) $carteira_id,
+			'enviado_por' => (int) $user_id,
+			'canal'       => $canal,
+			'tipo'        => $dados['tipo_documento'],
+			'mime'        => $mime,
+			'hash'        => $hash,
+			'status'      => 'lido',
+			'resumo'      => wp_json_encode( $dados ),
+			'criado_em'   => Carteiraok_Util::agora(),
+		) );
+		$id = (int) $wpdb->insert_id;
+		Carteiraok_Log::info( 'Leitura ' . $id . ' (' . $dados['tipo_documento'] . ', ' . count( $dados['itens'] ) . ' itens) na carteira ' . (int) $carteira_id . '.' );
+		return $id;
+	}
+
+	/** Tipo real do arquivo pelos primeiros bytes (não confia no nome nem no que o navegador diz). */
+	public static function mime( $bin ) {
+		$ini = substr( (string) $bin, 0, 16 );
+		if ( 0 === strpos( $ini, '%PDF' ) ) {
+			return 'application/pdf';
+		}
+		if ( 0 === strpos( $ini, "\xFF\xD8\xFF" ) ) {
+			return 'image/jpeg';
+		}
+		if ( 0 === strpos( $ini, "\x89PNG" ) ) {
+			return 'image/png';
+		}
+		if ( 0 === strpos( $ini, 'RIFF' ) && 'WEBP' === substr( $ini, 8, 4 ) ) {
+			return 'image/webp';
+		}
+		if ( 'ftyp' === substr( $ini, 4, 4 ) && preg_match( '/heic|heix|mif1/', substr( $ini, 8, 8 ) ) ) {
+			return 'image/heic';
+		}
+		return '';
+	}
+
+	private static function pdf_com_senha( $bin ) {
+		return (bool) preg_match( '#/Encrypt\s#', (string) $bin );
+	}
+
+	/** Normaliza a resposta da IA: valores em centavos, datas válidas, final com 4 dígitos. */
+	public static function limpar( array $d ) {
+		$tipos = array( 'fatura_cartao', 'nota_fiscal', 'comprovante', 'extrato_bancario', 'outro' );
+		$out   = array(
+			'tipo_documento' => in_array( $d['tipo_documento'] ?? '', $tipos, true ) ? $d['tipo_documento'] : 'outro',
+			'emissor'        => mb_substr( sanitize_text_field( (string) ( $d['emissor'] ?? '' ) ), 0, 60 ),
+			'final_cartao'   => Carteiraok_Util::final4( $d['final_cartao'] ?? '' ),
+			'vencimento'     => self::data( $d['vencimento'] ?? '' ),
+			'total'          => isset( $d['total'] ) ? (int) round( abs( (float) $d['total'] ) * 100 ) : 0,
+			'aviso'          => mb_substr( sanitize_text_field( (string) ( $d['aviso'] ?? '' ) ), 0, 200 ),
+			'itens'          => array(),
+		);
+		$tipos_item = array( 'saida', 'entrada', 'pagamento_fatura', 'transferencia', 'estorno', 'encargo' );
+		foreach ( (array) ( $d['itens'] ?? array() ) as $i ) {
+			$valor = (int) round( abs( (float) ( $i['valor'] ?? 0 ) ) * 100 );
+			if ( $valor <= 0 ) {
+				continue;
+			}
+			$parcelas = max( 0, min( 48, (int) ( $i['parcelas'] ?? 0 ) ) );
+			$parcela  = max( 0, min( $parcelas, (int) ( $i['parcela'] ?? 0 ) ) );
+			if ( $parcelas < 2 || $parcela < 1 ) {
+				$parcelas = 0;
+				$parcela  = 0;
+			}
+			$out['itens'][] = array(
+				'data'      => self::data( $i['data'] ?? '' ) ?: ( $out['vencimento'] ?: Carteiraok_Util::agora( 'Y-m-d' ) ),
+				'descricao' => mb_substr( sanitize_text_field( (string) ( $i['descricao'] ?? '' ) ), 0, 160 ),
+				'valor'     => $valor,
+				'tipo'      => in_array( $i['tipo'] ?? '', $tipos_item, true ) ? $i['tipo'] : 'saida',
+				'parcela'   => $parcela,
+				'parcelas'  => $parcelas,
+				'grupo_id'  => max( 0, (int) ( $i['grupo_id'] ?? 0 ) ),
+			);
+		}
+		return $out;
+	}
+
+	private static function data( $v ) {
+		$v  = substr( trim( (string) $v ), 0, 10 );
+		$dt = DateTime::createFromFormat( '!Y-m-d', $v );
+		return $dt && $dt->format( 'Y-m-d' ) === $v ? $v : '';
+	}
+
+	/* ---------------- Rascunho para conferência ---------------- */
+
+	public static function documento( $carteira_id, $id ) {
+		global $wpdb;
+		$d = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Carteiraok_DB::tabela( 'documentos' ) . ' WHERE id = %d AND carteira_id = %d', $id, $carteira_id ) );
+		if ( $d ) {
+			$d->dados = json_decode( (string) $d->resumo, true );
+		}
+		return $d;
+	}
+
+	public static function pendentes( $carteira_id ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare( 'SELECT id, tipo, criado_em, resumo FROM ' . Carteiraok_DB::tabela( 'documentos' ) . " WHERE carteira_id = %d AND status = 'lido' ORDER BY id DESC LIMIT 10", $carteira_id ) );
+	}
+
+	/** Cartão ou banco que combina com o documento (pelo final e pelo emissor). */
+	public static function meio_sugerido( $carteira_id, array $dados ) {
+		$tipo_meio = 'fatura_cartao' === $dados['tipo_documento'] ? 'cartao' : ( 'extrato_bancario' === $dados['tipo_documento'] ? 'banco' : '' );
+		$melhor    = 0;
+		$pontos    = 0;
+		foreach ( Carteiraok_Carteira::meios( $carteira_id ) as $m ) {
+			$p = 0;
+			if ( $dados['final_cartao'] && $m->final4 === $dados['final_cartao'] ) {
+				$p += 10;
+			}
+			if ( $tipo_meio && $m->tipo === $tipo_meio ) {
+				$p += 2;
+			}
+			if ( $dados['emissor'] && $m->apelido && false !== stripos( self::norm( $dados['emissor'] ), self::norm( strtok( $m->apelido, ' ' ) ) ) ) {
+				$p += 3;
+			}
+			if ( $p > $pontos ) {
+				$pontos = $p;
+				$melhor = (int) $m->id;
+			}
+		}
+		return $pontos >= 3 ? $melhor : 0;
+	}
+
+	private static function norm( $t ) {
+		$t = remove_accents( mb_strtolower( (string) $t ) );
+		return trim( preg_replace( '/[^a-z0-9 ]+/', ' ', $t ) );
+	}
+
+	/** Chave de "aprendizado": as duas primeiras palavras da descrição, sem números. */
+	private static function chave_desc( $desc ) {
+		$p = array_values( array_filter( explode( ' ', preg_replace( '/\d+/', ' ', self::norm( $desc ) ) ), function ( $x ) {
+			return strlen( $x ) > 1;
+		} ) );
+		return implode( ' ', array_slice( $p, 0, 2 ) );
+	}
+
+	/**
+	 * O que o cliente já escolheu antes para descrições parecidas: chave => [grupo_id, titular_id].
+	 * É o "aprende com você" sem gastar IA.
+	 */
+	public static function memoria( $carteira_id ) {
+		global $wpdb;
+		$linhas = $wpdb->get_results( $wpdb->prepare(
+			'SELECT descricao, grupo_id, titular_id FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . " WHERE carteira_id = %d AND descricao <> '' AND grupo_id IS NOT NULL ORDER BY id DESC LIMIT 1500",
+			$carteira_id
+		) );
+		$m = array();
+		foreach ( $linhas as $l ) {
+			$k = self::chave_desc( $l->descricao );
+			if ( '' !== $k && ! isset( $m[ $k ] ) ) {
+				$m[ $k ] = array( (int) $l->grupo_id, (int) $l->titular_id );
+			}
+		}
+		return $m;
+	}
+
+	/**
+	 * Monta as linhas para a tela de conferência: sugestões de grupo/titular, competência e se já existe.
+	 * $meio_id e $competencia podem vir da tela (o cliente trocou o cartão).
+	 */
+	public static function linhas_conferencia( $carteira_id, $doc, $meio_id = null, $competencia = null ) {
+		$dados   = $doc->dados;
+		$meio_id = null !== $meio_id ? (int) $meio_id : self::meio_sugerido( $carteira_id, $dados );
+		$meio    = $meio_id ? self::meio( $carteira_id, $meio_id ) : null;
+		if ( ! $competencia && 'fatura_cartao' === $dados['tipo_documento'] && $dados['vencimento'] ) {
+			$competencia = Carteiraok_Util::mes( $dados['vencimento'] );
+		}
+		$grupos_validos = array();
+		foreach ( Carteiraok_Carteira::grupos( $carteira_id ) as $g ) {
+			$grupos_validos[ $g->id ] = true;
+			foreach ( $g->filhos as $f ) {
+				$grupos_validos[ $f->id ] = true;
+			}
+		}
+		$mem    = self::memoria( $carteira_id );
+		$linhas = array();
+		foreach ( $dados['itens'] as $n => $i ) {
+			$k       = self::chave_desc( $i['descricao'] );
+			$grupo   = isset( $mem[ $k ] ) ? $mem[ $k ][0] : ( isset( $grupos_validos[ $i['grupo_id'] ] ) ? $i['grupo_id'] : 0 );
+			$titular = isset( $mem[ $k ] ) && $mem[ $k ][1] ? $mem[ $k ][1] : ( $meio && $meio->titular_id ? (int) $meio->titular_id : 0 );
+			$comp    = $competencia ? $competencia : ( $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento ? Carteiraok_Util::mes_fatura( $i['data'], $meio->dia_fechamento, $meio->dia_vencimento ) : Carteiraok_Util::mes( $i['data'] ) );
+			$existe  = self::ja_existe( $carteira_id, $i, $meio_id, $comp );
+			$linhas[ $n ] = $i + array(
+				'grupo_sugerido'   => $grupo,
+				'titular_sugerido' => $titular,
+				'competencia'      => $comp,
+				'existe'           => $existe,
+				'aprendido'        => isset( $mem[ $k ] ),
+				'marcar'           => ! $existe['id'] && ! in_array( $i['tipo'], self::IGNORAR, true ),
+			);
+		}
+		return array( 'meio_id' => $meio_id, 'competencia' => $competencia, 'linhas' => $linhas );
+	}
+
+	private static function meio( $carteira_id, $id ) {
+		global $wpdb;
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Carteiraok_DB::tabela( 'meios' ) . ' WHERE id = %d AND carteira_id = %d', $id, $carteira_id ) );
+	}
+
+	/**
+	 * Já existe lançamento igual? Para parcela: mesma parcela n/N no mesmo meio e mês, valor com até 2 centavos
+	 * de diferença (é a parcela prevista quando a compra foi lançada antes). Sem parcela: mesmo meio, mês, data e valor.
+	 * Devolve [ 'id' => int|0, 'previsto' => bool ].
+	 */
+	public static function ja_existe( $carteira_id, array $i, $meio_id, $competencia ) {
+		global $wpdb;
+		$t = Carteiraok_DB::tabela( 'lancamentos' );
+		if ( ! $competencia ) {
+			return array( 'id' => 0, 'previsto' => false );
+		}
+		if ( $i['parcelas'] ) {
+			$l = $wpdb->get_row( $wpdb->prepare(
+				"SELECT id, status FROM {$t} WHERE carteira_id = %d AND competencia = %s AND parcela = %d AND parcelas = %d AND ABS(valor_centavos - %d) <= 2" . ( $meio_id ? ' AND meio_id = %d' : ' AND %d = 0' ) . ' LIMIT 1', // phpcs:ignore
+				$carteira_id, $competencia, $i['parcela'], $i['parcelas'], $i['valor'], (int) $meio_id
+			) );
+		} else {
+			$l = $wpdb->get_row( $wpdb->prepare(
+				"SELECT id, status FROM {$t} WHERE carteira_id = %d AND competencia = %s AND data = %s AND valor_centavos = %d" . ( $meio_id ? ' AND meio_id = %d' : ' AND %d = 0' ) . ' LIMIT 1', // phpcs:ignore
+				$carteira_id, $competencia, $i['data'], $i['valor'], (int) $meio_id
+			) );
+		}
+		return array( 'id' => $l ? (int) $l->id : 0, 'previsto' => $l && 'previsto' === $l->status );
+	}
+
+	/**
+	 * Grava o que o cliente marcou na conferência.
+	 * $linhas: [ n => [ incluir, descricao, valor, grupo_id, titular_id, reembolsavel ] ] vindas do formulário.
+	 * Devolve [ 'novos' => int, 'confirmados' => int ] ou WP_Error.
+	 */
+	public static function gravar( $carteira_id, $user_id, $doc_id, $meio_id, $competencia, array $linhas ) {
+		global $wpdb;
+		$doc = self::documento( $carteira_id, $doc_id );
+		if ( ! $doc || 'lido' !== $doc->status || ! is_array( $doc->dados ) ) {
+			return new WP_Error( 'doc', 'Este envio não está mais esperando conferência.' );
+		}
+		$meio_id     = $meio_id ? Carteiraok_Carteira::da_carteira( 'meios', $meio_id, $carteira_id ) : null;
+		$competencia = $competencia && preg_match( '/^\d{4}-\d{2}$/', $competencia ) ? $competencia . '-01' : null;
+		$conf        = self::linhas_conferencia( $carteira_id, $doc, (int) $meio_id, $competencia );
+		$origem      = 'fatura_cartao' === $doc->dados['tipo_documento'] ? 'fatura' : ( 'extrato_bancario' === $doc->dados['tipo_documento'] ? 'extrato' : ( 'whatsapp' === $doc->canal ? 'whatsapp' : 'manual' ) );
+		$novos       = 0;
+		$confirmados = 0;
+		foreach ( $conf['linhas'] as $n => $base ) {
+			$f = $linhas[ $n ] ?? array();
+			if ( empty( $f['incluir'] ) ) {
+				continue;
+			}
+			$grupo   = $f['grupo_id'] ?? $base['grupo_sugerido'];
+			$titular = $f['titular_id'] ?? $base['titular_sugerido'];
+			$valor   = isset( $f['valor'] ) && '' !== $f['valor'] ? abs( Carteiraok_Util::para_centavos( $f['valor'] ) ) : $base['valor'];
+			$desc    = isset( $f['descricao'] ) ? $f['descricao'] : $base['descricao'];
+			if ( $base['existe']['id'] ) {
+				// Já lançado (parcela prevista ou o mesmo gasto): confirma e atualiza a classificação, sem duplicar.
+				$wpdb->update( Carteiraok_DB::tabela( 'lancamentos' ), array(
+					'status'        => 'confirmado',
+					'grupo_id'      => Carteiraok_Carteira::da_carteira( 'grupos', $grupo, $carteira_id ),
+					'titular_id'    => Carteiraok_Carteira::da_carteira( 'titulares', $titular, $carteira_id ),
+					'documento_id'  => (int) $doc_id,
+					'atualizado_em' => Carteiraok_Util::agora(),
+				), array( 'id' => $base['existe']['id'], 'carteira_id' => (int) $carteira_id ) );
+				$confirmados++;
+				continue;
+			}
+			$tipo = 'entrada' === $base['tipo'] || 'estorno' === $base['tipo'] ? 'entrada' : 'saida';
+			$r    = Carteiraok_Lancamentos::gravar( $carteira_id, array(
+				'tipo'              => $tipo,
+				'data'              => $base['data'],
+				'competencia'       => $base['competencia'],
+				'valor'             => $valor,
+				'valor_em_centavos' => true,
+				'descricao'         => $desc,
+				'grupo_id'          => $grupo,
+				'titular_id'        => $titular,
+				'meio_id'           => $meio_id,
+				'parcelas'          => $base['parcelas'] ? $base['parcelas'] : 1,
+				'parcela_inicial'   => $base['parcela'] ? $base['parcela'] : 1,
+				'valor_eh_parcela'  => true,
+				'reembolsavel'      => ! empty( $f['reembolsavel'] ),
+				'origem'            => $origem,
+				'documento_id'      => (int) $doc_id,
+			), $user_id );
+			if ( ! is_wp_error( $r ) ) {
+				$novos++;
+			}
+		}
+		// O rascunho com a lista de compras não precisa ficar guardado: sobra só um resumo.
+		$wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array(
+			'status' => 'gravado',
+			'resumo' => wp_json_encode( array(
+				'tipo_documento' => $doc->dados['tipo_documento'],
+				'emissor'        => $doc->dados['emissor'],
+				'itens'          => count( $doc->dados['itens'] ),
+				'novos'          => $novos,
+				'confirmados'    => $confirmados,
+			) ),
+		), array( 'id' => (int) $doc_id, 'carteira_id' => (int) $carteira_id ) );
+		return array( 'novos' => $novos, 'confirmados' => $confirmados );
+	}
+
+	public static function descartar( $carteira_id, $doc_id ) {
+		global $wpdb;
+		return (bool) $wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array( 'status' => 'descartado', 'resumo' => null ), array( 'id' => (int) $doc_id, 'carteira_id' => (int) $carteira_id, 'status' => 'lido' ) );
+	}
+}

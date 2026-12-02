@@ -1,0 +1,112 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Tela do administrador: Configurações (chave da IA, limites) e situação (uso da IA, registro de eventos).
+ */
+class Carteiraok_Admin {
+
+	public static function iniciar() {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_post_carteiraok_config', array( __CLASS__, 'salvar' ) );
+	}
+
+	public static function menu() {
+		add_menu_page( 'Carteiraok', 'Carteiraok', 'manage_options', 'carteiraok', array( __CLASS__, 'tela' ), 'dashicons-money-alt', 3 );
+	}
+
+	public static function salvar() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'Sem permissão.' );
+		}
+		check_admin_referer( 'carteiraok_config' );
+		$p     = wp_unslash( $_POST );
+		$novos = array(
+			'ia_leituras_dia' => max( 0, (int) ( $p['ia_leituras_dia'] ?? 30 ) ),
+			'max_membros'     => max( 1, min( 10, (int) ( $p['max_membros'] ?? 2 ) ) ),
+		);
+		// Chave: só troca se o campo veio preenchido (a tela nunca mostra a chave salva).
+		$chave = trim( (string) ( $p['gemini_chave'] ?? '' ) );
+		if ( '' !== $chave ) {
+			$novos['gemini_chave']       = sanitize_text_field( $chave );
+			$novos['gemini_modelo_pdf']  = '';
+			$novos['gemini_modelo_leve'] = '';
+		}
+		foreach ( array( 'pagina_termos_id', 'pagina_privacidade_id' ) as $k ) {
+			$novos[ $k ] = max( 0, (int) ( $p[ $k ] ?? 0 ) );
+		}
+		Carteiraok_Util::salvar_config( $novos );
+		$msg = 'salvo';
+		if ( ! empty( $p['detectar'] ) || '' !== $chave ) {
+			$r   = Carteiraok_IA::detectar_modelos();
+			$msg = is_wp_error( $r ) ? 'erro_ia' : 'ia_ok';
+			if ( is_wp_error( $r ) ) {
+				Carteiraok_Log::erro( 'IA: não consegui listar os modelos (' . mb_substr( $r->get_error_message(), 0, 150 ) . ').' );
+			}
+		}
+		wp_safe_redirect( admin_url( 'admin.php?page=carteiraok&msg=' . $msg ) );
+		exit;
+	}
+
+	public static function tela() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$c   = Carteiraok_Util::config();
+		$msg = isset( $_GET['msg'] ) ? sanitize_key( $_GET['msg'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$msgs = array(
+			'salvo'   => array( 'success', 'Configurações salvas.' ),
+			'ia_ok'   => array( 'success', 'IA conectada. Modelos escolhidos: ' . $c['gemini_modelo_pdf'] . ' (leitura) e ' . $c['gemini_modelo_leve'] . ' (leve).' ),
+			'erro_ia' => array( 'error', 'Não consegui falar com o Gemini com essa chave. Veja o registro abaixo.' ),
+		);
+		$uso = Carteiraok_IA::uso_periodo( 30 );
+		global $wpdb;
+		$n_carteiras = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Carteiraok_DB::tabela( 'carteiras' ) ); // phpcs:ignore
+		$n_lanc      = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) ); // phpcs:ignore
+		?>
+		<div class="wrap">
+			<h1>Carteiraok <small style="font-size:13px;color:#666">versão <?php echo esc_html( CARTEIRAOK_VERSION ); ?></small></h1>
+			<?php if ( isset( $msgs[ $msg ] ) ) : ?>
+				<div class="notice notice-<?php echo esc_attr( $msgs[ $msg ][0] ); ?>"><p><?php echo esc_html( $msgs[ $msg ][1] ); ?></p></div>
+			<?php endif; ?>
+
+			<p><strong><?php echo (int) $n_carteiras; ?></strong> carteiras · <strong><?php echo (int) $n_lanc; ?></strong> lançamentos ·
+				IA nos últimos 30 dias: <strong><?php echo (int) $uso->chamadas; ?></strong> leituras, <?php echo esc_html( number_format( (int) $uso->entrada, 0, ',', '.' ) ); ?> tokens lidos, <?php echo esc_html( number_format( (int) $uso->saida, 0, ',', '.' ) ); ?> escritos<?php echo $uso->chamadas ? ', ' . esc_html( number_format( (float) $uso->media_seg, 1, ',', '' ) ) . ' s em média' : ''; ?>.</p>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="carteiraok_config">
+				<?php wp_nonce_field( 'carteiraok_config' ); ?>
+				<h2>Inteligência artificial (Google Gemini)</h2>
+				<table class="form-table">
+					<tr><th>Chave da API</th><td>
+						<input type="password" name="gemini_chave" class="regular-text" autocomplete="off" placeholder="<?php echo $c['gemini_chave'] ? esc_attr( 'salva (termina em ' . substr( $c['gemini_chave'], -4 ) . ') — cole outra para trocar' ) : 'cole a chave do Google AI Studio'; ?>">
+						<p class="description">Fica só no banco de dados. A tela nunca mostra a chave inteira.</p>
+					</td></tr>
+					<tr><th>Modelos</th><td>
+						<?php echo $c['gemini_modelo_pdf'] ? esc_html( $c['gemini_modelo_pdf'] . ' (leitura) · ' . $c['gemini_modelo_leve'] . ' (leve)' ) : '<em>ainda não detectados</em>'; ?>
+						<label style="margin-left:1em"><input type="checkbox" name="detectar" value="1"> detectar de novo ao salvar</label>
+					</td></tr>
+					<tr><th>Leituras por carteira por dia</th><td><input type="number" name="ia_leituras_dia" min="0" value="<?php echo (int) $c['ia_leituras_dia']; ?>" class="small-text"> <span class="description">0 = sem limite</span></td></tr>
+				</table>
+				<h2>Contas</h2>
+				<table class="form-table">
+					<tr><th>Pessoas por carteira</th><td><input type="number" name="max_membros" min="1" max="10" value="<?php echo (int) $c['max_membros']; ?>" class="small-text"></td></tr>
+					<tr><th>Página dos Termos de Uso</th><td><?php wp_dropdown_pages( array( 'name' => 'pagina_termos_id', 'selected' => (int) $c['pagina_termos_id'], 'show_option_none' => '— nenhuma —', 'option_none_value' => 0 ) ); ?></td></tr>
+					<tr><th>Página da Política de Privacidade</th><td><?php wp_dropdown_pages( array( 'name' => 'pagina_privacidade_id', 'selected' => (int) $c['pagina_privacidade_id'], 'show_option_none' => '— nenhuma —', 'option_none_value' => 0 ) ); ?>
+						<p class="description">Com as duas páginas publicadas, o cadastro passa a pedir o aceite.</p></td></tr>
+				</table>
+				<?php submit_button( 'Salvar' ); ?>
+			</form>
+
+			<h2>Registro de eventos</h2>
+			<table class="widefat striped"><thead><tr><th style="width:150px">Quando</th><th style="width:60px">Tipo</th><th>Mensagem</th></tr></thead><tbody>
+			<?php foreach ( Carteiraok_Log::recentes( 50 ) as $l ) : ?>
+				<tr><td><?php echo esc_html( $l->criado_em ); ?></td><td><?php echo esc_html( $l->nivel ); ?></td><td><?php echo esc_html( $l->mensagem ); ?></td></tr>
+			<?php endforeach; ?>
+			</tbody></table>
+		</div>
+		<?php
+	}
+}

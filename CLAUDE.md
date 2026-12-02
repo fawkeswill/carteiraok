@@ -59,6 +59,7 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 | `recorrentes` | contas fixas que geram lançamentos previstos todo mês |
 | `lancamentos` | cada entrada/saída: data, mês de competência (fatura), valor em centavos, grupo, titular, meio, parcela n/total, `compra_id` das parcelas, origem, status previsto/confirmado, quem lançou |
 | `documentos` | arquivos recebidos e situação da leitura (o arquivo é apagado depois) |
+| `ia_uso` | cada chamada da IA: carteira, tokens, modelo, segundos (limite diário e custo) |
 | `log` | eventos (30 dias) |
 
 ## Como trabalhar neste projeto

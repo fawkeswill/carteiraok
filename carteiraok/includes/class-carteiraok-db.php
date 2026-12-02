@@ -202,6 +202,24 @@ class Carteiraok_DB {
 			KEY carteira_hash (carteira_id,hash)
 		) {$c};" );
 
+		// Uso da IA: custo e limite diário por carteira.
+		$t = self::tabela( 'ia_uso' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			user_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			tipo VARCHAR(30) NOT NULL,
+			modelo VARCHAR(60) NOT NULL,
+			tokens_entrada INT UNSIGNED NOT NULL DEFAULT 0,
+			tokens_saida INT UNSIGNED NOT NULL DEFAULT 0,
+			tokens_pensamento INT UNSIGNED NOT NULL DEFAULT 0,
+			segundos DECIMAL(6,1) NOT NULL DEFAULT 0,
+			criado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY carteira_data (carteira_id,criado_em),
+			KEY criado_em (criado_em)
+		) {$c};" );
+
 		$t = self::tabela( 'log' );
 		dbDelta( "CREATE TABLE {$t} (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

@@ -10,6 +10,30 @@
 		}
 	} );
 
+	// Envio para a IA: mostra que está lendo e evita clique duplo (cada clique gastaria uma leitura).
+	document.addEventListener( 'submit', function ( ev ) {
+		var b = ev.target.querySelector( 'button[data-lendo]' );
+		if ( b ) {
+			if ( b.disabled ) {
+				ev.preventDefault();
+				return;
+			}
+			b.disabled = true;
+			b.textContent = b.getAttribute( 'data-lendo' );
+		}
+	} );
+
+	// Arquivo escolhido: mostra o nome no botão.
+	document.addEventListener( 'change', function ( ev ) {
+		if ( ev.target.matches && ev.target.matches( '.cok-arquivo input[type=file]' ) && ev.target.files.length ) {
+			ev.target.nextElementSibling.textContent = '📎 ' + ev.target.files[ 0 ].name;
+		}
+		// Conferência: item desmarcado fica apagado.
+		if ( ev.target.matches && ev.target.matches( '.cok-conf-incluir input' ) ) {
+			ev.target.closest( '.cok-conf-item' ).classList.toggle( 'cok-desmarcado', ! ev.target.checked );
+		}
+	} );
+
 	// Grade do ano: abre e fecha os subgrupos.
 	document.addEventListener( 'click', function ( ev ) {
 		var linha = ev.target.closest( 'tr.cok-abre' );

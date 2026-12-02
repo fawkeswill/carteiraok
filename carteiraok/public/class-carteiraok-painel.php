@@ -169,14 +169,14 @@ class Carteiraok_Painel {
 		Carteiraok_Lancamentos::gerar_fixas( $cid );
 
 		$g   = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
-		$aba = isset( $g['aba'] ) && isset( self::ABAS[ $g['aba'] ] ) ? $g['aba'] : 'mes';
+		$aba = isset( $g['aba'] ) && ( isset( self::ABAS[ $g['aba'] ] ) || 'conferir' === $g['aba'] ) ? $g['aba'] : 'mes';
 		$mes = ( isset( $g['mes'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $g['mes'] ) ) ? $g['mes'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' );
 
 		$h = '<div class="cok cok-painel">';
 		$h .= '<header class="cok-topo"><strong class="cok-marca">Carteira<span>ok</span></strong><a class="cok-sair" href="' . esc_url( wp_logout_url( Carteiraok_Conta::url() ) ) . '">Sair</a></header>';
 		$h .= '<nav class="cok-abas">';
 		foreach ( self::ABAS as $k => $rotulo ) {
-			$h .= '<a class="' . ( $k === $aba ? 'ativa' : '' ) . ( 'lancar' === $k ? ' cok-aba-lancar' : '' ) . '" href="' . esc_url( self::url( array( 'aba' => $k ) ) ) . '">' . esc_html( $rotulo ) . '</a>';
+			$h .= '<a class="' . ( $k === $aba || ( 'conferir' === $aba && 'lancar' === $k ) ? 'ativa' : '' ) . ( 'lancar' === $k ? ' cok-aba-lancar' : '' ) . '" href="' . esc_url( self::url( array( 'aba' => $k ) ) ) . '">' . esc_html( $rotulo ) . '</a>';
 		}
 		$h .= '</nav>';
 
@@ -193,6 +193,9 @@ class Carteiraok_Painel {
 		switch ( $aba ) {
 			case 'lancar':
 				$h .= self::aba_lancar( $cid );
+				break;
+			case 'conferir':
+				$h .= self::aba_conferir( $cid, (int) ( $g['doc'] ?? 0 ), isset( $g['meio'] ) ? (int) $g['meio'] : null, isset( $g['comp'] ) ? (string) $g['comp'] : '' );
 				break;
 			case 'ano':
 				$ano = isset( $g['ano'] ) ? max( 2000, min( 2100, (int) $g['ano'] ) ) : (int) Carteiraok_Util::agora( 'Y' );
@@ -224,6 +227,7 @@ class Carteiraok_Painel {
 			'confirmado'  => 'Confirmado como pago.',
 			'salvo'       => 'Salvo.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
+			'descartado'  => 'Leitura descartada. Nada foi lançado.',
 			'permissao'   => 'Só o dono da carteira pode fazer isso.',
 			'invalido'    => 'Não foi possível fazer isso.',
 		);
@@ -327,10 +331,105 @@ class Carteiraok_Painel {
 		return $h . '</ul>';
 	}
 
+	/* ---------------- Envio de arquivo para a IA ---------------- */
+
+	private static function caixa_envio( $cid ) {
+		$h = '<div class="cok-envio"><h3>📄 Mande a fatura, a nota ou o extrato</h3>';
+		if ( ! Carteiraok_IA::ativa() ) {
+			return $h . '<p class="cok-nota">A leitura automática ainda está sendo ligada. Por enquanto, lance à mão logo abaixo.</p></div>';
+		}
+		$h .= '<form class="cok-form cok-form-envio" method="post" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">'
+			. '<input type="hidden" name="action" value="carteiraok_acao"><input type="hidden" name="faz" value="ler">'
+			. wp_nonce_field( 'carteiraok_ler', '_cok', true, false )
+			. '<label class="cok-arquivo"><input type="file" name="arquivo" accept="application/pdf,image/*" required><span>Escolher PDF ou foto</span></label>'
+			. '<label>Quer avisar algo? (opcional) <input type="text" name="observacao" maxlength="300" placeholder="ex.: tudo desta fatura é da Fawkes"></label>'
+			. '<p><button class="cok-botao" data-lendo="Lendo… pode levar até 1 minuto">Ler com a IA</button></p>'
+			. '<p class="cok-nota">A IA lê e você confere antes de gravar. O arquivo não fica guardado: depois de lido, sobram só os lançamentos. Fatura com senha? Use "Imprimir → Salvar como PDF" ou mande um print.</p></form>';
+		$pend = Carteiraok_Leitura::pendentes( $cid );
+		if ( $pend ) {
+			$nomes = array( 'fatura_cartao' => 'Fatura de cartão', 'nota_fiscal' => 'Nota fiscal', 'comprovante' => 'Comprovante', 'extrato_bancario' => 'Extrato', 'outro' => 'Documento' );
+			$h    .= '<p><strong>Esperando você conferir:</strong></p><ul class="cok-itens">';
+			foreach ( $pend as $d ) {
+				$r  = json_decode( (string) $d->resumo, true );
+				$h .= '<li><span>' . esc_html( ( $nomes[ $d->tipo ] ?? 'Documento' ) . ( ! empty( $r['emissor'] ) ? ' · ' . $r['emissor'] : '' ) . ' · ' . count( (array) ( $r['itens'] ?? array() ) ) . ' itens' ) . '</span><a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'conferir', 'doc' => (int) $d->id ) ) ) . '">Conferir</a></li>';
+			}
+			$h .= '</ul>';
+		}
+		return $h . '</div>';
+	}
+
+	private static function aba_conferir( $cid, $doc_id, $meio, $comp ) {
+		$doc = Carteiraok_Leitura::documento( $cid, $doc_id );
+		if ( ! $doc || 'lido' !== $doc->status || ! is_array( $doc->dados ) ) {
+			return '<p class="cok-nota">Este envio não está mais esperando conferência. <a href="' . esc_url( self::url( array( 'aba' => 'lancar' ) ) ) . '">Voltar</a>.</p>';
+		}
+		$d    = $doc->dados;
+		$comp = preg_match( '/^\d{4}-\d{2}$/', $comp ) ? $comp . '-01' : null;
+		$conf = Carteiraok_Leitura::linhas_conferencia( $cid, $doc, $meio, $comp );
+		$nomes = array( 'fatura_cartao' => 'Fatura de cartão', 'nota_fiscal' => 'Nota fiscal', 'comprovante' => 'Comprovante', 'extrato_bancario' => 'Extrato bancário', 'outro' => 'Documento' );
+		$rot_tipo = array( 'pagamento_fatura' => 'pagamento de fatura (não é gasto)', 'transferencia' => 'transferência entre contas (não é gasto)', 'estorno' => 'estorno', 'encargo' => 'juros/tarifa', 'entrada' => 'entrada' );
+
+		$h  = '<h3>' . esc_html( ( $nomes[ $d['tipo_documento'] ] ?? 'Documento' ) . ( $d['emissor'] ? ' · ' . $d['emissor'] : '' ) . ( $d['final_cartao'] ? ' •' . $d['final_cartao'] : '' ) ) . '</h3>';
+		$soma = 0;
+		foreach ( $conf['linhas'] as $l ) {
+			if ( ! in_array( $l['tipo'], array( 'entrada', 'pagamento_fatura', 'transferencia', 'estorno' ), true ) ) {
+				$soma += $l['valor'];
+			}
+		}
+		$h .= '<p class="cok-nota">A IA achou ' . count( $conf['linhas'] ) . ' itens' . ( $d['total'] ? '. Total do documento: <strong>' . self::m( $d['total'] ) . '</strong>; soma dos gastos lidos: <strong>' . self::m( $soma ) . '</strong>' . ( abs( $soma - $d['total'] ) > 100 && 'fatura_cartao' === $d['tipo_documento'] ? ' — <span class="cok-neg">não bateu; confira se faltou alguma linha ou se há estornos</span>' : '' ) : '' ) . '.</p>';
+		if ( $d['aviso'] ) {
+			$h .= '<div class="cok-caixa cok-erro"><p>' . esc_html( $d['aviso'] ) . '</p></div>';
+		}
+
+		// Cartão/banco e mês da fatura: trocar refaz as sugestões (GET).
+		$h .= '<form class="cok-form cok-form-linha" method="get" action="' . esc_url( self::url() ) . '"><input type="hidden" name="aba" value="conferir"><input type="hidden" name="doc" value="' . (int) $doc_id . '">';
+		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio', (int) $conf['meio_id'] ) . '</label>';
+		if ( 'fatura_cartao' === $d['tipo_documento'] ) {
+			$h .= '<label>Fatura de <input type="month" name="comp" value="' . esc_attr( $conf['competencia'] ? substr( $conf['competencia'], 0, 7 ) : '' ) . '"></label>';
+		}
+		$h .= '<button class="cok-mini">Atualizar</button></form>';
+		if ( ! $conf['meio_id'] && in_array( $d['tipo_documento'], array( 'fatura_cartao', 'extrato_bancario' ), true ) ) {
+			$h .= '<p class="cok-nota cok-neg">Escolha o cartão ou banco e toque em Atualizar: sem isso as parcelas não caem na fatura certa e não dá para evitar lançamento repetido. Se ele não existe, cadastre em <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">Cadastros</a>.</p>';
+		}
+
+		$h .= self::form_inicio( 'gravar_leitura', 'cok-conferir' );
+		$h .= '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><input type="hidden" name="meio" value="' . (int) $conf['meio_id'] . '"><input type="hidden" name="comp" value="' . esc_attr( $conf['competencia'] ? substr( $conf['competencia'], 0, 7 ) : '' ) . '">';
+		$h .= '<ul class="cok-lista cok-lista-conferir">';
+		foreach ( $conf['linhas'] as $n => $l ) {
+			$pfx = 'l[' . (int) $n . ']';
+			$tags = '';
+			if ( $l['parcelas'] ) {
+				$tags .= ' <span class="cok-tag">' . (int) $l['parcela'] . '/' . (int) $l['parcelas'] . '</span>';
+			}
+			if ( isset( $rot_tipo[ $l['tipo'] ] ) ) {
+				$tags .= ' <span class="cok-tag">' . esc_html( $rot_tipo[ $l['tipo'] ] ) . '</span>';
+			}
+			if ( $l['existe']['id'] ) {
+				$tags .= ' <span class="cok-tag cok-tag-previsto">' . ( $l['existe']['previsto'] ? 'já previsto: será confirmado' : 'já lançado' ) . '</span>';
+			}
+			if ( $l['aprendido'] ) {
+				$tags .= ' <span class="cok-tag">como da última vez</span>';
+			}
+			$h .= '<li class="cok-conf-item' . ( $l['marcar'] ? '' : ' cok-desmarcado' ) . '">';
+			$h .= '<label class="cok-check cok-conf-incluir"><input type="checkbox" name="' . esc_attr( $pfx ) . '[incluir]" value="1"' . checked( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ), true, false ) . '> <span>' . esc_html( gmdate( 'd/m', strtotime( $l['data'] ) ) ) . $tags . '</span></label>';
+			$h .= '<div class="cok-conf-campos">';
+			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[descricao]" value="' . esc_attr( $l['descricao'] ) . '" maxlength="160" aria-label="Descrição">';
+			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[valor]" value="' . esc_attr( number_format( $l['valor'] / 100, 2, ',', '.' ) ) . '" inputmode="decimal" class="cok-conf-valor" aria-label="Valor">';
+			$h .= self::select_grupos( $cid, $pfx . '[grupo_id]', (int) $l['grupo_sugerido'] );
+			$h .= self::select_titulares( $cid, $pfx . '[titular_id]', (int) $l['titular_sugerido'] );
+			$h .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[reembolsavel]" value="1"> vou receber de volta</label>';
+			$h .= '</div></li>';
+		}
+		$h .= '</ul><p class="cok-acoes-conferir"><button class="cok-botao">Gravar os marcados</button></p></form>';
+		$h .= self::form_inicio( 'descartar', 'cok-inline' ) . '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><button class="cok-mini cok-perigo" data-confirma="Descartar esta leitura? Nada será lançado.">Descartar leitura</button></form>';
+		return $h;
+	}
+
 	/* ---------------- Aba Lançar ---------------- */
 
 	private static function aba_lancar( $cid ) {
-		$h  = '<p class="cok-nota">Em breve você também vai poder mandar a nota, a foto do comprovante ou o PDF da fatura pelo WhatsApp e a gente lança sozinho.</p>';
+		$h = self::caixa_envio( $cid );
+		$h .= '<h3>Ou lance à mão</h3>';
 		$h .= self::form_inicio( 'lancar', 'cok-form cok-form-lancar' );
 		$h .= '<div class="cok-tipos">'
 			. '<label><input type="radio" name="tipo" value="saida" checked> <span>Saída</span></label>'
@@ -619,6 +718,36 @@ class Carteiraok_Painel {
 					self::voltar( array( 'aba' => 'lancar', 'ok' => $ok ) );
 				}
 				self::voltar( array( 'aba' => 'mes', 'ok' => $ok ) );
+				break;
+
+			case 'ler':
+				$r = Carteiraok_Leitura::ler_upload( $cid, $uid, isset( $_FILES['arquivo'] ) && is_array( $_FILES['arquivo'] ) ? $_FILES['arquivo'] : array(), sanitize_text_field( $p['observacao'] ?? '' ) ); // phpcs:ignore
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'lancar', $r->get_error_message() );
+				}
+				self::voltar( array( 'aba' => 'conferir', 'doc' => (int) $r ) );
+				break;
+
+			case 'gravar_leitura':
+				$r = Carteiraok_Leitura::gravar( $cid, $uid, (int) ( $p['doc'] ?? 0 ), (int) ( $p['meio'] ?? 0 ), (string) ( $p['comp'] ?? '' ), isset( $p['l'] ) && is_array( $p['l'] ) ? $p['l'] : array() );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'lancar', $r->get_error_message() );
+				}
+				$c = strtolower( wp_generate_password( 10, false, false ) );
+				$t = array();
+				if ( $r['novos'] ) {
+					$t[] = $r['novos'] . ' lançamento' . ( $r['novos'] > 1 ? 's novos' : ' novo' );
+				}
+				if ( $r['confirmados'] ) {
+					$t[] = $r['confirmados'] . ' que já estava' . ( $r['confirmados'] > 1 ? 'm previstos confirmados' : ' previsto confirmado' );
+				}
+				set_transient( 'carteiraok_msg_' . $c, $t ? 'Pronto: ' . implode( ' e ', $t ) . '.' : 'Nada foi marcado para gravar.', 5 * MINUTE_IN_SECONDS );
+				self::voltar( array( 'aba' => 'mes', 'ok' => $c ) );
+				break;
+
+			case 'descartar':
+				Carteiraok_Leitura::descartar( $cid, (int) ( $p['doc'] ?? 0 ) );
+				self::voltar( array( 'aba' => 'lancar', 'ok' => 'descartado' ) );
 				break;
 
 			case 'apagar':

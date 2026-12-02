@@ -129,3 +129,21 @@
 .cok-copiar { width: 100%; padding: .5rem; border: 1px solid #cfd8de; border-radius: 6px; font-size: .9rem; }
 
 .cok-conta { max-width: 460px; }
+
+/* Envio para a IA e conferência */
+.cok-envio { background: var(--cok-verde-claro); border: 1px solid #bfe3d3; border-radius: 12px; padding: .4rem 1rem .8rem; margin-bottom: 1rem; }
+.cok-envio h3 { margin-top: .6em; }
+.cok-arquivo { position: relative; }
+.cok-arquivo input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.cok-arquivo span { display: block; text-align: center; padding: 1rem; border: 2px dashed var(--cok-verde); border-radius: 10px; background: #fff; color: var(--cok-verde); font-weight: 600; }
+.cok-form-linha label { display: inline-grid; gap: .2rem; font-size: .85rem; color: var(--cok-suave); }
+.cok-lista-conferir li { display: block; }
+.cok-conf-item.cok-desmarcado { opacity: .5; }
+.cok-conf-incluir { font-weight: 600; margin-bottom: .35rem; }
+.cok-conf-campos { display: grid; grid-template-columns: 1fr 7.5em; gap: .35rem; }
+.cok-conf-campos input[type=text], .cok-conf-campos select { width: 100%; padding: .45rem .5rem; border: 1px solid #cfd8de; border-radius: 6px; font-size: .92rem; background: #fff; }
+.cok-conf-valor { text-align: right; }
+@media (min-width: 720px) {
+	.cok-conf-campos { grid-template-columns: 1.4fr 7.5em 1.2fr 1fr auto; align-items: center; }
+}
+.cok-acoes-conferir { position: sticky; bottom: 0; background: #fff; padding: .6rem 0; border-top: 1px solid var(--cok-linha); }
