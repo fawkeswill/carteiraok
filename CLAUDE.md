@@ -64,6 +64,8 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 
 - **0.4.0**: `Carteiraok_Rapido` (frase/áudio → lançamentos pela IA, resumo do mês), `Carteiraok_WhatsApp` (webhook `/wp-json/carteiraok/v1/whatsapp` com assinatura do app, responde 200 na hora e processa depois; botões gravar/descartar/desfazer), `Carteiraok_Privacidade` (CSV e exclusão de conta; toda tabela nova com `carteira_id` entra em `TABELAS`). `Lancamentos::editar` mantém o que não veio no pedido.
 
+- **Modelos (02/12/2026)**: leitura `gemini-3.5-flash` (pensamento padrão; 16–23 s numa fatura de 10 linhas, tudo certo), frases `gemini-3.5-flash-lite` (~1 s). Não usar `thinkingLevel: low` na leitura (perdeu a linha de encargos 3 de 3 vezes) nem o 3.8-flash (7 a 126 s). Não trocar sem testar na mesma fatura.
+
 ## Como trabalhar neste projeto
 
 1. A cada mudança: subir `CARTEIRAOK_VERSION` (e `CARTEIRAOK_DB_VERSION` se mudar tabela, com migração em `Carteiraok_DB::verificar_atualizacao`), atualizar o `LEIA-ME.md`, rodar `php -l` (não há PHP no Mac: `ssh hostinger /opt/alt/php83/usr/bin/php -l < arquivo.php`).

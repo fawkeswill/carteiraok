@@ -69,6 +69,13 @@ class Carteiraok_IA {
 				$pdf = $m;
 			}
 		}
+		// Preferidos por teste real (02/12/2026, fatura Nubank de 10 linhas): o 3.5-flash acertou tudo em 16–23 s;
+		// o 3.8-flash levou de 7 a 126 s (passa do corte de ~60 s da hospedagem). Só troca se o preferido sumir.
+		foreach ( array( 'pdf' => 'gemini-3.5-flash', 'leve' => 'gemini-3.5-flash-lite' ) as $papel => $preferido ) {
+			if ( in_array( $preferido, $lista, true ) ) {
+				${$papel} = $preferido;
+			}
+		}
 		return array( 'leve' => $leve ? $leve : $pdf, 'pdf' => $pdf ? $pdf : $leve );
 	}
 

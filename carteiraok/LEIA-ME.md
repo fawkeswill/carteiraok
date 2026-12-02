@@ -3,6 +3,7 @@
 Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empresas, sem misturar.
 
 ## Versões
+- **0.4.1 (02/12/2026)** – primeiro teste real com a IA: frases certas em ~1 s; fatura de 10 linhas lida certa em ~20 s. A escolha automática passa a preferir o gemini-3.5-flash (leitura) e o 3.5-flash-lite (frases): o 3.8-flash levou até 126 s, além do corte de ~60 s da hospedagem, e o modo "pensar pouco" esqueceu os encargos.
 - **0.4.0 (02/12/2026)** – editar lançamento (na compra parcelada, nome/grupo/quem valem para todas as parcelas, o valor só para a escolhida); WhatsApp pronto para ligar (frase, áudio, foto e PDF; resumo do mês; botão Desfazer); aba Pessoas com "Baixar meus lançamentos" (planilha) e "Excluir minha conta".
 - **0.3.0 (02/12/2026)** – leitura pela IA: o cliente manda PDF ou foto da fatura, nota, comprovante ou extrato em "+ Lançar"; confere e grava. Tela Carteiraok no wp-admin (chave do Gemini, limite de leituras, uso da IA, registro).
 - **0.2.2 (02/12/2026)** – "De quem é" já vem com a pessoa que está lançando; "Sobrou (antes de investir)" quando há investimento no mês.
