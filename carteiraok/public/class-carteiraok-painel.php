@@ -118,8 +118,19 @@ class Carteiraok_Painel {
 	}
 
 	private static function select_titulares( $carteira_id, $nome, $atual = 0 ) {
-		$h = '<select name="' . esc_attr( $nome ) . '">';
-		foreach ( Carteiraok_Carteira::titulares( $carteira_id ) as $t ) {
+		$h     = '<select name="' . esc_attr( $nome ) . '">';
+		$lista = Carteiraok_Carteira::titulares( $carteira_id );
+		if ( ! $atual ) {
+			// Sem escolha anterior: já vem marcada a pessoa que está lançando.
+			$eu = wp_get_current_user()->display_name;
+			foreach ( $lista as $t ) {
+				if ( 'pessoa' === $t->tipo && $t->nome === $eu ) {
+					$atual = (int) $t->id;
+					break;
+				}
+			}
+		}
+		foreach ( $lista as $t ) {
 			$h .= '<option value="' . (int) $t->id . '"' . selected( $atual, $t->id, false ) . '>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' (empresa)' : '' ) . '</option>';
 		}
 		return $h . '</select>';
@@ -243,7 +254,7 @@ class Carteiraok_Painel {
 		$h .= '<div class="cok-cartoes-resumo">';
 		$h .= '<div class="cok-num cok-entrou"><span>Entrou</span><strong>' . self::m( $r['entrada'] ) . '</strong></div>';
 		$h .= '<div class="cok-num cok-saiu"><span>Saiu</span><strong>' . self::m( $r['saida'] ) . '</strong></div>';
-		$h .= '<div class="cok-num ' . ( $r['sobra'] >= 0 ? 'cok-sobrou' : 'cok-faltou' ) . '"><span>' . ( $r['sobra'] >= 0 ? 'Sobrou' : 'Faltou' ) . '</span><strong>' . self::m( abs( $r['sobra'] ) ) . '</strong></div>';
+		$h .= '<div class="cok-num ' . ( $r['sobra'] >= 0 ? 'cok-sobrou' : 'cok-faltou' ) . '"><span>' . ( $r['sobra'] >= 0 ? 'Sobrou' : 'Faltou' ) . ( $r['investimento'] ? ' (antes de investir)' : '' ) . '</span><strong>' . self::m( abs( $r['sobra'] ) ) . '</strong></div>';
 		if ( $r['investimento'] ) {
 			$h .= '<div class="cok-num"><span>Investido</span><strong>' . self::m( $r['investimento'] ) . '</strong></div>';
 		}

@@ -83,11 +83,16 @@ class Carteiraok_Carteira {
 		return $carteira_id;
 	}
 
-	public static function criar_grupos_padrao( $carteira_id ) {
+	/** Cria os grupos padrão (todos, ou só os de um tipo). */
+	public static function criar_grupos_padrao( $carteira_id, $so_tipo = null ) {
 		global $wpdb;
 		$tabela = Carteiraok_DB::tabela( 'grupos' );
 		$ordem  = 0;
 		foreach ( self::grupos_padrao() as $tipo => $grupos ) {
+			if ( $so_tipo && $tipo !== $so_tipo ) {
+				$ordem += count( $grupos );
+				continue;
+			}
 			foreach ( $grupos as $grupo => $subgrupos ) {
 				$wpdb->insert( $tabela, array(
 					'carteira_id' => (int) $carteira_id,

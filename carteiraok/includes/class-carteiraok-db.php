@@ -22,9 +22,22 @@ class Carteiraok_DB {
 	}
 
 	public static function verificar_atualizacao() {
-		if ( (string) get_option( 'carteiraok_db_versao', '0' ) !== (string) CARTEIRAOK_DB_VERSION ) {
+		$antes = (string) get_option( 'carteiraok_db_versao', '0' );
+		if ( $antes !== (string) CARTEIRAOK_DB_VERSION ) {
 			self::criar_tabelas();
 			self::criar_papel();
+			if ( version_compare( $antes, '2', '<' ) ) {
+				// DB 2: "tipo" de grupos e contas fixas era curto demais para "investimento" (12 letras).
+				global $wpdb;
+				$wpdb->query( 'UPDATE ' . self::tabela( 'grupos' ) . " SET tipo = 'investimento' WHERE tipo = 'investimen'" ); // phpcs:ignore
+				$wpdb->query( 'UPDATE ' . self::tabela( 'recorrentes' ) . " SET tipo = 'investimento' WHERE tipo = 'investimen'" ); // phpcs:ignore
+				foreach ( (array) $wpdb->get_col( 'SELECT id FROM ' . self::tabela( 'carteiras' ) ) as $cid ) { // phpcs:ignore
+					$tem = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::tabela( 'grupos' ) . " WHERE carteira_id = %d AND tipo = 'investimento'", $cid ) );
+					if ( ! $tem ) {
+						Carteiraok_Carteira::criar_grupos_padrao( $cid, 'investimento' );
+					}
+				}
+			}
 			update_option( 'carteiraok_db_versao', CARTEIRAOK_DB_VERSION, false );
 		}
 	}
@@ -91,7 +104,7 @@ class Carteiraok_DB {
 			carteira_id BIGINT UNSIGNED NOT NULL,
 			pai_id BIGINT UNSIGNED NULL,
 			nome VARCHAR(80) NOT NULL,
-			tipo VARCHAR(10) NOT NULL DEFAULT 'saida',
+			tipo VARCHAR(12) NOT NULL DEFAULT 'saida',
 			ordem INT NOT NULL DEFAULT 0,
 			dia_vencimento TINYINT UNSIGNED NULL,
 			ativo TINYINT(1) NOT NULL DEFAULT 1,
@@ -123,7 +136,7 @@ class Carteiraok_DB {
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			carteira_id BIGINT UNSIGNED NOT NULL,
 			descricao VARCHAR(120) NOT NULL,
-			tipo VARCHAR(10) NOT NULL DEFAULT 'saida',
+			tipo VARCHAR(12) NOT NULL DEFAULT 'saida',
 			valor_centavos BIGINT NOT NULL DEFAULT 0,
 			valor_variavel TINYINT(1) NOT NULL DEFAULT 0,
 			dia TINYINT UNSIGNED NOT NULL DEFAULT 10,

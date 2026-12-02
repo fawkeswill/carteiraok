@@ -3,6 +3,8 @@
 Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empresas, sem misturar.
 
 ## Versões
+- **0.2.2 (02/12/2026)** – "De quem é" já vem com a pessoa que está lançando; "Sobrou (antes de investir)" quando há investimento no mês.
+- **0.2.1 (02/12/2026)** – correção: grupos e contas fixas de Investimento não eram gravados (campo curto demais); migração cria os grupos de Investimentos que faltaram.
 - **0.2.0 (01/12/2026)** – entrar e criar conta, convite da segunda pessoa, painel com Mês, Lançar, Ano, Cartões, Contas fixas, Cadastros e Pessoas.
 - **0.1.0 (01/12/2026)** – esqueleto: tabelas, configurações, carteira com grupos padrão.
 
