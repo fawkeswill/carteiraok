@@ -1,0 +1,712 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Painel do cliente (shortcode [carteiraok_painel]).
+ * Abas: mes (padrão), lancar, ano, cartoes, fixas, cadastros, pessoas. Endereço: ?aba=...&mes=AAAA-MM.
+ * Tudo é montado no servidor; formulários vão para admin-post.php (action carteiraok_acao + faz=...).
+ * Toda leitura e gravação usa a carteira do usuário conectado, nunca um id vindo do navegador.
+ */
+class Carteiraok_Painel {
+
+	const ABAS = array(
+		'mes'       => 'Mês',
+		'lancar'    => '+ Lançar',
+		'ano'       => 'Ano',
+		'cartoes'   => 'Cartões',
+		'fixas'     => 'Contas fixas',
+		'cadastros' => 'Cadastros',
+		'pessoas'   => 'Pessoas',
+	);
+
+	const NOMES_MES = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
+
+	public static function iniciar() {
+		add_shortcode( 'carteiraok_painel', array( __CLASS__, 'shortcode' ) );
+		add_action( 'admin_post_carteiraok_acao', array( __CLASS__, 'acao' ) );
+		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'registrar' ) );
+	}
+
+	public static function registrar() {
+		wp_register_style( 'carteiraok', CARTEIRAOK_URL . 'public/carteiraok.css', array(), CARTEIRAOK_VERSION );
+		wp_register_script( 'carteiraok', CARTEIRAOK_URL . 'public/carteiraok.js', array(), CARTEIRAOK_VERSION, true );
+	}
+
+	public static function url( $args = array() ) {
+		$id  = (int) Carteiraok_Util::config( 'pagina_painel_id' );
+		$url = $id ? get_permalink( $id ) : home_url( '/' );
+		return $args ? add_query_arg( $args, $url ) : $url;
+	}
+
+	/** Cria as páginas Entrar e Minha carteira na ativação, se ainda não existem. */
+	public static function criar_paginas() {
+		$paginas = array(
+			'pagina_entrar_id' => array( 'Entrar', 'entrar', '[carteiraok_entrar]' ),
+			'pagina_painel_id' => array( 'Minha carteira', 'minha-carteira', '[carteiraok_painel]' ),
+		);
+		$novos = array();
+		foreach ( $paginas as $chave => $p ) {
+			$id = (int) Carteiraok_Util::config( $chave );
+			if ( $id && get_post_status( $id ) ) {
+				continue;
+			}
+			$id = wp_insert_post( array(
+				'post_title'   => $p[0],
+				'post_name'    => $p[1],
+				'post_content' => $p[2],
+				'post_status'  => 'publish',
+				'post_type'    => 'page',
+			) );
+			if ( $id && ! is_wp_error( $id ) ) {
+				$novos[ $chave ] = (int) $id;
+			}
+		}
+		if ( $novos ) {
+			Carteiraok_Util::salvar_config( $novos );
+		}
+	}
+
+	/* ---------------- Formatação ---------------- */
+
+	private static function rotulo_mes( $mes, $com_ano = true ) {
+		$ts = strtotime( $mes );
+		return self::NOMES_MES[ (int) gmdate( 'n', $ts ) ] . ( $com_ano ? '/' . gmdate( 'y', $ts ) : '' );
+	}
+
+	private static function nome_mes_longo( $mes ) {
+		$longos = array( 1 => 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro' );
+		$ts     = strtotime( $mes );
+		return $longos[ (int) gmdate( 'n', $ts ) ] . ' de ' . gmdate( 'Y', $ts );
+	}
+
+	private static function m( $centavos ) {
+		return esc_html( Carteiraok_Util::moeda( $centavos ) );
+	}
+
+	/** Valor curto para a grade do ano (sem "R$" e sem centavos). */
+	private static function curto( $centavos ) {
+		if ( ! $centavos ) {
+			return '';
+		}
+		return esc_html( number_format( round( $centavos / 100 ), 0, ',', '.' ) );
+	}
+
+	private static function form_inicio( $faz, $classe = 'cok-form' ) {
+		return '<form class="' . esc_attr( $classe ) . '" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">'
+			. '<input type="hidden" name="action" value="carteiraok_acao"><input type="hidden" name="faz" value="' . esc_attr( $faz ) . '">'
+			. wp_nonce_field( 'carteiraok_' . $faz, '_cok', true, false );
+	}
+
+	/** <select> de grupos com subgrupos (optgroup), filtrado por tipo pelo JS via data-tipo. */
+	private static function select_grupos( $carteira_id, $nome, $atual = 0 ) {
+		$h = '<select name="' . esc_attr( $nome ) . '" class="cok-grupos"><option value="">— escolha —</option>';
+		foreach ( Carteiraok_Lancamentos::TIPOS as $tipo ) {
+			foreach ( Carteiraok_Carteira::grupos( $carteira_id, $tipo ) as $g ) {
+				$h .= '<optgroup data-tipo="' . esc_attr( $tipo ) . '" label="' . esc_attr( $g->nome ) . '">';
+				if ( ! $g->filhos ) {
+					$h .= '<option value="' . (int) $g->id . '"' . selected( $atual, $g->id, false ) . '>' . esc_html( $g->nome ) . '</option>';
+				}
+				foreach ( $g->filhos as $f ) {
+					$h .= '<option value="' . (int) $f->id . '"' . selected( $atual, $f->id, false ) . '>' . esc_html( $f->nome ) . '</option>';
+				}
+				$h .= '</optgroup>';
+			}
+		}
+		return $h . '</select>';
+	}
+
+	private static function select_titulares( $carteira_id, $nome, $atual = 0 ) {
+		$h = '<select name="' . esc_attr( $nome ) . '">';
+		foreach ( Carteiraok_Carteira::titulares( $carteira_id ) as $t ) {
+			$h .= '<option value="' . (int) $t->id . '"' . selected( $atual, $t->id, false ) . '>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' (empresa)' : '' ) . '</option>';
+		}
+		return $h . '</select>';
+	}
+
+	private static function select_meios( $carteira_id, $nome, $atual = 0 ) {
+		$h = '<select name="' . esc_attr( $nome ) . '" class="cok-meios"><option value="" data-tipo="">— não informar —</option>';
+		foreach ( Carteiraok_Carteira::meios( $carteira_id ) as $m ) {
+			$h .= '<option value="' . (int) $m->id . '" data-tipo="' . esc_attr( $m->tipo ) . '"' . selected( $atual, $m->id, false ) . '>' . esc_html( self::nome_meio( $m ) ) . '</option>';
+		}
+		return $h . '</select>';
+	}
+
+	private static function nome_meio( $m ) {
+		$icone = array( 'cartao' => '💳', 'banco' => '🏦', 'dinheiro' => '💵' );
+		return ( $icone[ $m->tipo ] ?? '' ) . ' ' . $m->apelido . ( $m->final4 ? ' •' . $m->final4 : '' );
+	}
+
+	/* ---------------- Tela ---------------- */
+
+	public static function shortcode() {
+		nocache_headers();
+		wp_enqueue_style( 'carteiraok' );
+		wp_enqueue_script( 'carteiraok' );
+		if ( ! is_user_logged_in() ) {
+			return '<div class="cok"><div class="cok-caixa"><p>Entre para ver a sua carteira.</p><p><a class="cok-botao" href="' . esc_url( Carteiraok_Conta::url() ) . '">Entrar</a> <a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Conta::url( array( 'aba' => 'criar' ) ) ) . '">Criar conta</a></p></div></div>';
+		}
+		if ( ! current_user_can( 'carteiraok_acessar' ) ) {
+			return '<div class="cok"><div class="cok-caixa"><p>Esta conta não tem acesso ao Carteiraok.</p></div></div>';
+		}
+		$uid = get_current_user_id();
+		$cid = Carteiraok_Carteira::da_pessoa( $uid );
+		if ( ! $cid ) {
+			$cid = Carteiraok_Carteira::criar( $uid ); // administrador testando, ou conta antiga sem carteira
+		}
+		Carteiraok_Lancamentos::gerar_fixas( $cid );
+
+		$g   = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
+		$aba = isset( $g['aba'] ) && isset( self::ABAS[ $g['aba'] ] ) ? $g['aba'] : 'mes';
+		$mes = ( isset( $g['mes'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $g['mes'] ) ) ? $g['mes'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' );
+
+		$h = '<div class="cok cok-painel">';
+		$h .= '<header class="cok-topo"><strong class="cok-marca">Carteira<span>ok</span></strong><a class="cok-sair" href="' . esc_url( wp_logout_url( Carteiraok_Conta::url() ) ) . '">Sair</a></header>';
+		$h .= '<nav class="cok-abas">';
+		foreach ( self::ABAS as $k => $rotulo ) {
+			$h .= '<a class="' . ( $k === $aba ? 'ativa' : '' ) . ( 'lancar' === $k ? ' cok-aba-lancar' : '' ) . '" href="' . esc_url( self::url( array( 'aba' => $k ) ) ) . '">' . esc_html( $rotulo ) . '</a>';
+		}
+		$h .= '</nav>';
+
+		if ( ! empty( $g['ok'] ) ) {
+			$h .= '<div class="cok-caixa cok-ok"><p>' . esc_html( self::mensagem( (string) $g['ok'] ) ) . '</p></div>';
+		}
+		if ( ! empty( $g['erro'] ) ) {
+			$h .= '<div class="cok-caixa cok-erro"><p>' . esc_html( self::mensagem( (string) $g['erro'] ) ) . '</p></div>';
+		}
+		if ( ! empty( $g['bemvindo'] ) ) {
+			$h .= '<div class="cok-caixa cok-ok"><p><strong>Bem-vindo!</strong> Sua carteira já tem grupos prontos (Moradia, Alimentação, Automóvel...). Comece cadastrando seus cartões e bancos em <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">Cadastros</a> e as contas que se repetem em <a href="' . esc_url( self::url( array( 'aba' => 'fixas' ) ) ) . '">Contas fixas</a>.</p></div>';
+		}
+
+		switch ( $aba ) {
+			case 'lancar':
+				$h .= self::aba_lancar( $cid );
+				break;
+			case 'ano':
+				$ano = isset( $g['ano'] ) ? max( 2000, min( 2100, (int) $g['ano'] ) ) : (int) Carteiraok_Util::agora( 'Y' );
+				$h  .= self::aba_ano( $cid, $ano );
+				break;
+			case 'cartoes':
+				$h .= self::aba_cartoes( $cid, $mes, isset( $g['cartao'] ) ? (int) $g['cartao'] : 0 );
+				break;
+			case 'fixas':
+				$h .= self::aba_fixas( $cid );
+				break;
+			case 'cadastros':
+				$h .= self::aba_cadastros( $cid );
+				break;
+			case 'pessoas':
+				$h .= self::aba_pessoas( $cid, $uid );
+				break;
+			default:
+				$h .= self::aba_mes( $cid, $mes );
+		}
+		return $h . '</div>';
+	}
+
+	private static function mensagem( $codigo ) {
+		$msgs = array(
+			'lancado'     => 'Lançado.',
+			'parcelado'   => 'Compra lançada com as parcelas nas próximas faturas.',
+			'apagado'     => 'Apagado.',
+			'confirmado'  => 'Confirmado como pago.',
+			'salvo'       => 'Salvo.',
+			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
+			'permissao'   => 'Só o dono da carteira pode fazer isso.',
+			'invalido'    => 'Não foi possível fazer isso.',
+		);
+		if ( isset( $msgs[ $codigo ] ) ) {
+			return $msgs[ $codigo ];
+		}
+		$t = get_transient( 'carteiraok_msg_' . preg_replace( '/[^a-z0-9]/', '', $codigo ) );
+		return $t ? (string) $t : 'Pronto.';
+	}
+
+	/* ---------------- Aba Mês ---------------- */
+
+	private static function nav_mes( $aba, $mes, $extra = array() ) {
+		$ant = substr( Carteiraok_Util::somar_meses( $mes, -1 ), 0, 7 );
+		$pro = substr( Carteiraok_Util::somar_meses( $mes, 1 ), 0, 7 );
+		return '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => $aba, 'mes' => $ant ) + $extra ) ) . '">‹</a><strong>' . esc_html( self::nome_mes_longo( $mes ) ) . '</strong><a href="' . esc_url( self::url( array( 'aba' => $aba, 'mes' => $pro ) + $extra ) ) . '">›</a></div>';
+	}
+
+	private static function aba_mes( $cid, $mes ) {
+		$r  = Carteiraok_Lancamentos::resumo_mes( $cid, $mes );
+		$fa = Carteiraok_Lancamentos::faturas( $cid, Carteiraok_Util::somar_meses( $mes, 1 ), 6 );
+		$comprometido = 0;
+		foreach ( $fa as $c ) {
+			$comprometido += array_sum( $c['meses'] );
+		}
+
+		$h  = self::nav_mes( 'mes', $mes );
+		$h .= '<div class="cok-cartoes-resumo">';
+		$h .= '<div class="cok-num cok-entrou"><span>Entrou</span><strong>' . self::m( $r['entrada'] ) . '</strong></div>';
+		$h .= '<div class="cok-num cok-saiu"><span>Saiu</span><strong>' . self::m( $r['saida'] ) . '</strong></div>';
+		$h .= '<div class="cok-num ' . ( $r['sobra'] >= 0 ? 'cok-sobrou' : 'cok-faltou' ) . '"><span>' . ( $r['sobra'] >= 0 ? 'Sobrou' : 'Faltou' ) . '</span><strong>' . self::m( abs( $r['sobra'] ) ) . '</strong></div>';
+		if ( $r['investimento'] ) {
+			$h .= '<div class="cok-num"><span>Investido</span><strong>' . self::m( $r['investimento'] ) . '</strong></div>';
+		}
+		$h .= '<div class="cok-num cok-comprometido"><span>Já comprometido nos cartões (próximos 6 meses)</span><strong>' . self::m( $comprometido ) . '</strong></div>';
+		$h .= '</div>';
+		if ( $r['previsto_saida'] ) {
+			$h .= '<p class="cok-nota">Desse total, ' . self::m( $r['previsto_saida'] ) . ' ainda são contas previstas (fixas ou parcelas), não confirmadas.</p>';
+		}
+
+		if ( $r['por_grupo'] ) {
+			$max = max( $r['por_grupo'] );
+			$h  .= '<h3>Para onde foi o dinheiro</h3><div class="cok-barras">';
+			foreach ( $r['por_grupo'] as $nome => $v ) {
+				$h .= '<div class="cok-barra"><span class="cok-barra-nome">' . esc_html( $nome ) . '</span><span class="cok-barra-trilho"><i style="width:' . esc_attr( (string) max( 2, round( 100 * $v / $max ) ) ) . '%"></i></span><span class="cok-barra-valor">' . self::m( $v ) . '</span></div>';
+			}
+			$h .= '</div>';
+		}
+		if ( count( $r['por_titular'] ) > 1 ) {
+			$h .= '<h3>De quem é cada gasto</h3><div class="cok-barras">';
+			$max = max( $r['por_titular'] );
+			foreach ( $r['por_titular'] as $nome => $v ) {
+				$h .= '<div class="cok-barra"><span class="cok-barra-nome">' . esc_html( $nome ) . '</span><span class="cok-barra-trilho"><i style="width:' . esc_attr( (string) max( 2, round( 100 * $v / $max ) ) ) . '%"></i></span><span class="cok-barra-valor">' . self::m( $v ) . '</span></div>';
+			}
+			$h .= '</div>';
+		}
+		if ( $r['a_receber'] ) {
+			$h .= '<div class="cok-caixa"><p><strong>A receber de volta neste mês:</strong> ';
+			$partes = array();
+			foreach ( $r['a_receber'] as $nome => $v ) {
+				$partes[] = esc_html( $nome ) . ' ' . self::m( $v );
+			}
+			$h .= implode( ' · ', $partes ) . '</p></div>';
+		}
+
+		$h .= '<h3>Lançamentos do mês</h3>';
+		$lista = Carteiraok_Lancamentos::do_mes( $cid, $mes );
+		if ( ! $lista ) {
+			return $h . '<p class="cok-nota">Nada lançado neste mês. <a href="' . esc_url( self::url( array( 'aba' => 'lancar' ) ) ) . '">Lançar agora</a>.</p>';
+		}
+		$h .= '<ul class="cok-lista">';
+		foreach ( $lista as $l ) {
+			$sinal = 'entrada' === $l->tipo ? '+' : ( 'investimento' === $l->tipo ? '→' : '−' );
+			$h .= '<li class="cok-l-' . esc_attr( $l->tipo ) . ( 'previsto' === $l->status ? ' cok-previsto' : '' ) . '">';
+			$h .= '<div class="cok-l-desc"><strong>' . esc_html( $l->descricao ? $l->descricao : ( $l->grupo ? $l->grupo : 'Lançamento' ) ) . '</strong>';
+			if ( $l->parcelas ) {
+				$h .= ' <span class="cok-tag">' . (int) $l->parcela . '/' . (int) $l->parcelas . '</span>';
+			}
+			if ( 'previsto' === $l->status ) {
+				$h .= ' <span class="cok-tag cok-tag-previsto">previsto</span>';
+			}
+			$det = array_filter( array(
+				gmdate( 'd/m', strtotime( $l->data ) ),
+				$l->grupo,
+				$l->titular,
+				$l->meio,
+			) );
+			$h .= '<small>' . esc_html( implode( ' · ', $det ) ) . '</small></div>';
+			$h .= '<div class="cok-l-valor">' . esc_html( $sinal ) . ' ' . self::m( $l->valor_centavos ) . '</div>';
+			$h .= '<div class="cok-l-acoes">';
+			if ( 'previsto' === $l->status ) {
+				$h .= self::form_inicio( 'confirmar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><input type="text" name="valor" inputmode="decimal" placeholder="valor certo" size="8"><button class="cok-mini">Pago ✓</button></form>';
+			}
+			$h .= self::form_inicio( 'apagar', 'cok-inline cok-apagar' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '">';
+			if ( $l->compra_id ) {
+				$h .= '<label class="cok-check-mini"><input type="checkbox" name="todas" value="1"> todas as parcelas</label>';
+			}
+			$h .= '<button class="cok-mini cok-perigo" data-confirma="Apagar este lançamento?">Apagar</button></form>';
+			$h .= '</div></li>';
+		}
+		return $h . '</ul>';
+	}
+
+	/* ---------------- Aba Lançar ---------------- */
+
+	private static function aba_lancar( $cid ) {
+		$h  = '<p class="cok-nota">Em breve você também vai poder mandar a nota, a foto do comprovante ou o PDF da fatura pelo WhatsApp e a gente lança sozinho.</p>';
+		$h .= self::form_inicio( 'lancar', 'cok-form cok-form-lancar' );
+		$h .= '<div class="cok-tipos">'
+			. '<label><input type="radio" name="tipo" value="saida" checked> <span>Saída</span></label>'
+			. '<label><input type="radio" name="tipo" value="entrada"> <span>Entrada</span></label>'
+			. '<label><input type="radio" name="tipo" value="investimento"> <span>Investimento</span></label></div>';
+		$h .= '<label>Valor <input type="text" name="valor" inputmode="decimal" required placeholder="0,00" autofocus></label>';
+		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" placeholder="ex.: Posto Shell, Feira, Pró-labore"></label>';
+		$h .= '<label>Data <input type="date" name="data" value="' . esc_attr( Carteiraok_Util::agora( 'Y-m-d' ) ) . '" required></label>';
+		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id' ) . '</label>';
+		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
+		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
+		$h .= '<div class="cok-so-cartao"><label>Parcelas <input type="number" name="parcelas" min="1" max="48" value="1"></label><p class="cok-nota">Informe o valor total da compra; dividimos nas próximas faturas.</p></div>';
+		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"> Vou receber esse valor de volta (gasto da empresa ou de outra pessoa)</label>';
+		$h .= '<p><button class="cok-botao">Lançar</button> <label class="cok-check cok-inline-label"><input type="checkbox" name="outro" value="1" checked> lançar outro em seguida</label></p></form>';
+		return $h;
+	}
+
+	/* ---------------- Aba Ano (a grade da planilha) ---------------- */
+
+	private static function aba_ano( $cid, $ano ) {
+		$gr = Carteiraok_Lancamentos::grade_ano( $cid, $ano );
+		$h  = '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano - 1 ) ) ) . '">‹</a><strong>' . (int) $ano . '</strong><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano + 1 ) ) ) . '">›</a></div>';
+		$h .= '<p class="cok-nota">Toque num grupo para abrir os subgrupos. Valores em reais, sem centavos.</p>';
+		$h .= '<div class="cok-grade-rolagem"><table class="cok-grade"><thead><tr><th></th>';
+		foreach ( $gr['meses'] as $m ) {
+			$h .= '<th>' . esc_html( self::rotulo_mes( $m, false ) ) . '</th>';
+		}
+		$h .= '<th>Total</th></tr></thead><tbody>';
+
+		$titulos = array( 'entrada' => 'ENTRADAS', 'saida' => 'SAÍDAS', 'investimento' => 'INVESTIMENTOS' );
+		foreach ( $titulos as $tipo => $titulo ) {
+			$h .= '<tr class="cok-g-titulo cok-g-' . esc_attr( $tipo ) . '"><th>' . esc_html( $titulo ) . '</th>';
+			foreach ( $gr['meses'] as $m ) {
+				$h .= '<td>' . self::curto( $gr['totais'][ $tipo ][ $m ] ) . '</td>';
+			}
+			$h .= '<td>' . self::curto( array_sum( $gr['totais'][ $tipo ] ) ) . '</td></tr>';
+			foreach ( $gr['linhas'][ $tipo ] as $gid => $g ) {
+				$tem = ! empty( $g['filhos'] );
+				$h  .= '<tr class="cok-g-grupo' . ( $tem ? ' cok-abre' : '' ) . '" data-grupo="' . esc_attr( $tipo . $gid ) . '"><th>' . ( $tem ? '<span class="cok-seta">▸</span> ' : '' ) . esc_html( $g['nome'] ) . '</th>';
+				foreach ( $gr['meses'] as $m ) {
+					$h .= '<td>' . self::curto( $g['meses'][ $m ] ) . '</td>';
+				}
+				$h .= '<td>' . self::curto( array_sum( $g['meses'] ) ) . '</td></tr>';
+				foreach ( $g['filhos'] as $f ) {
+					$h .= '<tr class="cok-g-sub" data-pai="' . esc_attr( $tipo . $gid ) . '" hidden><th>' . esc_html( $f['nome'] ) . '</th>';
+					foreach ( $gr['meses'] as $m ) {
+						$h .= '<td>' . self::curto( $f['meses'][ $m ] ) . '</td>';
+					}
+					$h .= '<td>' . self::curto( array_sum( $f['meses'] ) ) . '</td></tr>';
+				}
+			}
+		}
+		// Resultado e acumulado, como no fim da aba "Lançar" da planilha.
+		$res   = array();
+		$pos   = array();
+		foreach ( $gr['meses'] as $m ) {
+			$res[ $m ] = $gr['totais']['entrada'][ $m ] - $gr['totais']['saida'][ $m ];
+			$pos[ $m ] = $res[ $m ] - $gr['totais']['investimento'][ $m ];
+		}
+		$linhas_fim = array(
+			'Resultado antes de investir' => $res,
+			'Resultado depois de investir' => $pos,
+		);
+		foreach ( $linhas_fim as $nome => $vals ) {
+			$h .= '<tr class="cok-g-resultado"><th>' . esc_html( $nome ) . '</th>';
+			foreach ( $gr['meses'] as $m ) {
+				$h .= '<td class="' . ( $vals[ $m ] < 0 ? 'cok-neg' : '' ) . '">' . self::curto( $vals[ $m ] ) . '</td>';
+			}
+			$t  = array_sum( $vals );
+			$h .= '<td class="' . ( $t < 0 ? 'cok-neg' : '' ) . '">' . self::curto( $t ) . '</td></tr>';
+		}
+		$h .= '<tr class="cok-g-resultado"><th>Acumulado no ano</th>';
+		$acc = 0;
+		foreach ( $gr['meses'] as $m ) {
+			$acc += $pos[ $m ];
+			$h   .= '<td class="' . ( $acc < 0 ? 'cok-neg' : '' ) . '">' . self::curto( $acc ) . '</td>';
+		}
+		$h .= '<td></td></tr>';
+		return $h . '</tbody></table></div>';
+	}
+
+	/* ---------------- Aba Cartões ---------------- */
+
+	private static function aba_cartoes( $cid, $mes, $cartao ) {
+		$inicio = Carteiraok_Util::agora( 'Y-m-01' );
+		$fa     = Carteiraok_Lancamentos::faturas( $cid, $inicio, 12 );
+		if ( ! $fa ) {
+			return '<p class="cok-nota">Nenhum cartão cadastrado. <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">Cadastre seus cartões</a> (só o apelido, os 4 últimos números e os dias de fechamento e vencimento).</p>';
+		}
+		$h  = '<p class="cok-nota">Quanto vem em cada fatura nos próximos 12 meses, com as parcelas que já existem. Toque num valor para ver as compras.</p>';
+		$h .= '<div class="cok-grade-rolagem"><table class="cok-grade cok-grade-cartoes"><thead><tr><th>Cartão</th>';
+		$meses = array_keys( reset( $fa )['meses'] );
+		foreach ( $meses as $m ) {
+			$h .= '<th>' . esc_html( self::rotulo_mes( $m ) ) . '</th>';
+		}
+		$h   .= '</tr></thead><tbody>';
+		$tot  = array_fill_keys( $meses, 0 );
+		foreach ( $fa as $id => $c ) {
+			$nome = $c['meio']->apelido . ( $c['meio']->final4 ? ' •' . $c['meio']->final4 : '' ) . ( $c['meio']->dia_vencimento ? ' (dia ' . (int) $c['meio']->dia_vencimento . ')' : '' );
+			$h   .= '<tr><th>' . esc_html( $nome ) . '</th>';
+			foreach ( $c['meses'] as $m => $v ) {
+				$tot[ $m ] += $v;
+				$h .= '<td>' . ( $v ? '<a href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $id, 'mes' => substr( $m, 0, 7 ) ) ) ) . '">' . self::curto( $v ) . '</a>' : '' ) . '</td>';
+			}
+			$h .= '</tr>';
+		}
+		$h .= '<tr class="cok-g-resultado"><th>Total</th>';
+		foreach ( $tot as $v ) {
+			$h .= '<td>' . self::curto( $v ) . '</td>';
+		}
+		$h .= '</tr></tbody></table></div>';
+
+		if ( $cartao && isset( $fa[ $cartao ] ) ) {
+			$itens = Carteiraok_Lancamentos::itens_fatura( $cid, $cartao, $mes );
+			$h    .= '<h3>Fatura de ' . esc_html( self::nome_mes_longo( $mes ) ) . ' — ' . esc_html( $fa[ $cartao ]['meio']->apelido ) . '</h3>';
+			$h    .= self::nav_mes( 'cartoes', $mes, array( 'cartao' => $cartao ) );
+			if ( ! $itens ) {
+				$h .= '<p class="cok-nota">Nada nesta fatura.</p>';
+			} else {
+				$h   .= '<table class="cok-tabela"><thead><tr><th>Data</th><th>Compra</th><th>Quem</th><th>Parcela</th><th>Valor</th></tr></thead><tbody>';
+				$soma = 0;
+				foreach ( $itens as $i ) {
+					$soma += (int) $i->valor_centavos;
+					$h    .= '<tr><td>' . esc_html( gmdate( 'd/m/y', strtotime( $i->data ) ) ) . '</td><td>' . esc_html( $i->descricao ? $i->descricao : (string) $i->grupo ) . '</td><td>' . esc_html( (string) $i->titular ) . '</td><td>' . ( $i->parcelas ? (int) $i->parcela . '/' . (int) $i->parcelas : 'à vista' ) . '</td><td>' . self::m( $i->valor_centavos ) . '</td></tr>';
+				}
+				$h .= '</tbody><tfoot><tr><th colspan="4">Total</th><th>' . self::m( $soma ) . '</th></tr></tfoot></table>';
+			}
+		}
+		return $h;
+	}
+
+	/* ---------------- Aba Contas fixas ---------------- */
+
+	private static function aba_fixas( $cid ) {
+		$h  = '<p class="cok-nota">Contas que se repetem todo mês (aluguel, energia, internet, escola, pró-labore...). Elas aparecem sozinhas como <em>previstas</em> nos próximos 12 meses; você só confirma quando pagar, corrigindo o valor se mudou.</p>';
+		$fixas = Carteiraok_Lancamentos::fixas( $cid );
+		if ( $fixas ) {
+			$h .= '<table class="cok-tabela"><thead><tr><th>Dia</th><th>Conta</th><th>Valor</th><th></th></tr></thead><tbody>';
+			$tot = 0;
+			foreach ( $fixas as $f ) {
+				$tot += 'entrada' === $f->tipo ? 0 : (int) $f->valor_centavos;
+				$h   .= '<tr><td>' . (int) $f->dia . '</td><td>' . esc_html( $f->descricao ) . ( 'entrada' === $f->tipo ? ' <span class="cok-tag">entrada</span>' : '' ) . ( $f->valor_variavel ? ' <span class="cok-tag">varia</span>' : '' ) . '</td><td>' . self::m( $f->valor_centavos ) . '</td><td>'
+					. self::form_inicio( 'desligar_fixa', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $f->id . '"><button class="cok-mini cok-perigo" data-confirma="Parar de repetir esta conta? Os meses já pagos continuam.">Parar</button></form></td></tr>';
+			}
+			$h .= '</tbody><tfoot><tr><th></th><th>Total de saídas fixas por mês</th><th>' . self::m( $tot ) . '</th><th></th></tr></tfoot></table>';
+		}
+		$h .= '<h3>Nova conta fixa</h3>' . self::form_inicio( 'salvar_fixa' );
+		$h .= '<div class="cok-tipos"><label><input type="radio" name="tipo" value="saida" checked> <span>Saída</span></label><label><input type="radio" name="tipo" value="entrada"> <span>Entrada</span></label><label><input type="radio" name="tipo" value="investimento"> <span>Investimento</span></label></div>';
+		$h .= '<label>Nome da conta <input type="text" name="descricao" required maxlength="120" placeholder="ex.: Energia, Diarista, Pró-labore"></label>';
+		$h .= '<label>Valor <input type="text" name="valor" inputmode="decimal" required placeholder="0,00"></label>';
+		$h .= '<label class="cok-check"><input type="checkbox" name="valor_variavel" value="1"> O valor muda todo mês (vou confirmar o valor certo)</label>';
+		$h .= '<label>Dia do vencimento <input type="number" name="dia" min="1" max="31" value="10" required></label>';
+		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id' ) . '</label>';
+		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
+		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
+		$h .= '<label>A partir de <input type="month" name="inicio" value="' . esc_attr( Carteiraok_Util::agora( 'Y-m' ) ) . '"></label>';
+		$h .= '<label>Até (deixe vazio se não tem fim) <input type="month" name="fim"></label>';
+		$h .= '<p><button class="cok-botao">Salvar conta fixa</button></p></form>';
+		return $h;
+	}
+
+	/* ---------------- Aba Cadastros ---------------- */
+
+	private static function aba_cadastros( $cid ) {
+		$h = '<h3>Cartões, bancos e dinheiro</h3>';
+		$meios = Carteiraok_Carteira::meios( $cid );
+		if ( $meios ) {
+			$h .= '<ul class="cok-itens">';
+			foreach ( $meios as $m ) {
+				$extra = 'cartao' === $m->tipo && $m->dia_vencimento ? ' — fecha dia ' . (int) $m->dia_fechamento . ', vence dia ' . (int) $m->dia_vencimento : '';
+				$h    .= '<li><span>' . esc_html( self::nome_meio( $m ) . $extra ) . '</span>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="meios"><input type="hidden" name="id" value="' . (int) $m->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este meio de pagamento? Os lançamentos antigos continuam.">Esconder</button></form></li>';
+			}
+			$h .= '</ul>';
+		}
+		$h .= self::form_inicio( 'salvar_meio' );
+		$h .= '<div class="cok-tipos"><label><input type="radio" name="tipo" value="cartao" checked> <span>💳 Cartão</span></label><label><input type="radio" name="tipo" value="banco"> <span>🏦 Banco</span></label><label><input type="radio" name="tipo" value="dinheiro"> <span>💵 Dinheiro</span></label></div>';
+		$h .= '<label>Apelido <input type="text" name="apelido" required maxlength="60" placeholder="ex.: Itaú Personnalité, Nubank da empresa"></label>';
+		$h .= '<label>Últimos 4 números (opcional) <input type="text" name="final4" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="4443"></label>';
+		$h .= '<div class="cok-so-cartao-cad"><label>Dia em que a fatura fecha <input type="number" name="dia_fechamento" min="1" max="31" placeholder="ex.: 28"></label>';
+		$h .= '<label>Dia do vencimento <input type="number" name="dia_vencimento" min="1" max="31" placeholder="ex.: 5"></label></div>';
+		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
+		$h .= '<p class="cok-nota">Nunca peça nem guarde o número completo do cartão, o código de segurança ou senhas.</p>';
+		$h .= '<p><button class="cok-botao">Adicionar</button></p></form>';
+
+		$h .= '<h3>Pessoas e empresas ("de quem é")</h3><p class="cok-nota">Separe o que é seu, de quem mora com você e de cada empresa. Gasto da empresa pago no seu cartão pode ser marcado como "a receber de volta".</p><ul class="cok-itens">';
+		foreach ( Carteiraok_Carteira::titulares( $cid ) as $t ) {
+			$h .= '<li><span>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' <span class="cok-tag">empresa</span>' : '' ) . '</span>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="titulares"><input type="hidden" name="id" value="' . (int) $t->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este nome? Os lançamentos antigos continuam.">Esconder</button></form></li>';
+		}
+		$h .= '</ul>' . self::form_inicio( 'salvar_titular', 'cok-form cok-form-linha' );
+		$h .= '<input type="text" name="nome" required maxlength="80" placeholder="Nome (ex.: Fawkes, Pamila)"><select name="tipo"><option value="pessoa">Pessoa</option><option value="empresa">Empresa</option></select><button class="cok-botao">Adicionar</button></form>';
+
+		$h .= '<h3>Grupos e subgrupos</h3><p class="cok-nota">Já vêm prontos. Crie os seus ou esconda os que não usa.</p>';
+		$nomes_tipo = array( 'entrada' => 'Entradas', 'saida' => 'Saídas', 'investimento' => 'Investimentos' );
+		foreach ( $nomes_tipo as $tipo => $rot ) {
+			$h .= '<details class="cok-det"><summary>' . esc_html( $rot ) . '</summary><ul class="cok-itens">';
+			foreach ( Carteiraok_Carteira::grupos( $cid, $tipo ) as $g ) {
+				$h .= '<li class="cok-grupo-item"><strong>' . esc_html( $g->nome ) . '</strong>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="grupos"><input type="hidden" name="id" value="' . (int) $g->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este grupo e seus subgrupos?">Esconder</button></form>';
+				if ( $g->filhos ) {
+					$h .= '<ul>';
+					foreach ( $g->filhos as $f ) {
+						$h .= '<li><span>' . esc_html( $f->nome ) . '</span>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="grupos"><input type="hidden" name="id" value="' . (int) $f->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este subgrupo?">Esconder</button></form></li>';
+					}
+					$h .= '</ul>';
+				}
+				$h .= self::form_inicio( 'salvar_grupo', 'cok-form cok-form-linha' ) . '<input type="hidden" name="pai_id" value="' . (int) $g->id . '"><input type="text" name="nome" required maxlength="80" placeholder="Novo subgrupo em ' . esc_attr( $g->nome ) . '"><button class="cok-mini">Adicionar</button></form></li>';
+			}
+			$h .= '</ul>' . self::form_inicio( 'salvar_grupo', 'cok-form cok-form-linha' ) . '<input type="hidden" name="tipo" value="' . esc_attr( $tipo ) . '"><input type="text" name="nome" required maxlength="80" placeholder="Novo grupo de ' . esc_attr( mb_strtolower( $rot ) ) . '"><button class="cok-mini">Criar grupo</button></form></details>';
+		}
+		return $h;
+	}
+
+	/* ---------------- Aba Pessoas ---------------- */
+
+	private static function aba_pessoas( $cid, $uid ) {
+		$membros = Carteiraok_Carteira::membros( $cid );
+		$h       = '<p class="cok-nota">Até ' . (int) Carteiraok_Util::config( 'max_membros' ) . ' pessoas lançam na mesma carteira, cada uma com o seu login e o seu WhatsApp. Cada lançamento guarda quem lançou.</p><ul class="cok-itens">';
+		$sou_dono = false;
+		foreach ( $membros as $m ) {
+			$u = get_userdata( (int) $m->user_id );
+			if ( (int) $m->user_id === $uid && 'dono' === $m->papel ) {
+				$sou_dono = true;
+			}
+			$h .= '<li><span>' . esc_html( $u ? $u->display_name : 'Usuário removido' ) . ( 'dono' === $m->papel ? ' <span class="cok-tag">dono</span>' : '' ) . ( $m->whatsapp ? ' · WhatsApp final ' . esc_html( substr( $m->whatsapp, -4 ) ) : '' ) . '</span></li>';
+		}
+		$h .= '</ul>';
+		if ( $sou_dono && count( $membros ) < (int) Carteiraok_Util::config( 'max_membros' ) ) {
+			$link = get_transient( 'carteiraok_link_' . $cid );
+			if ( $link ) {
+				$h .= '<div class="cok-caixa cok-ok"><p>Mande este link para a outra pessoa (vale ' . (int) Carteiraok_Conta::CONVITE_DIAS . ' dias, uma vez só):</p><p><input type="text" class="cok-copiar" readonly value="' . esc_attr( $link ) . '"></p></div>';
+			}
+			$h .= self::form_inicio( 'convite' ) . '<p><button class="cok-botao">' . ( $link ? 'Gerar outro link' : 'Convidar outra pessoa' ) . '</button></p></form>';
+		}
+		return $h;
+	}
+
+	/* ---------------- Ações ---------------- */
+
+	private static function voltar( $args ) {
+		wp_safe_redirect( self::url( $args ) );
+		exit;
+	}
+
+	private static function voltar_erro( $aba, $texto ) {
+		$c = strtolower( wp_generate_password( 10, false, false ) );
+		set_transient( 'carteiraok_msg_' . $c, $texto, 5 * MINUTE_IN_SECONDS );
+		self::voltar( array( 'aba' => $aba, 'erro' => $c ) );
+	}
+
+	public static function acao() {
+		if ( ! is_user_logged_in() || ! current_user_can( 'carteiraok_acessar' ) ) {
+			wp_safe_redirect( Carteiraok_Conta::url() );
+			exit;
+		}
+		$p   = wp_unslash( $_POST );
+		$faz = preg_replace( '/[^a-z_]/', '', (string) ( $p['faz'] ?? '' ) );
+		if ( ! wp_verify_nonce( (string) ( $p['_cok'] ?? '' ), 'carteiraok_' . $faz ) ) {
+			self::voltar( array( 'erro' => 'invalido' ) );
+		}
+		$uid = get_current_user_id();
+		$cid = Carteiraok_Carteira::da_pessoa( $uid );
+		if ( ! $cid ) {
+			self::voltar( array( 'erro' => 'invalido' ) );
+		}
+		global $wpdb;
+		$volta = isset( $p['volta'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $p['volta'] ) ? $p['volta'] : null;
+
+		switch ( $faz ) {
+			case 'lancar':
+				$r = Carteiraok_Lancamentos::gravar( $cid, array(
+					'tipo'         => $p['tipo'] ?? 'saida',
+					'valor'        => $p['valor'] ?? '',
+					'descricao'    => $p['descricao'] ?? '',
+					'data'         => $p['data'] ?? '',
+					'grupo_id'     => $p['grupo_id'] ?? 0,
+					'titular_id'   => $p['titular_id'] ?? 0,
+					'meio_id'      => $p['meio_id'] ?? 0,
+					'parcelas'     => $p['parcelas'] ?? 1,
+					'reembolsavel' => ! empty( $p['reembolsavel'] ),
+					'origem'       => 'manual',
+				), $uid );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'lancar', $r->get_error_message() );
+				}
+				$ok = count( $r ) > 1 ? 'parcelado' : 'lancado';
+				if ( ! empty( $p['outro'] ) ) {
+					self::voltar( array( 'aba' => 'lancar', 'ok' => $ok ) );
+				}
+				self::voltar( array( 'aba' => 'mes', 'ok' => $ok ) );
+				break;
+
+			case 'apagar':
+				Carteiraok_Lancamentos::apagar( $cid, (int) ( $p['id'] ?? 0 ), ! empty( $p['todas'] ) );
+				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'apagado' ) );
+				break;
+
+			case 'confirmar':
+				Carteiraok_Lancamentos::confirmar( $cid, (int) ( $p['id'] ?? 0 ), $p['valor'] ?? null );
+				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'confirmado' ) );
+				break;
+
+			case 'salvar_fixa':
+				$r = Carteiraok_Lancamentos::salvar_fixa( $cid, $p );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'fixas', $r->get_error_message() );
+				}
+				self::voltar( array( 'aba' => 'fixas', 'ok' => 'salvo' ) );
+				break;
+
+			case 'desligar_fixa':
+				Carteiraok_Lancamentos::desligar_fixa( $cid, (int) ( $p['id'] ?? 0 ) );
+				self::voltar( array( 'aba' => 'fixas', 'ok' => 'salvo' ) );
+				break;
+
+			case 'salvar_meio':
+				$tipo = in_array( $p['tipo'] ?? '', array( 'cartao', 'banco', 'dinheiro' ), true ) ? $p['tipo'] : 'banco';
+				$ap   = mb_substr( sanitize_text_field( $p['apelido'] ?? '' ), 0, 60 );
+				if ( '' === $ap ) {
+					self::voltar_erro( 'cadastros', 'Dê um apelido (ex.: Nubank).' );
+				}
+				$fech = (int) ( $p['dia_fechamento'] ?? 0 );
+				$venc = (int) ( $p['dia_vencimento'] ?? 0 );
+				if ( 'cartao' === $tipo && ( $fech < 1 || $fech > 31 || $venc < 1 || $venc > 31 ) ) {
+					self::voltar_erro( 'cadastros', 'Para cartão, informe o dia em que a fatura fecha e o dia do vencimento. Sem isso não dá para saber em qual fatura cai cada compra.' );
+				}
+				$wpdb->insert( Carteiraok_DB::tabela( 'meios' ), array(
+					'carteira_id'    => $cid,
+					'tipo'           => $tipo,
+					'apelido'        => $ap,
+					'final4'         => Carteiraok_Util::final4( $p['final4'] ?? '' ) ?: null,
+					'titular_id'     => Carteiraok_Carteira::da_carteira( 'titulares', $p['titular_id'] ?? 0, $cid ),
+					'dia_fechamento' => 'cartao' === $tipo ? $fech : null,
+					'dia_vencimento' => 'cartao' === $tipo ? $venc : null,
+				) );
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'salvar_titular':
+				$nome = sanitize_text_field( $p['nome'] ?? '' );
+				if ( '' !== $nome ) {
+					Carteiraok_Carteira::criar_titular( $cid, $nome, $p['tipo'] ?? 'pessoa' );
+				}
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'salvar_grupo':
+				$nome = mb_substr( sanitize_text_field( $p['nome'] ?? '' ), 0, 80 );
+				$pai  = Carteiraok_Carteira::da_carteira( 'grupos', $p['pai_id'] ?? 0, $cid );
+				if ( '' === $nome ) {
+					self::voltar( array( 'aba' => 'cadastros' ) );
+				}
+				if ( $pai ) {
+					$tipo = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT tipo FROM ' . Carteiraok_DB::tabela( 'grupos' ) . ' WHERE id = %d', $pai ) );
+				} else {
+					$tipo = in_array( $p['tipo'] ?? '', Carteiraok_Lancamentos::TIPOS, true ) ? $p['tipo'] : 'saida';
+				}
+				$wpdb->insert( Carteiraok_DB::tabela( 'grupos' ), array(
+					'carteira_id' => $cid,
+					'pai_id'      => $pai,
+					'nome'        => $nome,
+					'tipo'        => $tipo,
+					'ordem'       => 999,
+				) );
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'desativar':
+				$tabela = in_array( $p['o_que'] ?? '', array( 'meios', 'titulares', 'grupos' ), true ) ? $p['o_que'] : '';
+				$id     = $tabela ? Carteiraok_Carteira::da_carteira( $tabela, $p['id'] ?? 0, $cid ) : null;
+				if ( $id ) {
+					$wpdb->update( Carteiraok_DB::tabela( $tabela ), array( 'ativo' => 0 ), array( 'id' => $id, 'carteira_id' => $cid ) );
+					if ( 'grupos' === $tabela ) {
+						$wpdb->update( Carteiraok_DB::tabela( 'grupos' ), array( 'ativo' => 0 ), array( 'pai_id' => $id, 'carteira_id' => $cid ) );
+					}
+				}
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'convite':
+				$dono = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT dono_id FROM ' . Carteiraok_DB::tabela( 'carteiras' ) . ' WHERE id = %d', $cid ) );
+				if ( $dono !== $uid ) {
+					self::voltar( array( 'aba' => 'pessoas', 'erro' => 'permissao' ) );
+				}
+				$link = Carteiraok_Conta::gerar_convite( $cid );
+				set_transient( 'carteiraok_link_' . $cid, $link, Carteiraok_Conta::CONVITE_DIAS * DAY_IN_SECONDS );
+				self::voltar( array( 'aba' => 'pessoas', 'ok' => 'convite' ) );
+				break;
+		}
+		self::voltar( array( 'erro' => 'invalido' ) );
+	}
+}

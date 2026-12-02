@@ -1,0 +1,421 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Lançamentos: gravar (com parcelas no cartão), contas fixas e os totais das telas.
+ *
+ * Regras:
+ * - valor_centavos é sempre positivo; o sentido vem de tipo (entrada, saida, investimento).
+ * - competencia é o mês em que o valor conta no resultado. No cartão, é o mês de vencimento da fatura.
+ * - Compra parcelada vira N lançamentos com o mesmo compra_id (o id da 1ª parcela), um em cada fatura.
+ * - Conta fixa gera lançamentos "previsto" até 11 meses à frente; o cliente confirma quando pagar.
+ */
+class Carteiraok_Lancamentos {
+
+	const TIPOS          = array( 'entrada', 'saida', 'investimento' );
+	const MESES_A_FRENTE = 11;
+
+	private static function t( $nome ) {
+		return Carteiraok_DB::tabela( $nome );
+	}
+
+	/**
+	 * Grava um lançamento (ou as parcelas de uma compra).
+	 *
+	 * $d: tipo, data (AAAA-MM-DD), valor (texto ou centavos com valor_em_centavos), descricao, grupo_id,
+	 *     titular_id, meio_id, parcelas (1..48), valor_eh_parcela (bool), parcela_inicial (para faturas
+	 *     que chegam no meio do parcelamento, ex.: 3 de 10), reembolsavel, origem, status, documento_id.
+	 * Devolve array de ids ou WP_Error.
+	 */
+	public static function gravar( $carteira_id, array $d, $user_id = 0 ) {
+		global $wpdb;
+		$carteira_id = (int) $carteira_id;
+		$tipo        = in_array( $d['tipo'] ?? '', self::TIPOS, true ) ? $d['tipo'] : 'saida';
+		$data        = self::data_valida( $d['data'] ?? '' );
+		if ( ! $data ) {
+			return new WP_Error( 'data', 'Informe uma data válida.' );
+		}
+		$valor = ! empty( $d['valor_em_centavos'] ) ? (int) $d['valor'] : Carteiraok_Util::para_centavos( $d['valor'] ?? '' );
+		$valor = abs( $valor );
+		if ( $valor <= 0 ) {
+			return new WP_Error( 'valor', 'Informe o valor.' );
+		}
+		$grupo   = Carteiraok_Carteira::da_carteira( 'grupos', $d['grupo_id'] ?? 0, $carteira_id );
+		$titular = Carteiraok_Carteira::da_carteira( 'titulares', $d['titular_id'] ?? 0, $carteira_id );
+		$meio_id = Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'] ?? 0, $carteira_id );
+		$meio    = $meio_id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'meios' ) . ' WHERE id = %d', $meio_id ) ) : null;
+
+		$parcelas = max( 1, min( 48, (int) ( $d['parcelas'] ?? 1 ) ) );
+		$inicial  = max( 1, min( $parcelas, (int) ( $d['parcela_inicial'] ?? 1 ) ) );
+		$cartao   = $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento && $meio->dia_vencimento;
+		if ( $cartao ) {
+			$primeira = ! empty( $d['competencia'] ) ? Carteiraok_Util::mes( $d['competencia'] ) : Carteiraok_Util::mes_fatura( $data, $meio->dia_fechamento, $meio->dia_vencimento );
+		} else {
+			$primeira = ! empty( $d['competencia'] ) ? Carteiraok_Util::mes( $d['competencia'] ) : Carteiraok_Util::mes( $data );
+		}
+
+		// Valor de cada parcela: se veio o total, divide e põe a sobra de centavos na 1ª.
+		if ( $parcelas > 1 && empty( $d['valor_eh_parcela'] ) ) {
+			$base  = intdiv( $valor, $parcelas );
+			$sobra = $valor - $base * $parcelas;
+		} else {
+			$base  = $valor;
+			$sobra = 0;
+		}
+
+		$agora   = Carteiraok_Util::agora();
+		$status  = in_array( $d['status'] ?? '', array( 'previsto', 'confirmado' ), true ) ? $d['status'] : 'confirmado';
+		$origem  = in_array( $d['origem'] ?? '', array( 'manual', 'whatsapp', 'email', 'fatura', 'extrato', 'fixa', 'importacao' ), true ) ? $d['origem'] : 'manual';
+		$ids     = array();
+		$compra  = null;
+		for ( $n = $inicial; $n <= $parcelas; $n++ ) {
+			$linha = array(
+				'carteira_id'    => $carteira_id,
+				'tipo'           => $tipo,
+				'data'           => $data,
+				'competencia'    => Carteiraok_Util::somar_meses( $primeira, $n - $inicial ),
+				'valor_centavos' => $base + ( $n === $inicial ? $sobra : 0 ),
+				'descricao'      => mb_substr( sanitize_text_field( $d['descricao'] ?? '' ), 0, 160 ),
+				'grupo_id'       => $grupo,
+				'titular_id'     => $titular,
+				'meio_id'        => $meio_id,
+				'parcela'        => $parcelas > 1 ? $n : null,
+				'parcelas'       => $parcelas > 1 ? $parcelas : null,
+				'compra_id'      => $compra,
+				'recorrente_id'  => ! empty( $d['recorrente_id'] ) ? (int) $d['recorrente_id'] : null,
+				'reembolsavel'   => ! empty( $d['reembolsavel'] ) ? 1 : 0,
+				'origem'         => $origem,
+				// Parcelas futuras ficam "previsto" até a fatura daquele mês chegar.
+				'status'         => ( $n > $inicial && $parcelas > 1 ) ? 'previsto' : $status,
+				'documento_id'   => ! empty( $d['documento_id'] ) ? (int) $d['documento_id'] : null,
+				'lancado_por'    => $user_id ? (int) $user_id : null,
+				'criado_em'      => $agora,
+				'atualizado_em'  => $agora,
+			);
+			$wpdb->insert( self::t( 'lancamentos' ), $linha );
+			$id = (int) $wpdb->insert_id;
+			if ( ! $id ) {
+				return new WP_Error( 'banco', 'Não foi possível gravar agora.' );
+			}
+			if ( null === $compra && $parcelas > 1 ) {
+				$compra = $id;
+				$wpdb->update( self::t( 'lancamentos' ), array( 'compra_id' => $id ), array( 'id' => $id ) );
+			}
+			$ids[] = $id;
+		}
+		return $ids;
+	}
+
+	private static function data_valida( $data ) {
+		$dt = DateTime::createFromFormat( '!Y-m-d', (string) $data );
+		return $dt && $dt->format( 'Y-m-d' ) === (string) $data ? $data : null;
+	}
+
+	/** Apaga um lançamento; com $todas_parcelas, apaga a compra inteira. */
+	public static function apagar( $carteira_id, $id, $todas_parcelas = false ) {
+		global $wpdb;
+		$l = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'lancamentos' ) . ' WHERE id = %d AND carteira_id = %d', $id, $carteira_id ) );
+		if ( ! $l ) {
+			return false;
+		}
+		if ( $todas_parcelas && $l->compra_id ) {
+			return (bool) $wpdb->delete( self::t( 'lancamentos' ), array( 'compra_id' => (int) $l->compra_id, 'carteira_id' => (int) $carteira_id ) );
+		}
+		return (bool) $wpdb->delete( self::t( 'lancamentos' ), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+	}
+
+	/** Confirma um previsto (conta fixa paga), podendo corrigir o valor. */
+	public static function confirmar( $carteira_id, $id, $valor = null ) {
+		global $wpdb;
+		$dados = array( 'status' => 'confirmado', 'atualizado_em' => Carteiraok_Util::agora() );
+		if ( null !== $valor && '' !== $valor ) {
+			$c = abs( Carteiraok_Util::para_centavos( $valor ) );
+			if ( $c > 0 ) {
+				$dados['valor_centavos'] = $c;
+			}
+		}
+		return (bool) $wpdb->update( self::t( 'lancamentos' ), $dados, array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+	}
+
+	/* ---------------- Contas fixas ---------------- */
+
+	public static function salvar_fixa( $carteira_id, array $d, $id = 0 ) {
+		global $wpdb;
+		$valor = abs( Carteiraok_Util::para_centavos( $d['valor'] ?? '' ) );
+		$desc  = mb_substr( sanitize_text_field( $d['descricao'] ?? '' ), 0, 120 );
+		if ( '' === $desc ) {
+			return new WP_Error( 'descricao', 'Dê um nome para a conta (ex.: Energia).' );
+		}
+		$linha = array(
+			'carteira_id'    => (int) $carteira_id,
+			'descricao'      => $desc,
+			'tipo'           => in_array( $d['tipo'] ?? '', self::TIPOS, true ) ? $d['tipo'] : 'saida',
+			'valor_centavos' => $valor,
+			'valor_variavel' => ! empty( $d['valor_variavel'] ) ? 1 : 0,
+			'dia'            => max( 1, min( 31, (int) ( $d['dia'] ?? 10 ) ) ),
+			'grupo_id'       => Carteiraok_Carteira::da_carteira( 'grupos', $d['grupo_id'] ?? 0, $carteira_id ),
+			'titular_id'     => Carteiraok_Carteira::da_carteira( 'titulares', $d['titular_id'] ?? 0, $carteira_id ),
+			'meio_id'        => Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'] ?? 0, $carteira_id ),
+			'inicio'         => Carteiraok_Util::mes( ! empty( $d['inicio'] ) ? $d['inicio'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' ) ),
+			'fim'            => ! empty( $d['fim'] ) ? Carteiraok_Util::mes( $d['fim'] . '-01' ) : null,
+			'ativo'          => 1,
+		);
+		if ( $id ) {
+			$id = (int) Carteiraok_Carteira::da_carteira( 'recorrentes', $id, $carteira_id );
+			if ( ! $id ) {
+				return new WP_Error( 'id', 'Conta não encontrada.' );
+			}
+			$linha['gerado_ate'] = null;
+			$wpdb->update( self::t( 'recorrentes' ), $linha, array( 'id' => $id ) );
+			self::apagar_previstos_futuros( $carteira_id, $id );
+		} else {
+			$wpdb->insert( self::t( 'recorrentes' ), $linha );
+			$id = (int) $wpdb->insert_id;
+		}
+		self::gerar_fixas( $carteira_id );
+		return $id;
+	}
+
+	public static function desligar_fixa( $carteira_id, $id ) {
+		global $wpdb;
+		$wpdb->update( self::t( 'recorrentes' ), array( 'ativo' => 0 ), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+		self::apagar_previstos_futuros( $carteira_id, $id );
+	}
+
+	/** Apaga os previstos ainda não confirmados de uma conta fixa, do mês atual em diante. */
+	private static function apagar_previstos_futuros( $carteira_id, $recorrente_id ) {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare(
+			'DELETE FROM ' . self::t( 'lancamentos' ) . " WHERE carteira_id = %d AND recorrente_id = %d AND status = 'previsto' AND competencia >= %s",
+			$carteira_id,
+			$recorrente_id,
+			Carteiraok_Util::agora( 'Y-m-01' )
+		) );
+	}
+
+	public static function fixas( $carteira_id ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT * FROM ' . self::t( 'recorrentes' ) . ' WHERE carteira_id = %d AND ativo = 1 ORDER BY dia, descricao',
+			$carteira_id
+		) );
+	}
+
+	/** Gera os previstos das contas fixas até MESES_A_FRENTE meses adiante. Barato: só gera o que falta. */
+	public static function gerar_fixas( $carteira_id ) {
+		global $wpdb;
+		$limite = Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), self::MESES_A_FRENTE );
+		foreach ( self::fixas( $carteira_id ) as $f ) {
+			$mes = $f->gerado_ate ? Carteiraok_Util::somar_meses( $f->gerado_ate, 1 ) : $f->inicio;
+			// Nunca gera mais de 3 meses para trás (conta cadastrada com início antigo).
+			$min = Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), -3 );
+			if ( $mes < $min ) {
+				$mes = $min;
+			}
+			$ultimo = null;
+			while ( $mes <= $limite && ( ! $f->fim || $mes <= $f->fim ) ) {
+				$ja = (int) $wpdb->get_var( $wpdb->prepare(
+					'SELECT COUNT(*) FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND competencia = %s',
+					$carteira_id, $f->id, $mes
+				) );
+				if ( ! $ja && (int) $f->valor_centavos > 0 ) { // sem valor estimado, não há o que prever
+					$dias = (int) gmdate( 't', strtotime( $mes ) );
+					$data = substr( $mes, 0, 8 ) . str_pad( (string) min( (int) $f->dia, $dias ), 2, '0', STR_PAD_LEFT );
+					self::gravar( $carteira_id, array(
+						'tipo'              => $f->tipo,
+						'data'              => $data,
+						'competencia'       => $mes,
+						'valor'             => (int) $f->valor_centavos,
+						'valor_em_centavos' => true,
+						'descricao'         => $f->descricao,
+						'grupo_id'          => $f->grupo_id,
+						'titular_id'        => $f->titular_id,
+						'meio_id'           => $f->meio_id,
+						'recorrente_id'     => $f->id,
+						'origem'            => 'fixa',
+						'status'            => 'previsto',
+					) );
+				}
+				$ultimo = $mes;
+				$mes    = Carteiraok_Util::somar_meses( $mes, 1 );
+			}
+			if ( $ultimo ) {
+				$wpdb->update( self::t( 'recorrentes' ), array( 'gerado_ate' => $ultimo ), array( 'id' => (int) $f->id ) );
+			}
+		}
+	}
+
+	/* ---------------- Totais das telas ---------------- */
+
+	/** Lançamentos de um mês (competência), com nomes de grupo, titular e meio. */
+	public static function do_mes( $carteira_id, $mes ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT l.*, g.nome AS grupo, gp.nome AS grupo_pai, t.nome AS titular, t.tipo AS titular_tipo, m.apelido AS meio, m.tipo AS meio_tipo
+			 FROM ' . self::t( 'lancamentos' ) . ' l
+			 LEFT JOIN ' . self::t( 'grupos' ) . ' g ON g.id = l.grupo_id
+			 LEFT JOIN ' . self::t( 'grupos' ) . ' gp ON gp.id = g.pai_id
+			 LEFT JOIN ' . self::t( 'titulares' ) . ' t ON t.id = l.titular_id
+			 LEFT JOIN ' . self::t( 'meios' ) . ' m ON m.id = l.meio_id
+			 WHERE l.carteira_id = %d AND l.competencia = %s
+			 ORDER BY l.data DESC, l.id DESC',
+			$carteira_id,
+			$mes
+		) );
+	}
+
+	/**
+	 * Resumo do mês: entradas, saídas, investimentos, sobra, quanto ainda está previsto,
+	 * gastos por grupo (pai) e por titular.
+	 */
+	public static function resumo_mes( $carteira_id, $mes ) {
+		$r = array(
+			'entrada' => 0, 'saida' => 0, 'investimento' => 0,
+			'previsto_saida' => 0, 'previsto_entrada' => 0,
+			'por_grupo' => array(), 'por_titular' => array(), 'a_receber' => array(),
+		);
+		foreach ( self::do_mes( $carteira_id, $mes ) as $l ) {
+			$v = (int) $l->valor_centavos;
+			$r[ $l->tipo ] += $v;
+			if ( 'previsto' === $l->status ) {
+				$r[ 'entrada' === $l->tipo ? 'previsto_entrada' : 'previsto_saida' ] += $v;
+			}
+			if ( 'saida' === $l->tipo ) {
+				$g = $l->grupo_pai ? $l->grupo_pai : ( $l->grupo ? $l->grupo : 'Sem grupo' );
+				$r['por_grupo'][ $g ] = ( $r['por_grupo'][ $g ] ?? 0 ) + $v;
+				$t = $l->titular ? $l->titular : 'Sem titular';
+				$r['por_titular'][ $t ] = ( $r['por_titular'][ $t ] ?? 0 ) + $v;
+				if ( $l->reembolsavel ) {
+					$r['a_receber'][ $t ] = ( $r['a_receber'][ $t ] ?? 0 ) + $v;
+				}
+			}
+		}
+		arsort( $r['por_grupo'] );
+		arsort( $r['por_titular'] );
+		$r['sobra'] = $r['entrada'] - $r['saida'];
+		$r['sobra_pos_invest'] = $r['sobra'] - $r['investimento'];
+		return $r;
+	}
+
+	/**
+	 * Grade do ano, como a aba "Lançar" da planilha: linhas = grupos e subgrupos, colunas = 12 meses.
+	 * Devolve [ 'meses' => [...], 'linhas' => [ tipo => [ grupo_id => [ 'nome', 'meses' => [mes => centavos], 'filhos' => [...] ] ] ],
+	 *           'totais' => [ tipo => [ mes => centavos ] ] ].
+	 */
+	public static function grade_ano( $carteira_id, $ano ) {
+		global $wpdb;
+		$ano   = (int) $ano;
+		$meses = array();
+		for ( $m = 1; $m <= 12; $m++ ) {
+			$meses[] = sprintf( '%04d-%02d-01', $ano, $m );
+		}
+		$somas = $wpdb->get_results( $wpdb->prepare(
+			'SELECT tipo, grupo_id, competencia, SUM(valor_centavos) AS total FROM ' . self::t( 'lancamentos' ) . '
+			 WHERE carteira_id = %d AND competencia BETWEEN %s AND %s GROUP BY tipo, grupo_id, competencia',
+			$carteira_id,
+			$meses[0],
+			$meses[11]
+		) );
+		$vazio  = array_fill_keys( $meses, 0 );
+		$linhas = array();
+		$filho_de = array();
+		foreach ( self::TIPOS as $tipo ) {
+			$linhas[ $tipo ] = array();
+			foreach ( Carteiraok_Carteira::grupos( $carteira_id, $tipo, false ) as $g ) {
+				$linhas[ $tipo ][ $g->id ] = array( 'nome' => $g->nome, 'meses' => $vazio, 'filhos' => array() );
+				foreach ( $g->filhos as $f ) {
+					$linhas[ $tipo ][ $g->id ]['filhos'][ $f->id ] = array( 'nome' => $f->nome, 'meses' => $vazio );
+					$filho_de[ $f->id ] = $g->id;
+				}
+			}
+			$linhas[ $tipo ][0] = array( 'nome' => 'Sem grupo', 'meses' => $vazio, 'filhos' => array() );
+		}
+		$totais = array_fill_keys( self::TIPOS, $vazio );
+		foreach ( $somas as $s ) {
+			$tipo = $s->tipo;
+			if ( ! isset( $linhas[ $tipo ] ) ) {
+				continue;
+			}
+			$gid = (int) $s->grupo_id;
+			$v   = (int) $s->total;
+			if ( isset( $filho_de[ $gid ] ) && isset( $linhas[ $tipo ][ $filho_de[ $gid ] ] ) ) {
+				$pai = $filho_de[ $gid ];
+				$linhas[ $tipo ][ $pai ]['filhos'][ $gid ]['meses'][ $s->competencia ] += $v;
+				$linhas[ $tipo ][ $pai ]['meses'][ $s->competencia ] += $v;
+			} elseif ( isset( $linhas[ $tipo ][ $gid ] ) ) {
+				$linhas[ $tipo ][ $gid ]['meses'][ $s->competencia ] += $v;
+			} else {
+				$linhas[ $tipo ][0]['meses'][ $s->competencia ] += $v;
+			}
+			$totais[ $tipo ][ $s->competencia ] += $v;
+		}
+		// Esconde grupos sem nenhum valor no ano (a grade fica curta como a planilha).
+		foreach ( $linhas as $tipo => $gs ) {
+			foreach ( $gs as $id => $g ) {
+				if ( ! array_sum( $g['meses'] ) ) {
+					unset( $linhas[ $tipo ][ $id ] );
+					continue;
+				}
+				foreach ( $g['filhos'] as $fid => $f ) {
+					if ( ! array_sum( $f['meses'] ) ) {
+						unset( $linhas[ $tipo ][ $id ]['filhos'][ $fid ] );
+					}
+				}
+			}
+		}
+		return array( 'meses' => $meses, 'linhas' => $linhas, 'totais' => $totais );
+	}
+
+	/**
+	 * Cartões: total de cada fatura nos próximos meses (o "comprometido"), como a 1ª linha das abas de cartão.
+	 * Devolve [ meio_id => [ 'meio' => obj, 'meses' => [mes => centavos] ] ].
+	 */
+	public static function faturas( $carteira_id, $a_partir, $meses = 12 ) {
+		global $wpdb;
+		$fim    = Carteiraok_Util::somar_meses( $a_partir, $meses - 1 );
+		$lista  = array();
+		$vazio  = array();
+		for ( $i = 0; $i < $meses; $i++ ) {
+			$vazio[ Carteiraok_Util::somar_meses( $a_partir, $i ) ] = 0;
+		}
+		foreach ( Carteiraok_Carteira::meios( $carteira_id ) as $m ) {
+			if ( 'cartao' === $m->tipo ) {
+				$lista[ $m->id ] = array( 'meio' => $m, 'meses' => $vazio );
+			}
+		}
+		if ( ! $lista ) {
+			return $lista;
+		}
+		$somas = $wpdb->get_results( $wpdb->prepare(
+			'SELECT meio_id, competencia, SUM(valor_centavos) AS total FROM ' . self::t( 'lancamentos' ) . "
+			 WHERE carteira_id = %d AND tipo = 'saida' AND meio_id IS NOT NULL AND competencia BETWEEN %s AND %s
+			 GROUP BY meio_id, competencia",
+			$carteira_id,
+			$a_partir,
+			$fim
+		) );
+		foreach ( $somas as $s ) {
+			if ( isset( $lista[ $s->meio_id ]['meses'][ $s->competencia ] ) ) {
+				$lista[ $s->meio_id ]['meses'][ $s->competencia ] = (int) $s->total;
+			}
+		}
+		return $lista;
+	}
+
+	/** Parcelas de um cartão a partir de um mês, para o detalhe da fatura (compra, quem, parcela). */
+	public static function itens_fatura( $carteira_id, $meio_id, $mes ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT l.*, t.nome AS titular, g.nome AS grupo FROM ' . self::t( 'lancamentos' ) . ' l
+			 LEFT JOIN ' . self::t( 'titulares' ) . ' t ON t.id = l.titular_id
+			 LEFT JOIN ' . self::t( 'grupos' ) . " g ON g.id = l.grupo_id
+			 WHERE l.carteira_id = %d AND l.meio_id = %d AND l.competencia = %s AND l.tipo = 'saida'
+			 ORDER BY l.data, l.id",
+			$carteira_id,
+			$meio_id,
+			$mes
+		) );
+	}
+}

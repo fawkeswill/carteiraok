@@ -18,6 +18,7 @@ class Carteiraok_DB {
 		self::criar_tabelas();
 		self::criar_papel();
 		update_option( 'carteiraok_db_versao', CARTEIRAOK_DB_VERSION, false );
+		Carteiraok_Painel::criar_paginas();
 	}
 
 	public static function verificar_atualizacao() {

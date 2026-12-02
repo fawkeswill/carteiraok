@@ -70,8 +70,15 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 5. Commits pequenos, mensagem em português explicando o porquê.
 6. Mostrar ao dono o resultado em linguagem de negócio.
 
+## Servidor
+
+- WordPress do Carteiraok: `~/domains/carteiraok.com.br/public_html` (criado pelo dono no hPanel em 01/12/2026; WordPress 7.1, tema Twenty Twenty-Five). Plugin ativo desde a 0.2.0.
+- Implantação: `rsync -rlptc --exclude='.DS_Store' -e ssh carteiraok/ hostinger:domains/carteiraok.com.br/public_html/wp-content/plugins/carteiraok/` (sem `--delete`).
+- WP-CLI: `ssh hostinger "/opt/alt/php83/usr/bin/php /usr/local/bin/wp --path=/home/u157550430/domains/carteiraok.com.br/public_html ..."`. Testes de lógica: `wp eval-file -` com um script pela entrada padrão, criando usuários de teste e apagando tudo no fim.
+
 ## Pendências do dono
 
 - Busca no INPI do nome Carteiraok (classes 36 e 9).
-- Adicionar o site carteiraok.com.br no hPanel da Hostinger e apontar o domínio no Registro.br para os servidores da Hostinger (`athena.dns-parking.com` e `apollo.dns-parking.com`, os mesmos do visaoecomando).
+- DNS apontado para a Hostinger em 01/12/2026 (propagação em andamento).
+- Termos de Uso e Política de Privacidade do Carteiraok (o cadastro só pede o aceite quando as duas páginas estiverem publicadas e configuradas).
 - Número de WhatsApp próprio para o Carteiraok.

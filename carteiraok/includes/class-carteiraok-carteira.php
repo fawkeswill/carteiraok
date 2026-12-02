@@ -128,7 +128,7 @@ class Carteiraok_Carteira {
 	}
 
 	/** Põe a segunda pessoa na carteira, respeitando o limite de membros. */
-	public static function adicionar_membro( $carteira_id, $user_id ) {
+	public static function adicionar_membro( $carteira_id, $user_id, $whatsapp = '' ) {
 		global $wpdb;
 		if ( self::da_pessoa( $user_id ) ) {
 			return new WP_Error( 'ja_membro', 'Esta pessoa já participa de uma carteira.' );
@@ -140,8 +140,118 @@ class Carteiraok_Carteira {
 			'carteira_id' => (int) $carteira_id,
 			'user_id'     => (int) $user_id,
 			'papel'       => 'membro',
+			'whatsapp'    => '' !== $whatsapp ? Carteiraok_Util::apenas_digitos( $whatsapp ) : null,
 			'criado_em'   => Carteiraok_Util::agora(),
 		) );
 		return true;
+	}
+
+	public static function definir_whatsapp( $carteira_id, $user_id, $whatsapp ) {
+		global $wpdb;
+		$wpdb->update(
+			Carteiraok_DB::tabela( 'membros' ),
+			array( 'whatsapp' => Carteiraok_Util::apenas_digitos( $whatsapp ) ),
+			array( 'carteira_id' => (int) $carteira_id, 'user_id' => (int) $user_id )
+		);
+	}
+
+	/**
+	 * Membro dono deste WhatsApp (para o robô saber de quem é a mensagem), ou null.
+	 * Compara os 8 últimos dígitos, porque o WhatsApp às vezes manda o número sem o 9 ou sem o 55.
+	 */
+	public static function membro_por_whatsapp( $whatsapp ) {
+		global $wpdb;
+		$d = Carteiraok_Util::apenas_digitos( $whatsapp );
+		if ( strlen( $d ) < 8 ) {
+			return null;
+		}
+		return $wpdb->get_row( $wpdb->prepare(
+			'SELECT * FROM ' . Carteiraok_DB::tabela( 'membros' ) . ' WHERE RIGHT(whatsapp, 8) = %s LIMIT 1',
+			substr( $d, -8 )
+		) );
+	}
+
+	public static function membros( $carteira_id ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT * FROM ' . Carteiraok_DB::tabela( 'membros' ) . ' WHERE carteira_id = %d ORDER BY id',
+			$carteira_id
+		) );
+	}
+
+	public static function nome_do_dono( $carteira_id ) {
+		global $wpdb;
+		$dono = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT dono_id FROM ' . Carteiraok_DB::tabela( 'carteiras' ) . ' WHERE id = %d', $carteira_id ) );
+		$u    = $dono ? get_userdata( $dono ) : null;
+		return $u ? $u->display_name : '';
+	}
+
+	public static function criar_titular( $carteira_id, $nome, $tipo = 'pessoa', $cnpj = '' ) {
+		global $wpdb;
+		$wpdb->insert( Carteiraok_DB::tabela( 'titulares' ), array(
+			'carteira_id' => (int) $carteira_id,
+			'nome'        => mb_substr( sanitize_text_field( $nome ), 0, 80 ),
+			'tipo'        => 'empresa' === $tipo ? 'empresa' : 'pessoa',
+			'cnpj'        => '' !== $cnpj ? substr( Carteiraok_Util::apenas_digitos( $cnpj ), 0, 14 ) : null,
+		) );
+		return (int) $wpdb->insert_id;
+	}
+
+	/* ---------------- Listas da carteira (sempre filtradas pela carteira) ---------------- */
+
+	public static function titulares( $carteira_id, $so_ativos = true ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT * FROM ' . Carteiraok_DB::tabela( 'titulares' ) . ' WHERE carteira_id = %d' . ( $so_ativos ? ' AND ativo = 1' : '' ) . ' ORDER BY tipo DESC, nome',
+			$carteira_id
+		) );
+	}
+
+	public static function meios( $carteira_id, $so_ativos = true ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT * FROM ' . Carteiraok_DB::tabela( 'meios' ) . ' WHERE carteira_id = %d' . ( $so_ativos ? ' AND ativo = 1' : '' ) . " ORDER BY FIELD(tipo,'cartao','banco','dinheiro'), apelido",
+			$carteira_id
+		) );
+	}
+
+	/** Grupos em árvore: [ grupo (com ->filhos) ]. */
+	public static function grupos( $carteira_id, $tipo = null, $so_ativos = true ) {
+		global $wpdb;
+		$sql  = 'SELECT * FROM ' . Carteiraok_DB::tabela( 'grupos' ) . ' WHERE carteira_id = %d' . ( $so_ativos ? ' AND ativo = 1' : '' );
+		$args = array( $carteira_id );
+		if ( $tipo ) {
+			$sql   .= ' AND tipo = %s';
+			$args[] = $tipo;
+		}
+		$todos = $wpdb->get_results( $wpdb->prepare( $sql . ' ORDER BY ordem, id', $args ) ); // phpcs:ignore
+		$pais  = array();
+		foreach ( $todos as $g ) {
+			if ( ! $g->pai_id ) {
+				$g->filhos       = array();
+				$pais[ $g->id ] = $g;
+			}
+		}
+		foreach ( $todos as $g ) {
+			if ( $g->pai_id && isset( $pais[ $g->pai_id ] ) ) {
+				$pais[ $g->pai_id ]->filhos[] = $g;
+			}
+		}
+		return array_values( $pais );
+	}
+
+	/** Confere se um id (grupo, titular, meio...) pertence à carteira. Devolve o id ou null. */
+	public static function da_carteira( $tabela, $id, $carteira_id ) {
+		global $wpdb;
+		$id = (int) $id;
+		if ( $id <= 0 ) {
+			return null;
+		}
+		$ok = (int) $wpdb->get_var( $wpdb->prepare(
+			'SELECT id FROM ' . Carteiraok_DB::tabela( $tabela ) . ' WHERE id = %d AND carteira_id = %d',
+			$id,
+			$carteira_id
+		) );
+		return $ok ? $ok : null;
 	}
 }

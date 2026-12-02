@@ -1,0 +1,90 @@
+/* Carteiraok – comportamentos simples do painel (sem bibliotecas). */
+( function () {
+	'use strict';
+
+	// Pede confirmação antes de apagar/esconder.
+	document.addEventListener( 'click', function ( ev ) {
+		var b = ev.target.closest( '[data-confirma]' );
+		if ( b && ! window.confirm( b.getAttribute( 'data-confirma' ) ) ) {
+			ev.preventDefault();
+		}
+	} );
+
+	// Grade do ano: abre e fecha os subgrupos.
+	document.addEventListener( 'click', function ( ev ) {
+		var linha = ev.target.closest( 'tr.cok-abre' );
+		if ( ! linha ) {
+			return;
+		}
+		var id = linha.getAttribute( 'data-grupo' );
+		var aberto = linha.classList.toggle( 'aberto' );
+		document.querySelectorAll( 'tr[data-pai="' + id + '"]' ).forEach( function ( tr ) {
+			tr.hidden = ! aberto;
+		} );
+	} );
+
+	// Copiar link do convite ao tocar.
+	document.addEventListener( 'focusin', function ( ev ) {
+		if ( ev.target.classList && ev.target.classList.contains( 'cok-copiar' ) ) {
+			ev.target.select();
+			if ( navigator.clipboard ) {
+				navigator.clipboard.writeText( ev.target.value ).catch( function () {} );
+			}
+		}
+	} );
+
+	document.querySelectorAll( 'form.cok-form' ).forEach( function ( form ) {
+		var grupos = form.querySelector( 'select.cok-grupos' );
+		var meios = form.querySelector( 'select.cok-meios' );
+		var soCartao = form.querySelector( '.cok-so-cartao' );
+
+		// Só mostra os grupos do tipo escolhido (saída, entrada, investimento).
+		function filtrarGrupos() {
+			if ( ! grupos ) {
+				return;
+			}
+			var marcado = form.querySelector( 'input[name="tipo"]:checked' );
+			var tipo = marcado ? marcado.value : 'saida';
+			grupos.querySelectorAll( 'optgroup' ).forEach( function ( og ) {
+				var mostra = og.getAttribute( 'data-tipo' ) === tipo;
+				og.hidden = ! mostra;
+				og.disabled = ! mostra;
+			} );
+			var sel = grupos.options[ grupos.selectedIndex ];
+			if ( sel && sel.parentNode.tagName === 'OPTGROUP' && sel.parentNode.disabled ) {
+				grupos.value = '';
+			}
+		}
+
+		// Parcelas só aparecem quando o pagamento é no cartão.
+		function verCartao() {
+			if ( ! soCartao || ! meios ) {
+				return;
+			}
+			var op = meios.options[ meios.selectedIndex ];
+			soCartao.hidden = ! ( op && op.getAttribute( 'data-tipo' ) === 'cartao' );
+		}
+
+		// Cadastro de meio: dias da fatura só para cartão.
+		var cad = form.querySelector( '.cok-so-cartao-cad' );
+		function verCad() {
+			var m = form.querySelector( 'input[name="tipo"]:checked' );
+			if ( cad && m ) {
+				cad.hidden = m.value !== 'cartao';
+			}
+		}
+
+		form.querySelectorAll( 'input[name="tipo"]' ).forEach( function ( r ) {
+			r.addEventListener( 'change', function () {
+				filtrarGrupos();
+				verCad();
+			} );
+		} );
+		if ( meios ) {
+			meios.addEventListener( 'change', verCartao );
+		}
+		filtrarGrupos();
+		verCartao();
+		verCad();
+	} );
+} )();
