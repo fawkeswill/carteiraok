@@ -147,3 +147,6 @@
 	.cok-conf-campos { grid-template-columns: 1.4fr 7.5em 1.2fr 1fr auto; align-items: center; }
 }
 .cok-acoes-conferir { position: sticky; bottom: 0; background: #fff; padding: .6rem 0; border-top: 1px solid var(--cok-linha); }
+.cok-botao.cok-vermelho { background: var(--cok-vermelho); }
+details.cok-perigo { margin-top: 1rem; border: 1px solid var(--cok-linha); border-radius: 8px; padding: .6rem .9rem; }
+details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-weight: 600; }

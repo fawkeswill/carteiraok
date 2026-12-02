@@ -169,7 +169,7 @@ class Carteiraok_Painel {
 		Carteiraok_Lancamentos::gerar_fixas( $cid );
 
 		$g   = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
-		$aba = isset( $g['aba'] ) && ( isset( self::ABAS[ $g['aba'] ] ) || 'conferir' === $g['aba'] ) ? $g['aba'] : 'mes';
+		$aba = isset( $g['aba'] ) && ( isset( self::ABAS[ $g['aba'] ] ) || in_array( $g['aba'], array( 'conferir', 'editar' ), true ) ) ? $g['aba'] : 'mes';
 		$mes = ( isset( $g['mes'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $g['mes'] ) ) ? $g['mes'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' );
 
 		$h = '<div class="cok cok-painel">';
@@ -193,6 +193,9 @@ class Carteiraok_Painel {
 		switch ( $aba ) {
 			case 'lancar':
 				$h .= self::aba_lancar( $cid );
+				break;
+			case 'editar':
+				$h .= self::aba_editar( $cid, (int) ( $g['id'] ?? 0 ) );
 				break;
 			case 'conferir':
 				$h .= self::aba_conferir( $cid, (int) ( $g['doc'] ?? 0 ), isset( $g['meio'] ) ? (int) $g['meio'] : null, isset( $g['comp'] ) ? (string) $g['comp'] : '' );
@@ -321,6 +324,7 @@ class Carteiraok_Painel {
 			if ( 'previsto' === $l->status ) {
 				$h .= self::form_inicio( 'confirmar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><input type="text" name="valor" inputmode="decimal" placeholder="valor certo" size="8"><button class="cok-mini">Pago ✓</button></form>';
 			}
+			$h .= '<a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) ) . '">Editar</a>';
 			$h .= self::form_inicio( 'apagar', 'cok-inline cok-apagar' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '">';
 			if ( $l->compra_id ) {
 				$h .= '<label class="cok-check-mini"><input type="checkbox" name="todas" value="1"> todas as parcelas</label>';
@@ -422,6 +426,44 @@ class Carteiraok_Painel {
 		}
 		$h .= '</ul><p class="cok-acoes-conferir"><button class="cok-botao">Gravar os marcados</button></p></form>';
 		$h .= self::form_inicio( 'descartar', 'cok-inline' ) . '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><button class="cok-mini cok-perigo" data-confirma="Descartar esta leitura? Nada será lançado.">Descartar leitura</button></form>';
+		return $h;
+	}
+
+	/* ---------------- Editar lançamento ---------------- */
+
+	private static function aba_editar( $cid, $id ) {
+		$l = Carteiraok_Lancamentos::um( $cid, $id );
+		if ( ! $l ) {
+			return '<p class="cok-nota">Lançamento não encontrado.</p>';
+		}
+		$volta = substr( $l->competencia, 0, 7 );
+		$h     = '<h3>Editar lançamento' . ( $l->parcelas ? ' <span class="cok-tag">parcela ' . (int) $l->parcela . '/' . (int) $l->parcelas . '</span>' : '' ) . '</h3>';
+		$h    .= self::form_inicio( 'editar', 'cok-form' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">';
+		if ( ! $l->compra_id ) {
+			$h .= '<div class="cok-tipos">';
+			foreach ( array( 'saida' => 'Saída', 'entrada' => 'Entrada', 'investimento' => 'Investimento' ) as $k => $r ) {
+				$h .= '<label><input type="radio" name="tipo" value="' . esc_attr( $k ) . '"' . checked( $l->tipo, $k, false ) . '> <span>' . esc_html( $r ) . '</span></label>';
+			}
+			$h .= '</div>';
+		} else {
+			$h .= '<input type="hidden" name="tipo" value="' . esc_attr( $l->tipo ) . '">';
+		}
+		$h .= '<label>Valor' . ( $l->parcelas ? ' desta parcela' : '' ) . ' <input type="text" name="valor" inputmode="decimal" required value="' . esc_attr( number_format( $l->valor_centavos / 100, 2, ',', '.' ) ) . '"></label>';
+		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" value="' . esc_attr( $l->descricao ) . '"></label>';
+		if ( ! $l->compra_id ) {
+			$h .= '<label>Data <input type="date" name="data" required value="' . esc_attr( $l->data ) . '"></label>';
+		}
+		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', (int) $l->grupo_id ) . '</label>';
+		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id', (int) $l->titular_id ) . '</label>';
+		if ( ! $l->compra_id ) {
+			$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id', (int) $l->meio_id ) . '</label>';
+		}
+		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"' . checked( (int) $l->reembolsavel, 1, false ) . '> Vou receber esse valor de volta</label>';
+		if ( $l->compra_id ) {
+			$h .= '<label class="cok-check"><input type="checkbox" name="todas" value="1" checked> Aplicar descrição, grupo e "de quem é" a todas as parcelas desta compra</label>';
+			$h .= '<p class="cok-nota">Para mudar a data, o cartão ou o número de parcelas, apague a compra (todas as parcelas) e lance de novo.</p>';
+		}
+		$h .= '<p><button class="cok-botao">Salvar</button> <a class="cok-botao cok-claro" href="' . esc_url( self::url( array( 'aba' => 'mes', 'mes' => $volta ) ) ) . '">Cancelar</a></p></form>';
 		return $h;
 	}
 
@@ -662,6 +704,15 @@ class Carteiraok_Painel {
 			}
 			$h .= self::form_inicio( 'convite' ) . '<p><button class="cok-botao">' . ( $link ? 'Gerar outro link' : 'Convidar outra pessoa' ) . '</button></p></form>';
 		}
+		// LGPD: baixar e excluir.
+		$h .= '<h3>Seus dados</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
+		$h .= '<details class="cok-perigo"><summary>Excluir minha conta</summary>';
+		$h .= '<p class="cok-nota">' . ( $sou_dono
+			? 'Você é o dono: a carteira inteira será apagada (lançamentos, cartões, grupos, fixas) e também a conta de quem participa dela. Não dá para desfazer. Baixe a planilha antes.'
+			: 'Você sai da carteira e sua conta é apagada. Os lançamentos continuam com o dono da carteira.' ) . '</p>';
+		$h .= self::form_inicio( 'excluir_conta' ) . '<p><label>Sua senha<br><input type="password" name="senha" required autocomplete="current-password"></label></p>';
+		$h .= '<p><label>Digite EXCLUIR para confirmar<br><input type="text" name="confirma" required autocomplete="off"></label></p>';
+		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details>';
 		return $h;
 	}
 
@@ -748,6 +799,15 @@ class Carteiraok_Painel {
 			case 'descartar':
 				Carteiraok_Leitura::descartar( $cid, (int) ( $p['doc'] ?? 0 ) );
 				self::voltar( array( 'aba' => 'lancar', 'ok' => 'descartado' ) );
+				break;
+
+			case 'editar':
+				$p['reembolsavel'] = ! empty( $p['reembolsavel'] ); // caixa desmarcada não vem no formulário
+				$r = Carteiraok_Lancamentos::editar( $cid, (int) ( $p['id'] ?? 0 ), $p, ! empty( $p['todas'] ) );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'mes', $r->get_error_message() );
+				}
+				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'salvo' ) );
 				break;
 
 			case 'apagar':
@@ -846,6 +906,22 @@ class Carteiraok_Painel {
 				set_transient( 'carteiraok_link_' . $cid, $link, Carteiraok_Conta::CONVITE_DIAS * DAY_IN_SECONDS );
 				self::voltar( array( 'aba' => 'pessoas', 'ok' => 'convite' ) );
 				break;
+
+			case 'excluir_conta':
+				$u = wp_get_current_user();
+				if ( 'EXCLUIR' !== strtoupper( trim( (string) ( $p['confirma'] ?? '' ) ) ) ) {
+					self::voltar_erro( 'pessoas', 'Digite EXCLUIR para confirmar.' );
+				}
+				if ( ! wp_check_password( (string) ( $p['senha'] ?? '' ), $u->user_pass, $u->ID ) ) {
+					self::voltar_erro( 'pessoas', 'Senha não confere.' );
+				}
+				$r = Carteiraok_Privacidade::excluir_conta( $uid );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'pessoas', $r->get_error_message() );
+				}
+				wp_logout();
+				wp_safe_redirect( add_query_arg( 'excluida', '1', home_url( '/' ) ) );
+				exit;
 		}
 		self::voltar( array( 'erro' => 'invalido' ) );
 	}

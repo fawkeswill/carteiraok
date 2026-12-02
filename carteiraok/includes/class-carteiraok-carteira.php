@@ -170,10 +170,28 @@ class Carteiraok_Carteira {
 		if ( strlen( $d ) < 8 ) {
 			return null;
 		}
-		return $wpdb->get_row( $wpdb->prepare(
-			'SELECT * FROM ' . Carteiraok_DB::tabela( 'membros' ) . ' WHERE RIGHT(whatsapp, 8) = %s LIMIT 1',
+		$candidatos = $wpdb->get_results( $wpdb->prepare(
+			'SELECT * FROM ' . Carteiraok_DB::tabela( 'membros' ) . ' WHERE RIGHT(whatsapp, 8) = %s',
 			substr( $d, -8 )
 		) );
+		// Os 8 últimos dígitos podem coincidir entre DDDs diferentes: confere também o DDD.
+		$ddd = self::ddd( $d );
+		foreach ( $candidatos as $c ) {
+			$dc = self::ddd( $c->whatsapp );
+			if ( '' === $ddd || '' === $dc || $dc === $ddd ) {
+				return $c;
+			}
+		}
+		return null;
+	}
+
+	/** DDD de um número brasileiro (com ou sem 55 e com ou sem o 9), ou '' se não der para saber. */
+	public static function ddd( $numero ) {
+		$d = Carteiraok_Util::apenas_digitos( $numero );
+		if ( strlen( $d ) >= 12 && 0 === strpos( $d, '55' ) ) {
+			$d = substr( $d, 2 );
+		}
+		return in_array( strlen( $d ), array( 10, 11 ), true ) ? substr( $d, 0, 2 ) : '';
 	}
 
 	public static function membros( $carteira_id ) {

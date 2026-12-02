@@ -34,11 +34,24 @@ class Carteiraok_Admin {
 			$novos['gemini_modelo_pdf']  = '';
 			$novos['gemini_modelo_leve'] = '';
 		}
+		// WhatsApp: segredos só trocam quando o campo vem preenchido.
+		foreach ( array( 'whatsapp_token', 'whatsapp_app_secret' ) as $k ) {
+			$v = trim( (string) ( $p[ $k ] ?? '' ) );
+			if ( '' !== $v ) {
+				$novos[ $k ] = sanitize_text_field( $v );
+			}
+		}
+		$novos['whatsapp_phone_id'] = preg_replace( '/\D/', '', (string) ( $p['whatsapp_phone_id'] ?? '' ) );
+		$novos['whatsapp_ligado']   = ! empty( $p['whatsapp_ligado'] ) ? 1 : 0;
 		foreach ( array( 'pagina_termos_id', 'pagina_privacidade_id' ) as $k ) {
 			$novos[ $k ] = max( 0, (int) ( $p[ $k ] ?? 0 ) );
 		}
 		Carteiraok_Util::salvar_config( $novos );
 		$msg = 'salvo';
+		if ( ! empty( $p['testar_whatsapp'] ) ) {
+			$t = Carteiraok_WhatsApp::testar();
+			set_transient( 'carteiraok_teste_wa', $t, 5 * MINUTE_IN_SECONDS );
+		}
 		if ( ! empty( $p['detectar'] ) || '' !== $chave ) {
 			$r   = Carteiraok_IA::detectar_modelos();
 			$msg = is_wp_error( $r ) ? 'erro_ia' : 'ia_ok';
@@ -89,6 +102,19 @@ class Carteiraok_Admin {
 						<label style="margin-left:1em"><input type="checkbox" name="detectar" value="1"> detectar de novo ao salvar</label>
 					</td></tr>
 					<tr><th>Leituras por carteira por dia</th><td><input type="number" name="ia_leituras_dia" min="0" value="<?php echo (int) $c['ia_leituras_dia']; ?>" class="small-text"> <span class="description">0 = sem limite</span></td></tr>
+				</table>
+				<h2>WhatsApp (Cloud API da Meta)</h2>
+				<?php $twa = get_transient( 'carteiraok_teste_wa' ); if ( $twa ) : delete_transient( 'carteiraok_teste_wa' ); ?>
+					<div class="notice notice-<?php echo $twa['ok'] ? 'success' : 'error'; ?> inline"><p><?php echo esc_html( $twa['mensagem'] ); ?></p></div>
+				<?php endif; ?>
+				<table class="form-table">
+					<tr><th>Robô ligado</th><td><label><input type="checkbox" name="whatsapp_ligado" value="1" <?php checked( (int) $c['whatsapp_ligado'], 1 ); ?>> responder as mensagens que chegam</label>
+						<p class="description">Situação: <?php echo Carteiraok_WhatsApp::ligado() ? '<strong style="color:#12805c">ligado</strong>' : '<strong>desligado</strong> (precisa de token, ID do número, chave secreta e a caixa marcada)'; ?></p></td></tr>
+					<tr><th>Token permanente</th><td><input type="password" name="whatsapp_token" class="regular-text" autocomplete="off" placeholder="<?php echo $c['whatsapp_token'] ? 'salvo — cole outro para trocar' : 'token do usuário do sistema'; ?>"></td></tr>
+					<tr><th>ID do número</th><td><input type="text" name="whatsapp_phone_id" class="regular-text" value="<?php echo esc_attr( $c['whatsapp_phone_id'] ); ?>"></td></tr>
+					<tr><th>Chave secreta do app</th><td><input type="password" name="whatsapp_app_secret" class="regular-text" autocomplete="off" placeholder="<?php echo $c['whatsapp_app_secret'] ? 'salva — cole outra para trocar' : 'App secret (confere a assinatura dos avisos)'; ?>"></td></tr>
+					<tr><th>Webhook</th><td><code><?php echo esc_html( Carteiraok_WhatsApp::url_webhook() ); ?></code><br>Código de verificação: <code><?php echo esc_html( Carteiraok_WhatsApp::codigo_verificacao() ); ?></code><br><span class="description">Campo a assinar: <code>messages</code>.</span></td></tr>
+					<tr><th></th><td><label><input type="checkbox" name="testar_whatsapp" value="1"> testar a conexão ao salvar</label></td></tr>
 				</table>
 				<h2>Contas</h2>
 				<table class="form-table">

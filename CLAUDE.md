@@ -36,7 +36,7 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 - Grupos e subgrupos prontos (modelo baseado na planilha), editáveis.
 - Titulares (pessoas e empresas), meios de pagamento (banco, cartão com final e dias, dinheiro).
 - Lançamento manual rápido + recorrentes + parcelas no cartão.
-- Lançamento pelo WhatsApp: texto, áudio, foto de nota, PDF de fatura (IA = Gemini, saída JSON com `responseSchema`), sempre com confirmação antes de gravar.
+- Lançamento pelo WhatsApp: texto, áudio, foto de nota, PDF de fatura (IA = Gemini, saída JSON com `responseSchema`), frase/áudio grava na hora com botão Desfazer (2 dias); arquivo (foto/PDF) pede "Gravar tudo" antes (decidido na 0.4.0: confirmar cada frase cansa e afasta o cliente preguiçoso).
 - Visão do mês e Visão do ano (estilo planilha).
 - Fase 2: extratos dos bancos e saldo por conta, e-mail de encaminhamento, importar a planilha antiga. Fase 3: projeções, análises, sugestões.
 
@@ -61,6 +61,8 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 | `documentos` | arquivos recebidos e situação da leitura (o arquivo é apagado depois) |
 | `ia_uso` | cada chamada da IA: carteira, tokens, modelo, segundos (limite diário e custo) |
 | `log` | eventos (30 dias) |
+
+- **0.4.0**: `Carteiraok_Rapido` (frase/áudio → lançamentos pela IA, resumo do mês), `Carteiraok_WhatsApp` (webhook `/wp-json/carteiraok/v1/whatsapp` com assinatura do app, responde 200 na hora e processa depois; botões gravar/descartar/desfazer), `Carteiraok_Privacidade` (CSV e exclusão de conta; toda tabela nova com `carteira_id` entra em `TABELAS`). `Lancamentos::editar` mantém o que não veio no pedido.
 
 ## Como trabalhar neste projeto
 

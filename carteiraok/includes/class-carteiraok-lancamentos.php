@@ -126,6 +126,63 @@ class Carteiraok_Lancamentos {
 		return (bool) $wpdb->delete( self::t( 'lancamentos' ), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
 	}
 
+	public static function um( $carteira_id, $id ) {
+		global $wpdb;
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'lancamentos' ) . ' WHERE id = %d AND carteira_id = %d', $id, $carteira_id ) );
+	}
+
+	/**
+	 * Edita um lançamento. Parcela: descrição, grupo, quem e "a receber" podem valer para todas as parcelas da compra;
+	 * valor muda só esta parcela; data e meio não mudam (mudariam as faturas de todas: apague e lance de novo).
+	 * Sem parcela: muda tudo e recalcula o mês (no cartão, o mês da fatura).
+	 */
+	public static function editar( $carteira_id, $id, array $d, $todas = false ) {
+		global $wpdb;
+		$l = self::um( $carteira_id, $id );
+		if ( ! $l ) {
+			return new WP_Error( 'id', 'Lançamento não encontrado.' );
+		}
+		$comum = array(
+			'descricao'     => mb_substr( sanitize_text_field( $d['descricao'] ?? $l->descricao ), 0, 160 ),
+			'grupo_id'      => array_key_exists( 'grupo_id', $d ) ? Carteiraok_Carteira::da_carteira( 'grupos', $d['grupo_id'], $carteira_id ) : $l->grupo_id,
+			'titular_id'    => array_key_exists( 'titular_id', $d ) ? Carteiraok_Carteira::da_carteira( 'titulares', $d['titular_id'], $carteira_id ) : $l->titular_id,
+			'reembolsavel'  => array_key_exists( 'reembolsavel', $d ) ? ( ! empty( $d['reembolsavel'] ) ? 1 : 0 ) : (int) $l->reembolsavel,
+			'atualizado_em' => Carteiraok_Util::agora(),
+		);
+		$valor = isset( $d['valor'] ) && '' !== $d['valor'] ? abs( Carteiraok_Util::para_centavos( $d['valor'] ) ) : (int) $l->valor_centavos;
+		if ( $valor <= 0 ) {
+			return new WP_Error( 'valor', 'Informe o valor.' );
+		}
+		if ( $l->compra_id ) {
+			if ( $todas ) {
+				$wpdb->update( self::t( 'lancamentos' ), $comum, array( 'compra_id' => (int) $l->compra_id, 'carteira_id' => (int) $carteira_id ) );
+			} else {
+				$wpdb->update( self::t( 'lancamentos' ), $comum, array( 'id' => (int) $id ) );
+			}
+			$wpdb->update( self::t( 'lancamentos' ), array( 'valor_centavos' => $valor ), array( 'id' => (int) $id ) );
+			return true;
+		}
+		$data = self::data_valida( $d['data'] ?? '' ) ? $d['data'] : $l->data;
+		$tipo = in_array( $d['tipo'] ?? '', self::TIPOS, true ) ? $d['tipo'] : $l->tipo;
+		$meio_id = Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'] ?? 0, $carteira_id );
+		$meio    = $meio_id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'meios' ) . ' WHERE id = %d', $meio_id ) ) : null;
+		if ( $l->recorrente_id && 'previsto' === $l->status ) {
+			$comp = $l->competencia; // conta fixa prevista continua no mês dela
+		} elseif ( $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento && $meio->dia_vencimento ) {
+			$comp = Carteiraok_Util::mes_fatura( $data, $meio->dia_fechamento, $meio->dia_vencimento );
+		} else {
+			$comp = Carteiraok_Util::mes( $data );
+		}
+		$wpdb->update( self::t( 'lancamentos' ), $comum + array(
+			'tipo'           => $tipo,
+			'data'           => $data,
+			'competencia'    => $comp,
+			'valor_centavos' => $valor,
+			'meio_id'        => $meio_id,
+		), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+		return true;
+	}
+
 	/** Confirma um previsto (conta fixa paga), podendo corrigir o valor. */
 	public static function confirmar( $carteira_id, $id, $valor = null ) {
 		global $wpdb;

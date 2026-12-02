@@ -21,6 +21,7 @@ class Carteiraok_Util {
 			'whatsapp_app_secret' => '',
 			'whatsapp_verify'     => '',
 			'whatsapp_api'        => 'v23.0',
+			'whatsapp_ligado'     => 0, // liga o robô do WhatsApp (precisa de token, ID do número e chave secreta do app)
 			'telegram_token'      => '',
 			'telegram_chat'       => '',
 			'ia_leituras_dia'     => 30, // leituras de arquivo por carteira por dia (0 = sem limite)

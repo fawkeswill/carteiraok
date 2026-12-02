@@ -3,6 +3,7 @@
 Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empresas, sem misturar.
 
 ## Versões
+- **0.4.0 (02/12/2026)** – editar lançamento (na compra parcelada, nome/grupo/quem valem para todas as parcelas, o valor só para a escolhida); WhatsApp pronto para ligar (frase, áudio, foto e PDF; resumo do mês; botão Desfazer); aba Pessoas com "Baixar meus lançamentos" (planilha) e "Excluir minha conta".
 - **0.3.0 (02/12/2026)** – leitura pela IA: o cliente manda PDF ou foto da fatura, nota, comprovante ou extrato em "+ Lançar"; confere e grava. Tela Carteiraok no wp-admin (chave do Gemini, limite de leituras, uso da IA, registro).
 - **0.2.2 (02/12/2026)** – "De quem é" já vem com a pessoa que está lançando; "Sobrou (antes de investir)" quando há investimento no mês.
 - **0.2.1 (02/12/2026)** – correção: grupos e contas fixas de Investimento não eram gravados (campo curto demais); migração cria os grupos de Investimentos que faltaram.
@@ -27,6 +28,17 @@ Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empr
 - **Aprende**: descrição parecida com uma já classificada (mesmas duas primeiras palavras) usa o mesmo grupo e o mesmo "de quem é" ("como da última vez"), sem gastar IA.
 - **Privacidade**: o arquivo não é guardado; depois de gravar, do envio fica só um resumo (tipo, emissor, quantos itens). PDF com senha é recusado com instrução para tirar a senha.
 - **Custos**: cada leitura fica em `ia_uso` (tokens, modelo, tempo). Limite padrão: 30 leituras por carteira por dia (Carteiraok → Configurações).
+
+## WhatsApp (0.4.0, desligado até ter número próprio)
+- Frase ou áudio ("gastei 80 no mercado no Nubank", "recebi 2 mil do cliente João") é lançado na hora, com botão **Desfazer** (vale 2 dias). Sem cartão/banco dito, fica sem "pago com"; "De quem" é quem mandou.
+- Foto ou PDF (fatura, nota, extrato): a IA lê e mostra o resumo com **Gravar tudo** / **Descartar**. Se não souber de qual cartão é, manda o link para conferir no painel.
+- "resumo" devolve o mês até agora; "oi" ou "ajuda" explica o uso. Número que não é de nenhum cliente recebe o link de cadastro.
+- O número é reconhecido pelos 8 últimos dígitos + DDD (com ou sem 55 e com ou sem o 9).
+- Para ligar: wp-admin → Carteiraok → WhatsApp: token permanente, ID do número, chave secreta do app, marcar "Robô ligado". No app da Meta, webhook com a URL e o código mostrados na tela, campo `messages`.
+
+## Seus dados (LGPD, 0.4.0)
+- Aba Pessoas → **Baixar meus lançamentos**: planilha CSV que abre no Excel (vírgula nos centavos, acentos certos).
+- **Excluir minha conta** pede a senha e a palavra EXCLUIR. Dono: apaga a carteira inteira e a conta de quem participa. Participante: só sai; os lançamentos ficam com o dono. Conta de administrador não é excluída por ali.
 
 ## Regras importantes
 - Dinheiro em centavos (inteiro). Do cartão só os 4 últimos números.

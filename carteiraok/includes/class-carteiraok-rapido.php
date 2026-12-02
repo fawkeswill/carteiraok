@@ -1,0 +1,209 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Lançamento rápido por frase ou áudio: "posto 120 no itaú", "recebi 5 mil da Roda", "geladeira 3600 em 10x no nubank".
+ * A IA (modelo leve) transforma em lançamentos usando os grupos, pessoas e cartões do cliente; o sistema grava
+ * direto e devolve o resumo, com a opção de desfazer. Pensado para quem não quer abrir o app.
+ */
+class Carteiraok_Rapido {
+
+	public static function esquema() {
+		return array(
+			'type'       => 'OBJECT',
+			'properties' => array(
+				'entendi'      => array( 'type' => 'BOOLEAN', 'description' => 'false se a mensagem não é um lançamento ou falta o valor.' ),
+				'intencao'     => array( 'type' => 'STRING', 'enum' => array( 'lancar', 'resumo', 'ajuda', 'outro' ) ),
+				'pergunta'     => array( 'type' => 'STRING', 'description' => 'Se entendi=false e for um lançamento incompleto: pergunta curta pedindo o que falta.' ),
+				'transcricao'  => array( 'type' => 'STRING', 'description' => 'Se veio áudio: o que a pessoa disse.' ),
+				'lancamentos'  => array(
+					'type'  => 'ARRAY',
+					'items' => array(
+						'type'       => 'OBJECT',
+						'properties' => array(
+							'tipo'       => array( 'type' => 'STRING', 'enum' => array( 'saida', 'entrada', 'investimento' ) ),
+							'valor'      => array( 'type' => 'NUMBER', 'description' => 'Valor TOTAL em reais, positivo.' ),
+							'descricao'  => array( 'type' => 'STRING', 'description' => 'Curta, com inicial maiúscula: "Posto", "Feira", "Pró-labore Roda".' ),
+							'data'       => array( 'type' => 'STRING', 'description' => 'AAAA-MM-DD; hoje se não disser ("ontem" = dia anterior).' ),
+							'grupo_id'   => array( 'type' => 'INTEGER' ),
+							'titular_id' => array( 'type' => 'INTEGER', 'description' => 'id da pessoa/empresa; 0 se não disser.' ),
+							'meio_id'    => array( 'type' => 'INTEGER', 'description' => 'id do cartão/banco citado; 0 se não disser.' ),
+							'parcelas'   => array( 'type' => 'INTEGER', 'description' => 'Número de parcelas ("10x"), ou 1.' ),
+							'reembolsavel' => array( 'type' => 'BOOLEAN', 'description' => 'true se disser que a empresa/alguém vai devolver.' ),
+						),
+						'required'   => array( 'tipo', 'valor', 'descricao', 'data' ),
+					),
+				),
+			),
+			'required'   => array( 'entendi', 'intencao', 'lancamentos' ),
+		);
+	}
+
+	private static function contexto( $carteira_id, $user_id ) {
+		$u      = get_userdata( $user_id );
+		$linhas = array( 'Hoje: ' . Carteiraok_Util::agora( 'Y-m-d' ) . ' (' . Carteiraok_Util::agora( 'l' ) . ').', 'Quem está falando: ' . ( $u ? $u->display_name : '?' ) . '.', '', 'Pessoas e empresas (titular_id):' );
+		foreach ( Carteiraok_Carteira::titulares( $carteira_id ) as $t ) {
+			$linhas[] = $t->id . ': ' . $t->nome . ( 'empresa' === $t->tipo ? ' (empresa)' : '' );
+		}
+		$linhas[] = '';
+		$linhas[] = 'Cartões e bancos (meio_id):';
+		foreach ( Carteiraok_Carteira::meios( $carteira_id ) as $m ) {
+			$linhas[] = $m->id . ': ' . $m->apelido . ( $m->instituicao ? ' ' . $m->instituicao : '' ) . ( $m->final4 ? ' final ' . $m->final4 : '' ) . ' (' . $m->tipo . ')';
+		}
+		$linhas[] = '';
+		$linhas[] = 'Grupos (grupo_id):';
+		foreach ( array( 'saida', 'entrada', 'investimento' ) as $tipo ) {
+			foreach ( Carteiraok_Carteira::grupos( $carteira_id, $tipo ) as $g ) {
+				if ( ! $g->filhos ) {
+					$linhas[] = $g->id . ': [' . $tipo . '] ' . $g->nome;
+				}
+				foreach ( $g->filhos as $f ) {
+					$linhas[] = $f->id . ': [' . $tipo . '] ' . $g->nome . ' > ' . $f->nome;
+				}
+			}
+		}
+		return implode( "\n", $linhas );
+	}
+
+	/**
+	 * Interpreta texto (ou áudio em $audio = [bytes, mime]). Não grava nada.
+	 * @return array|WP_Error dados limpos: entendi, intencao, pergunta, transcricao, lancamentos[]
+	 */
+	public static function interpretar( $carteira_id, $user_id, $texto, $audio = null ) {
+		$instr = "Você é o assistente do Carteiraok, um app de controle financeiro. A pessoa mandou uma mensagem pelo WhatsApp.\n"
+			. "Se for um gasto, ganho ou investimento, transforme em lançamentos (pode haver mais de um: \"almoço 45 e uber 20\").\n"
+			. "Valores: \"5 mil\" = 5000; \"1,5k\" = 1500; \"120 conto\" = 120. Parcelado (\"em 10x\"): valor TOTAL e parcelas=10 (se disser \"10x de 360\", valor = 3600).\n"
+			. "Escolha grupo_id, titular_id e meio_id SÓ da lista abaixo (0 se não houver um claro). \"No itaú\", \"no nubank\", \"no pix do bradesco\" indicam meio_id. \"Da Fawkes\"/\"pra empresa\" indicam titular_id da empresa.\n"
+			. "Se a pessoa pedir resumo, saldo, quanto gastou: intencao=resumo. Se pedir ajuda ou cumprimentar: intencao=ajuda.\n"
+			. "Se faltar o valor, entendi=false e faça uma pergunta curta.\n\n"
+			. self::contexto( $carteira_id, $user_id );
+		$partes = array( array( 'text' => $instr ) );
+		if ( $audio ) {
+			$partes[] = array( 'text' => 'A mensagem veio em áudio; transcreva em "transcricao" e interprete.' );
+			$partes[] = array( 'inline_data' => array( 'mime_type' => preg_replace( '/;.*$/', '', (string) $audio['mime'] ), 'data' => base64_encode( $audio['bytes'] ) ) ); // phpcs:ignore
+		} else {
+			$partes[] = array( 'text' => 'Mensagem: ' . mb_substr( (string) $texto, 0, 1000 ) );
+		}
+		$modelo = (string) Carteiraok_Util::config( $audio ? 'gemini_modelo_pdf' : 'gemini_modelo_leve' );
+		$r      = Carteiraok_IA::gerar( $modelo, $partes, self::esquema(), $carteira_id, $user_id, $audio ? 'audio' : 'texto', 40 );
+		if ( 'ok' !== $r['status'] ) {
+			return new WP_Error( 'ia', $r['mensagem'] );
+		}
+		$d   = $r['dados'];
+		$out = array(
+			'entendi'     => ! empty( $d['entendi'] ),
+			'intencao'    => in_array( $d['intencao'] ?? '', array( 'lancar', 'resumo', 'ajuda', 'outro' ), true ) ? $d['intencao'] : 'outro',
+			'pergunta'    => mb_substr( sanitize_text_field( (string) ( $d['pergunta'] ?? '' ) ), 0, 300 ),
+			'transcricao' => mb_substr( sanitize_text_field( (string) ( $d['transcricao'] ?? '' ) ), 0, 500 ),
+			'lancamentos' => array(),
+		);
+		foreach ( (array) ( $d['lancamentos'] ?? array() ) as $l ) {
+			$v = (int) round( abs( (float) ( $l['valor'] ?? 0 ) ) * 100 );
+			if ( $v <= 0 ) {
+				continue;
+			}
+			$data = substr( (string) ( $l['data'] ?? '' ), 0, 10 );
+			$dt   = DateTime::createFromFormat( '!Y-m-d', $data );
+			$out['lancamentos'][] = array(
+				'tipo'         => in_array( $l['tipo'] ?? '', Carteiraok_Lancamentos::TIPOS, true ) ? $l['tipo'] : 'saida',
+				'valor'        => $v,
+				'descricao'    => mb_substr( sanitize_text_field( (string) ( $l['descricao'] ?? '' ) ), 0, 160 ),
+				'data'         => $dt && $dt->format( 'Y-m-d' ) === $data ? $data : Carteiraok_Util::agora( 'Y-m-d' ),
+				'grupo_id'     => (int) ( $l['grupo_id'] ?? 0 ),
+				'titular_id'   => (int) ( $l['titular_id'] ?? 0 ),
+				'meio_id'      => (int) ( $l['meio_id'] ?? 0 ),
+				'parcelas'     => max( 1, min( 48, (int) ( $l['parcelas'] ?? 1 ) ) ),
+				'reembolsavel' => ! empty( $l['reembolsavel'] ),
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * Grava o que foi interpretado. Sem titular, usa a pessoa que mandou. Devolve ids (todos, para desfazer) e texto do resumo.
+	 */
+	public static function gravar( $carteira_id, $user_id, array $lancamentos, $origem = 'whatsapp' ) {
+		$ids    = array();
+		$linhas = array();
+		$eu     = self::titular_da_pessoa( $carteira_id, $user_id );
+		foreach ( $lancamentos as $l ) {
+			$r = Carteiraok_Lancamentos::gravar( $carteira_id, array(
+				'tipo'              => $l['tipo'],
+				'data'              => $l['data'],
+				'valor'             => $l['valor'],
+				'valor_em_centavos' => true,
+				'descricao'         => $l['descricao'],
+				'grupo_id'          => $l['grupo_id'],
+				'titular_id'        => $l['titular_id'] ? $l['titular_id'] : $eu,
+				'meio_id'           => $l['meio_id'],
+				'parcelas'          => $l['parcelas'],
+				'reembolsavel'      => $l['reembolsavel'],
+				'origem'            => $origem,
+			), $user_id );
+			if ( is_wp_error( $r ) ) {
+				continue;
+			}
+			$ids      = array_merge( $ids, $r );
+			$linhas[] = self::descrever( $carteira_id, $r[0], $l['parcelas'], $l['valor'] );
+		}
+		return array( 'ids' => $ids, 'texto' => implode( "\n", $linhas ) );
+	}
+
+	public static function titular_da_pessoa( $carteira_id, $user_id ) {
+		$u = get_userdata( $user_id );
+		foreach ( Carteiraok_Carteira::titulares( $carteira_id ) as $t ) {
+			if ( $u && 'pessoa' === $t->tipo && $t->nome === $u->display_name ) {
+				return (int) $t->id;
+			}
+		}
+		return 0;
+	}
+
+	/** "✅ Saída R$ 120,00 · Posto · Combustível · Itaú (Roni)" */
+	private static function descrever( $carteira_id, $id, $parcelas, $total ) {
+		global $wpdb;
+		$l = $wpdb->get_row( $wpdb->prepare(
+			'SELECT l.*, g.nome AS grupo, t.nome AS titular, m.apelido AS meio FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' l
+			 LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' g ON g.id = l.grupo_id
+			 LEFT JOIN ' . Carteiraok_DB::tabela( 'titulares' ) . ' t ON t.id = l.titular_id
+			 LEFT JOIN ' . Carteiraok_DB::tabela( 'meios' ) . ' m ON m.id = l.meio_id
+			 WHERE l.id = %d AND l.carteira_id = %d',
+			$id,
+			$carteira_id
+		) );
+		if ( ! $l ) {
+			return '';
+		}
+		$rot  = array( 'saida' => 'Saída', 'entrada' => 'Entrada', 'investimento' => 'Investimento' );
+		$val  = Carteiraok_Util::moeda( $total ) . ( $parcelas > 1 ? ' em ' . (int) $parcelas . 'x' : '' );
+		$info = array_filter( array( $l->descricao, $l->grupo ? $l->grupo : 'sem grupo', $l->meio, $l->titular ) );
+		return '✅ ' . $rot[ $l->tipo ] . ' ' . $val . ' · ' . implode( ' · ', $info );
+	}
+
+	/** Resumo do mês em texto (WhatsApp). */
+	public static function resumo_texto( $carteira_id ) {
+		$mes = Carteiraok_Util::agora( 'Y-m-01' );
+		$r   = Carteiraok_Lancamentos::resumo_mes( $carteira_id, $mes );
+		$t   = '📊 *' . ucfirst( date_i18n( 'F', strtotime( $mes ) ) ) . " até agora*\n";
+		$t  .= 'Entrou: ' . Carteiraok_Util::moeda( $r['entrada'] ) . "\n";
+		$t  .= 'Saiu: ' . Carteiraok_Util::moeda( $r['saida'] ) . ( $r['previsto_saida'] ? ' (' . Carteiraok_Util::moeda( $r['previsto_saida'] ) . ' ainda previstos)' : '' ) . "\n";
+		$t  .= ( $r['sobra'] >= 0 ? 'Sobra: ' : 'Falta: ' ) . Carteiraok_Util::moeda( abs( $r['sobra'] ) ) . "\n";
+		if ( $r['por_grupo'] ) {
+			$t .= "\nMaiores gastos:\n";
+			foreach ( array_slice( $r['por_grupo'], 0, 3, true ) as $g => $v ) {
+				$t .= '• ' . $g . ': ' . Carteiraok_Util::moeda( $v ) . "\n";
+			}
+		}
+		if ( $r['a_receber'] ) {
+			$t .= "\nA receber de volta: ";
+			$p  = array();
+			foreach ( $r['a_receber'] as $n => $v ) {
+				$p[] = $n . ' ' . Carteiraok_Util::moeda( $v );
+			}
+			$t .= implode( ', ', $p ) . "\n";
+		}
+		return $t . "\nVer tudo: " . Carteiraok_Painel::url();
+	}
+}

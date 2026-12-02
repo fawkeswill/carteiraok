@@ -3,7 +3,7 @@
  * Plugin Name:       Carteiraok – finanças do dono de pequeno negócio (por Visão e Comando)
  * Plugin URI:        https://carteiraok.com.br
  * Description:       Controle financeiro pessoal e da empresa, sem misturar: mande nota, fatura ou extrato pelo WhatsApp e a IA lança tudo. Visão do mês e do ano.
- * Version:           0.3.0
+ * Version:           0.4.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Visão e Comando
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CARTEIRAOK_VERSION', '0.3.0' );
+define( 'CARTEIRAOK_VERSION', '0.4.0' );
 define( 'CARTEIRAOK_DB_VERSION', '3' );
 define( 'CARTEIRAOK_FILE', __FILE__ );
 define( 'CARTEIRAOK_DIR', plugin_dir_path( __FILE__ ) );
@@ -28,6 +28,9 @@ require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-carteira.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-lancamentos.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-ia.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-leitura.php';
+require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-rapido.php';
+require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-whatsapp.php';
+require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-privacidade.php';
 require_once CARTEIRAOK_DIR . 'admin/class-carteiraok-admin.php';
 require_once CARTEIRAOK_DIR . 'public/class-carteiraok-conta.php';
 require_once CARTEIRAOK_DIR . 'public/class-carteiraok-painel.php';
@@ -39,4 +42,6 @@ add_action( 'plugins_loaded', function () {
 	Carteiraok_Conta::iniciar();
 	Carteiraok_Painel::iniciar();
 	Carteiraok_Admin::iniciar();
+	Carteiraok_WhatsApp::iniciar();
+	Carteiraok_Privacidade::iniciar();
 } );
