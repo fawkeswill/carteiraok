@@ -202,3 +202,8 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-pagamento h3 { margin-top: .2rem; }
 .cok-pagamento .cok-form-linha { align-items: end; }
 .cok-tag-paga { color: var(--cok-verde); border-color: #bfe3d3; background: var(--cok-verde-claro); }
+
+/* Ações de banco/cartão */
+.cok-meio-acoes { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; width: 100%; }
+.cok-meio-acoes .cok-acerto { width: auto; }
+.cok-meio-acoes .cok-acerto[open] { width: 100%; order: 9; }

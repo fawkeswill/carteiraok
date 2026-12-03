@@ -710,7 +710,17 @@ class Carteiraok_Painel {
 						. '<label>do dia <input type="date" name="saldo_data" value="' . esc_attr( Carteiraok_Util::agora( 'Y-m-d' ) ) . '"></label><button class="cok-botao">Salvar</button></form>'
 						. '<p class="cok-nota">Use quando o saldo daqui não bater com o do app do banco. Os lançamentos não mudam.</p></details>';
 				}
-				$h    .= '<li><span>' . esc_html( self::nome_meio( $m ) . $extra ) . ( null !== $saldo ? ' · <strong class="' . ( $saldo < 0 ? 'cok-neg' : '' ) . '">' . esc_html( self::m( $saldo ) ) . '</strong>' : '' ) . '</span>' . $acerto . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="meios"><input type="hidden" name="id" value="' . (int) $m->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este meio de pagamento? Os lançamentos antigos continuam.">Esconder</button></form></li>';
+				$cartao = 'cartao' === $m->tipo;
+				$editar = '<details class="cok-acerto"><summary class="cok-mini">Editar</summary>' . self::form_inicio( 'editar_meio', 'cok-form' )
+					. '<input type="hidden" name="id" value="' . (int) $m->id . '">'
+					. '<label>Apelido <input type="text" name="apelido" required maxlength="60" value="' . esc_attr( $m->apelido ) . '"></label>'
+					. '<label>Últimos 4 números (opcional) <input type="text" name="final4" inputmode="numeric" maxlength="4" pattern="\\d{4}" value="' . esc_attr( (string) $m->final4 ) . '"></label>'
+					. ( $cartao ? '<label>Dia em que a fatura fecha <input type="number" name="dia_fechamento" min="1" max="31" required value="' . (int) $m->dia_fechamento . '"></label><label>Dia do vencimento <input type="number" name="dia_vencimento" min="1" max="31" required value="' . (int) $m->dia_vencimento . '"></label><p class="cok-nota">Mudar os dias vale para as próximas compras; as já lançadas ficam na fatura em que estão.</p>' : '' )
+					. '<label>De quem é ' . self::select_titulares( $cid, 'titular_id', (int) $m->titular_id ) . '</label>'
+					. '<p><button class="cok-botao">Salvar</button></p></form></details>';
+				$apagar = self::form_inicio( 'apagar_meio', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $m->id . '"><button class="cok-mini cok-perigo" data-confirma="Apagar ' . esc_attr( $m->apelido ) . '? Só é possível se ainda não houver lançamentos nele.">Apagar</button></form>';
+				$h    .= '<li><span>' . esc_html( self::nome_meio( $m ) . $extra ) . ( null !== $saldo ? ' · <strong class="' . ( $saldo < 0 ? 'cok-neg' : '' ) . '">' . esc_html( self::m( $saldo ) ) . '</strong>' : '' ) . '</span>'
+					. '<span class="cok-meio-acoes">' . $editar . $acerto . $apagar . '</span></li>';
 			}
 			$h .= '</ul>';
 		}
@@ -1010,6 +1020,48 @@ class Carteiraok_Painel {
 			case 'desfazer_pagamento':
 				Carteiraok_Lancamentos::desfazer_pagamento( $cid, (int) ( $p['id'] ?? 0 ) );
 				self::voltar( array( 'aba' => 'cartoes', 'cartao' => (int) ( $p['cartao'] ?? 0 ), 'mes' => $volta, 'ok' => 'salvo' ) );
+				break;
+
+			case 'editar_meio':
+				$id = Carteiraok_Carteira::da_carteira( 'meios', $p['id'] ?? 0, $cid );
+				$m  = $id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Carteiraok_DB::tabela( 'meios' ) . ' WHERE id = %d', $id ) ) : null;
+				$ap = mb_substr( sanitize_text_field( $p['apelido'] ?? '' ), 0, 60 );
+				if ( ! $m || '' === $ap ) {
+					self::voltar_erro( 'cadastros', 'Dê um apelido (ex.: Nubank).' );
+				}
+				$dados = array(
+					'apelido'    => $ap,
+					'final4'     => Carteiraok_Util::final4( $p['final4'] ?? '' ) ?: null,
+					'titular_id' => Carteiraok_Carteira::da_carteira( 'titulares', $p['titular_id'] ?? 0, $cid ),
+				);
+				if ( 'cartao' === $m->tipo ) {
+					$fech = (int) ( $p['dia_fechamento'] ?? 0 );
+					$venc = (int) ( $p['dia_vencimento'] ?? 0 );
+					if ( $fech < 1 || $fech > 31 || $venc < 1 || $venc > 31 ) {
+						self::voltar_erro( 'cadastros', 'Informe o dia em que a fatura fecha e o dia do vencimento.' );
+					}
+					$dados['dia_fechamento'] = $fech;
+					$dados['dia_vencimento'] = $venc;
+				}
+				$wpdb->update( Carteiraok_DB::tabela( 'meios' ), $dados, array( 'id' => (int) $id, 'carteira_id' => $cid ) );
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'apagar_meio':
+				$id = Carteiraok_Carteira::da_carteira( 'meios', $p['id'] ?? 0, $cid );
+				if ( ! $id ) {
+					self::voltar( array( 'aba' => 'cadastros', 'erro' => 'invalido' ) );
+				}
+				$usos = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' WHERE carteira_id = %d AND meio_id = %d', $cid, $id ) )
+					+ (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Carteiraok_DB::tabela( 'pagamentos' ) . ' WHERE carteira_id = %d AND (banco_id = %d OR cartao_id = %d)', $cid, $id, $id ) )
+					+ (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Carteiraok_DB::tabela( 'recorrentes' ) . ' WHERE carteira_id = %d AND meio_id = %d AND ativo = 1', $cid, $id ) );
+				if ( $usos ) {
+					// Com histórico, apagar bagunçaria saldo e faturas: esconde (some das listas, o histórico fica).
+					$wpdb->update( Carteiraok_DB::tabela( 'meios' ), array( 'ativo' => 0 ), array( 'id' => (int) $id, 'carteira_id' => $cid ) );
+					self::voltar_erro( 'cadastros', 'Este tem ' . $usos . ' lançamento(s) ou pagamento(s), então não foi apagado: foi escondido. Ele some das listas, e o histórico continua certo.' );
+				}
+				$wpdb->delete( Carteiraok_DB::tabela( 'meios' ), array( 'id' => (int) $id, 'carteira_id' => $cid ) );
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'apagado' ) );
 				break;
 
 			case 'acertar_saldo':
