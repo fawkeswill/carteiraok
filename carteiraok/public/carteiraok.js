@@ -179,3 +179,267 @@
 		} );
 	} );
 } )();
+
+/*
+ * Sugestão de grupo e "de quem é" enquanto a pessoa digita a descrição.
+ * Ordem: 1) o que a carteira já lançou com essa descrição; 2) nome de pessoa/empresa cadastrada
+ * na descrição ("Salário Pami" -> Pamila); 3) palavras comuns (luz -> Energia, posto -> Combustível).
+ * Nunca troca o que a pessoa escolheu com a mão.
+ */
+( function () {
+	'use strict';
+
+	function norm( s ) {
+		return ( s || '' ).normalize( 'NFD' ).replace( /[̀-ͯ]/g, '' ).toLowerCase().replace( /[^a-z0-9]+/g, ' ' ).trim();
+	}
+
+	// palavra(s) na descrição -> início do nome do subgrupo padrão
+	var PALAVRAS = [
+		[ 'salario|holerite|contracheque', 'salario', 'entrada' ],
+		[ 'pro labore|prolabore|retirada', 'pro labore', 'entrada' ],
+		[ '13|decimo terceiro|ferias', '13', 'entrada' ],
+		[ 'aluguel recebido|alugueis|inquilino', 'alugueis recebidos', 'entrada' ],
+		[ 'venda|vendas|servico|servicos|cliente', 'vendas', 'entrada' ],
+		[ 'rendimento|rendimentos|dividendos', 'rendimentos', 'entrada' ],
+		[ 'reembolso', 'reembolsos', 'entrada' ],
+		[ 'aluguel|prestacao da casa', 'prestacao ou aluguel', 'saida' ],
+		[ 'condominio', 'condominio', 'saida' ],
+		[ 'iptu', 'iptu', 'saida' ],
+		[ 'energia|luz|coelba|neoenergia|enel|cemig|light|copel|celpe|cosern', 'energia', 'saida' ],
+		[ 'agua|embasa|sabesp|cedae|compesa|copasa', 'agua', 'saida' ],
+		[ 'internet|wifi|fibra|banda larga', 'internet', 'saida' ],
+		[ 'gas|botijao', 'gas', 'saida' ],
+		[ 'mercado|supermercado|atacadao|assai|atakarejo|carrefour|gbarbosa|pao de acucar', 'supermercado', 'saida' ],
+		[ 'feira|hortifruti|sacolao', 'feira', 'saida' ],
+		[ 'padaria', 'padaria', 'saida' ],
+		[ 'restaurante|ifood|delivery|lanche|pizza|pizzaria|hamburguer', 'restaurante', 'saida' ],
+		[ 'posto|gasolina|combustivel|etanol|alcool|diesel|shell|ipiranga', 'combustivel', 'saida' ],
+		[ 'ipva|licenciamento|detran', 'ipva', 'saida' ],
+		[ 'oficina|revisao|pecas|pneu|pneus|mecanico', 'revisao', 'saida' ],
+		[ 'estacionamento|pedagio|sem parar|veloe|conectcar', 'estacionamento', 'saida' ],
+		[ 'diarista|faxina|faxineira', 'diarista', 'saida' ],
+		[ 'celular|claro|tim|vivo|recarga', 'celular', 'saida' ],
+		[ 'netflix|spotify|streaming|amazon prime|disney|youtube|globoplay|assinatura|claude|chatgpt|icloud', 'assinaturas', 'saida' ],
+		[ 'plano de saude|unimed|hapvida|amil|sulamerica', 'plano de saude', 'saida' ],
+		[ 'farmacia|drogaria|pague menos|drogasil|raia', 'farmacia', 'saida' ],
+		[ 'consulta|exame|medico|dentista|laboratorio|clinica', 'consultas', 'saida' ],
+		[ 'academia|smartfit|smart fit', 'academia', 'saida' ],
+		[ 'escola|faculdade|mensalidade escolar|colegio', 'escola', 'saida' ],
+		[ 'curso|cursos|ingles|idioma', 'cursos', 'saida' ],
+		[ 'mesada', 'mesada', 'saida' ],
+		[ 'presente|presentes', 'presentes', 'saida' ],
+		[ 'emprestimo|consignado', 'emprestimos', 'saida' ],
+		[ 'financiamento', 'financiamentos', 'saida' ],
+		[ 'tarifa|juros|anuidade|iof', 'tarifas', 'saida' ],
+		[ 'pedreiro|mao de obra', 'mao de obra', 'saida' ],
+		[ 'material de construcao', 'material', 'saida' ],
+		[ 'imposto de renda|irpf', 'imposto de renda', 'saida' ],
+		[ 'das mei|das simples|simples nacional|mei', 'das', 'saida' ],
+		[ 'viagem|hotel|passagem|airbnb|pousada', 'viagens', 'saida' ],
+		[ 'cinema|passeio', 'passeios', 'saida' ],
+		[ 'dizimo|oferta|doacao', 'dizimo', 'saida' ],
+		[ 'aplicacao|cdb|tesouro direto|poupanca', 'aplicacoes', 'investimento' ],
+		[ 'previdencia', 'previdencia', 'investimento' ],
+		[ 'reserva de emergencia', 'reserva', 'investimento' ]
+	];
+
+	var el = document.getElementById( 'cok-dicas' );
+	var historico = [];
+	try {
+		historico = el ? JSON.parse( el.textContent ) : [];
+	} catch ( e ) {
+		historico = [];
+	}
+	historico = historico.map( function ( h ) {
+		return { d: norm( h[ 0 ] ), tipo: h[ 1 ], grupo: h[ 2 ], titular: h[ 3 ] };
+	} );
+
+	function tem( texto, palavras ) {
+		var t = ' ' + texto + ' ';
+		return palavras.some( function ( p ) {
+			return p && t.indexOf( ' ' + p + ' ' ) >= 0;
+		} );
+	}
+
+	function parecido( a, b ) {
+		// mesma palavra com 1 letra diferente (pamy/pami)
+		if ( a.length < 4 || Math.abs( a.length - b.length ) > 1 ) {
+			return false;
+		}
+		var i = 0, j = 0, dif = 0;
+		while ( i < a.length && j < b.length ) {
+			if ( a[ i ] === b[ j ] ) {
+				i++; j++;
+				continue;
+			}
+			if ( ++dif > 1 ) {
+				return false;
+			}
+			if ( a.length > b.length ) {
+				i++;
+			} else if ( b.length > a.length ) {
+				j++;
+			} else {
+				i++; j++;
+			}
+		}
+		return dif + ( a.length - i ) + ( b.length - j ) <= 1;
+	}
+
+	function pessoaNaDescricao( desc, select, semEmpresa ) {
+		var palavras = desc.split( ' ' ).filter( function ( w ) {
+			return w.length >= 3;
+		} );
+		var melhor = null, nota = 0;
+		Array.prototype.forEach.call( select.options, function ( op ) {
+			if ( semEmpresa && /\(empresa\)/.test( op.text ) ) {
+				return;
+			}
+			norm( op.text.replace( /\(empresa\)/, '' ) ).split( ' ' ).forEach( function ( n ) {
+				if ( n.length < 3 ) {
+					return;
+				}
+				palavras.forEach( function ( w ) {
+					var p = 0;
+					if ( w === n ) {
+						p = 3;
+					} else if ( w.length >= 3 && n.indexOf( w ) === 0 ) {
+						p = 2; // "pami" -> "pamila"
+					} else if ( parecido( w, n ) ) {
+						p = 1;
+					} else if ( w.length >= 4 && n.length >= 4 && w.slice( 0, 3 ) === n.slice( 0, 3 ) ) {
+						p = 0.5; // apelido: "pamy" -> "pamila"
+					}
+					if ( p > nota ) {
+						nota = p;
+						melhor = op.value;
+					}
+				} );
+			} );
+		} );
+		return melhor;
+	}
+
+	function doHistorico( desc ) {
+		var achado = null, tam = 0;
+		historico.forEach( function ( h ) {
+			if ( ! h.d ) {
+				return;
+			}
+			if ( h.d === desc ) {
+				if ( tam < 999 ) {
+					achado = h;
+					tam = 999;
+				}
+				return;
+			}
+			if ( desc.length >= 5 && h.d.length >= 4 && ( desc.indexOf( h.d + ' ' ) === 0 || h.d.indexOf( desc + ' ' ) === 0 ) ) {
+				var t = Math.min( h.d.length, desc.length );
+				if ( t > tam ) {
+					achado = h;
+					tam = t;
+				}
+			}
+		} );
+		return achado;
+	}
+
+	function grupoPorPalavra( desc, select ) {
+		var achado = null;
+		PALAVRAS.some( function ( p ) {
+			if ( ! tem( desc, p[ 0 ].split( '|' ) ) ) {
+				return false;
+			}
+			var og = select.querySelectorAll( 'optgroup[data-tipo="' + p[ 2 ] + '"] option' );
+			for ( var i = 0; i < og.length; i++ ) {
+				if ( norm( og[ i ].text ).indexOf( p[ 1 ] ) === 0 ) {
+					achado = { grupo: og[ i ].value, tipo: p[ 2 ] };
+					return true;
+				}
+			}
+			return false;
+		} );
+		if ( achado ) {
+			return achado;
+		}
+		// nome do próprio subgrupo escrito na descrição (inclusive grupos que a pessoa criou)
+		var ops = select.querySelectorAll( 'optgroup option' );
+		for ( var i = 0; i < ops.length; i++ ) {
+			var nome = norm( ops[ i ].text );
+			if ( nome.length >= 4 && tem( desc, [ nome ] ) ) {
+				return { grupo: ops[ i ].value, tipo: ops[ i ].parentNode.getAttribute( 'data-tipo' ) };
+			}
+		}
+		return null;
+	}
+
+	function marcar( campo ) {
+		campo.classList.remove( 'cok-sugerido' );
+		void campo.offsetWidth;
+		campo.classList.add( 'cok-sugerido' );
+	}
+
+	document.querySelectorAll( 'form.cok-form' ).forEach( function ( form ) {
+		var desc = form.querySelector( 'input[name="descricao"]' );
+		var grupo = form.querySelector( 'select.cok-grupos' );
+		var titular = form.querySelector( 'select[name="titular_id"]' );
+		if ( ! desc || ( ! grupo && ! titular ) ) {
+			return;
+		}
+		// O que a pessoa mexeu com a mão não é trocado. Na edição, o que já veio preenchido conta como escolhido.
+		var mao = { grupo: !! ( grupo && grupo.value ), tipo: !! form.querySelector( 'input[name="id"]' ), titular: false };
+		if ( grupo ) {
+			grupo.addEventListener( 'change', function () {
+				mao.grupo = true;
+			} );
+		}
+		if ( titular ) {
+			titular.addEventListener( 'change', function () {
+				mao.titular = true;
+			} );
+		}
+		form.querySelectorAll( 'input[name="tipo"]' ).forEach( function ( r ) {
+			r.addEventListener( 'click', function ( ev ) {
+				if ( ev.isTrusted ) {
+					mao.tipo = true;
+				}
+			} );
+		} );
+
+		var espera;
+		desc.addEventListener( 'input', function () {
+			clearTimeout( espera );
+			espera = setTimeout( sugerir, 250 );
+		} );
+
+		function sugerir() {
+			var d = norm( desc.value );
+			if ( d.length < 3 ) {
+				return;
+			}
+			var h = doHistorico( d );
+			var g = h && h.grupo ? { grupo: String( h.grupo ), tipo: h.tipo } : ( grupo ? grupoPorPalavra( d, grupo ) : null );
+
+			if ( g && grupo && ! mao.grupo ) {
+				var radio = form.querySelector( 'input[name="tipo"][value="' + g.tipo + '"]' );
+				var atual = form.querySelector( 'input[name="tipo"]:checked' );
+				if ( radio && atual && atual.value !== g.tipo && ! mao.tipo ) {
+					radio.click(); // troca para entrada/saída e refaz a lista de grupos
+				}
+				var cabe = grupo.querySelector( 'option[value="' + g.grupo + '"]' );
+				if ( cabe && ! cabe.parentNode.disabled && grupo.value !== g.grupo ) {
+					grupo.value = g.grupo;
+					marcar( grupo );
+				}
+			}
+			if ( titular && ! mao.titular ) {
+				// Salário e pró-labore são da pessoa que recebe, mesmo com o nome da empresa na descrição.
+				var p = pessoaNaDescricao( d, titular, tem( d, [ 'salario', 'pro labore', 'prolabore', 'retirada' ] ) ) || ( h && h.titular ? String( h.titular ) : null );
+				if ( p && titular.querySelector( 'option[value="' + p + '"]' ) && titular.value !== p ) {
+					titular.value = p;
+					marcar( titular );
+				}
+			}
+		}
+	} );
+} )();

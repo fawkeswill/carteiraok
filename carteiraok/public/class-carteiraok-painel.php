@@ -262,6 +262,9 @@ class Carteiraok_Painel {
 			default:
 				$h .= self::aba_mes( $cid, $mes );
 		}
+		if ( in_array( $aba, array( 'lancar', 'editar', 'fixas' ), true ) ) {
+			$h .= self::dicas_json( $cid );
+		}
 		return $h . '</div>';
 	}
 
@@ -734,6 +737,33 @@ class Carteiraok_Painel {
 			$h .= '<details class="cok-det cok-novo-meio"' . ( ! $cards && 'entrada' === $tipo ? ' open' : '' ) . '><summary>+ ' . esc_html( $sec[1] ) . '</summary>' . self::form_fixa( $cid, null, $tipo ) . '</details>';
 		}
 		return $h;
+	}
+
+	/**
+	 * O que a carteira já lançou (descrição => tipo, grupo, de quem é), para o JS sugerir grupo e
+	 * "de quem é" enquanto a pessoa digita. Só os dados da própria carteira, na própria página.
+	 */
+	private static function dicas_json( $cid ) {
+		global $wpdb;
+		$linhas = $wpdb->get_results( $wpdb->prepare(
+			'SELECT descricao, tipo, grupo_id, titular_id FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' WHERE carteira_id = %d AND grupo_id IS NOT NULL AND descricao <> \'\' ORDER BY id DESC LIMIT 600',
+			$cid
+		) );
+		$fixas = $wpdb->get_results( $wpdb->prepare(
+			'SELECT descricao, tipo, grupo_id, titular_id FROM ' . Carteiraok_DB::tabela( 'recorrentes' ) . ' WHERE carteira_id = %d AND grupo_id IS NOT NULL ORDER BY id DESC LIMIT 100',
+			$cid
+		) );
+		$visto = array();
+		$lista = array();
+		foreach ( array_merge( $fixas, $linhas ) as $l ) {
+			$k = mb_strtolower( trim( $l->descricao ) );
+			if ( isset( $visto[ $k ] ) || count( $lista ) >= 300 ) {
+				continue;
+			}
+			$visto[ $k ] = 1;
+			$lista[]     = array( $l->descricao, $l->tipo, (int) $l->grupo_id, (int) $l->titular_id );
+		}
+		return '<script type="application/json" id="cok-dicas">' . wp_json_encode( $lista, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE ) . '</script>';
 	}
 
 	/** Nome curto da repetição de uma fixa. */

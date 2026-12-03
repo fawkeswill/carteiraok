@@ -287,3 +287,6 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-escolha .cok-check:has(input:checked) { border-color: var(--cok-azul); }
 @media (max-width: 599px) { .cok-card-tags { grid-column: 1 / -1; } }
 .cok-card-acoes .cok-card-tags { grid-column: auto; }
+/* Grupo / "de quem é" escolhidos pelo que a pessoa escreveu */
+@keyframes cok-sugerido { from { box-shadow: 0 0 0 3px rgba(10, 60, 240, .35); } to { box-shadow: 0 0 0 3px rgba(10, 60, 240, 0); } }
+.cok-sugerido { animation: cok-sugerido 1.6s ease-out; border-color: var(--cok-azul) !important; }
