@@ -45,6 +45,7 @@ class Carteiraok_Painel {
 		$paginas = array(
 			'pagina_entrar_id' => array( 'Entrar', 'entrar', '[carteiraok_entrar]' ),
 			'pagina_painel_id' => array( 'Minha carteira', 'minha-carteira', '[carteiraok_painel]' ),
+			'pagina_inicio_id' => array( 'Carteiraok', 'inicio', '[carteiraok_inicio]' ),
 		);
 		$novos = array();
 		foreach ( $paginas as $chave => $p ) {
@@ -65,6 +66,12 @@ class Carteiraok_Painel {
 		}
 		if ( $novos ) {
 			Carteiraok_Util::salvar_config( $novos );
+		}
+		// Capa como página inicial, se o site ainda mostra a lista de posts.
+		$capa = (int) Carteiraok_Util::config( 'pagina_inicio_id' );
+		if ( $capa && 'posts' === get_option( 'show_on_front' ) ) {
+			update_option( 'show_on_front', 'page' );
+			update_option( 'page_on_front', $capa );
 		}
 	}
 
@@ -173,7 +180,7 @@ class Carteiraok_Painel {
 		$mes = ( isset( $g['mes'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $g['mes'] ) ) ? $g['mes'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' );
 
 		$h = '<div class="cok cok-painel">';
-		$h .= '<header class="cok-topo"><strong class="cok-marca">Carteira<span>ok</span></strong><a class="cok-sair" href="' . esc_url( wp_logout_url( Carteiraok_Conta::url() ) ) . '">Sair</a></header>';
+		$h .= '<header class="cok-topo">' . Carteiraok_Tela::logo() . '<a class="cok-sair" href="' . esc_url( wp_logout_url( Carteiraok_Conta::url() ) ) . '">Sair</a></header>';
 		$h .= '<nav class="cok-abas">';
 		foreach ( self::ABAS as $k => $rotulo ) {
 			$h .= '<a class="' . ( $k === $aba || ( 'conferir' === $aba && 'lancar' === $k ) ? 'ativa' : '' ) . ( 'lancar' === $k ? ' cok-aba-lancar' : '' ) . '" href="' . esc_url( self::url( array( 'aba' => $k ) ) ) . '">' . esc_html( $rotulo ) . '</a>';
@@ -347,7 +354,7 @@ class Carteiraok_Painel {
 			. wp_nonce_field( 'carteiraok_ler', '_cok', true, false )
 			. '<label class="cok-arquivo"><input type="file" name="arquivo" accept="application/pdf,image/*" required><span>Escolher PDF ou foto</span></label>'
 			. '<label>Quer avisar algo? (opcional) <input type="text" name="observacao" maxlength="300" placeholder="ex.: tudo desta fatura é da Fawkes"></label>'
-			. '<p><button class="cok-botao" data-lendo="Lendo… pode levar até 1 minuto">Ler com a IA</button></p>'
+			. '<p><button class="cok-botao" data-lendo="Enviando…">Ler com a IA</button></p>'
 			. '<p class="cok-nota">A IA lê e você confere antes de gravar. O arquivo não fica guardado: depois de lido, sobram só os lançamentos. Fatura com senha? Use "Imprimir → Salvar como PDF" ou mande um print.</p></form>';
 		$pend = Carteiraok_Leitura::pendentes( $cid );
 		if ( $pend ) {
@@ -355,6 +362,10 @@ class Carteiraok_Painel {
 			$h    .= '<p><strong>Esperando você conferir:</strong></p><ul class="cok-itens">';
 			foreach ( $pend as $d ) {
 				$r  = json_decode( (string) $d->resumo, true );
+				if ( 'lendo' === $d->status ) {
+					$h .= '<li><span>Arquivo enviado · lendo…</span><a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'conferir', 'doc' => (int) $d->id ) ) ) . '">Ver</a></li>';
+					continue;
+				}
 				$h .= '<li><span>' . esc_html( ( $nomes[ $d->tipo ] ?? 'Documento' ) . ( ! empty( $r['emissor'] ) ? ' · ' . $r['emissor'] : '' ) . ' · ' . count( (array) ( $r['itens'] ?? array() ) ) . ' itens' ) . '</span><a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'conferir', 'doc' => (int) $d->id ) ) ) . '">Conferir</a></li>';
 			}
 			$h .= '</ul>';
@@ -364,6 +375,20 @@ class Carteiraok_Painel {
 
 	private static function aba_conferir( $cid, $doc_id, $meio, $comp ) {
 		$doc = Carteiraok_Leitura::documento( $cid, $doc_id );
+		if ( $doc && 'lendo' === $doc->status ) {
+			$seg = max( 0, strtotime( Carteiraok_Util::agora() ) - strtotime( $doc->criado_em ) );
+			if ( $seg > 180 ) {
+				global $wpdb;
+				$wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array( 'status' => 'erro', 'resumo' => wp_json_encode( array( 'erro' => 'A leitura não terminou. Tente de novo; se continuar, mande só as páginas com os lançamentos.' ) ) ), array( 'id' => (int) $doc->id ) );
+				$doc = Carteiraok_Leitura::documento( $cid, $doc_id );
+			} else {
+				return '<div class="cok-lendo" data-recarregar="4"><span class="cok-giro" aria-hidden="true"></span><p><strong>Lendo seu arquivo…</strong></p><p class="cok-nota">Uma fatura longa leva de 30 segundos a 1 minuto e meio. Esta tela atualiza sozinha — pode deixar aberta.</p></div>';
+			}
+		}
+		if ( $doc && 'erro' === $doc->status ) {
+			$msg = is_array( $doc->dados ) && ! empty( $doc->dados['erro'] ) ? $doc->dados['erro'] : 'Não consegui ler este arquivo.';
+			return '<div class="cok-caixa cok-erro"><p>' . esc_html( $msg ) . '</p></div><p><a class="cok-botao" href="' . esc_url( self::url( array( 'aba' => 'lancar' ) ) ) . '">Enviar de novo</a></p>';
+		}
 		if ( ! $doc || 'lido' !== $doc->status || ! is_array( $doc->dados ) ) {
 			return '<p class="cok-nota">Este envio não está mais esperando conferência. <a href="' . esc_url( self::url( array( 'aba' => 'lancar' ) ) ) . '">Voltar</a>.</p>';
 		}
@@ -374,13 +399,15 @@ class Carteiraok_Painel {
 		$rot_tipo = array( 'pagamento_fatura' => 'pagamento de fatura (não é gasto)', 'transferencia' => 'transferência entre contas (não é gasto)', 'estorno' => 'estorno', 'encargo' => 'juros/tarifa', 'entrada' => 'entrada' );
 
 		$h  = '<h3>' . esc_html( ( $nomes[ $d['tipo_documento'] ] ?? 'Documento' ) . ( $d['emissor'] ? ' · ' . $d['emissor'] : '' ) . ( $d['final_cartao'] ? ' •' . $d['final_cartao'] : '' ) ) . '</h3>';
-		$soma = 0;
+		$soma = 0; // gastos menos estornos: é o que forma o total da fatura
 		foreach ( $conf['linhas'] as $l ) {
-			if ( ! in_array( $l['tipo'], array( 'entrada', 'pagamento_fatura', 'transferencia', 'estorno' ), true ) ) {
+			if ( 'estorno' === $l['tipo'] ) {
+				$soma -= $l['valor'];
+			} elseif ( ! in_array( $l['tipo'], array( 'entrada', 'pagamento_fatura', 'transferencia' ), true ) ) {
 				$soma += $l['valor'];
 			}
 		}
-		$h .= '<p class="cok-nota">A IA achou ' . count( $conf['linhas'] ) . ' itens' . ( $d['total'] ? '. Total do documento: <strong>' . self::m( $d['total'] ) . '</strong>; soma dos gastos lidos: <strong>' . self::m( $soma ) . '</strong>' . ( abs( $soma - $d['total'] ) > 100 && 'fatura_cartao' === $d['tipo_documento'] ? ' — <span class="cok-neg">não bateu; confira se faltou alguma linha ou se há estornos</span>' : '' ) : '' ) . '.</p>';
+		$h .= '<p class="cok-nota">A IA achou ' . count( $conf['linhas'] ) . ' itens' . ( $d['total'] ? '. Total do documento: <strong>' . self::m( $d['total'] ) . '</strong>; gastos lidos menos estornos: <strong>' . self::m( $soma ) . '</strong>' . ( abs( $soma - $d['total'] ) > 100 && 'fatura_cartao' === $d['tipo_documento'] ? ' — <span class="cok-neg">não bateu; confira se faltou alguma linha ou se há estornos</span>' : '' ) : '' ) . '.</p>';
 		if ( $d['aviso'] ) {
 			$h .= '<div class="cok-caixa cok-erro"><p>' . esc_html( $d['aviso'] ) . '</p></div>';
 		}
@@ -772,12 +799,23 @@ class Carteiraok_Painel {
 				break;
 
 			case 'ler':
-				$r = Carteiraok_Leitura::ler_upload( $cid, $uid, isset( $_FILES['arquivo'] ) && is_array( $_FILES['arquivo'] ) ? $_FILES['arquivo'] : array(), sanitize_text_field( $p['observacao'] ?? '' ) ); // phpcs:ignore
-				if ( is_wp_error( $r ) ) {
-					self::voltar_erro( 'lancar', $r->get_error_message() );
+				$arq = isset( $_FILES['arquivo'] ) && is_array( $_FILES['arquivo'] ) ? $_FILES['arquivo'] : array(); // phpcs:ignore
+				$bin = Carteiraok_Leitura::receber_upload( $arq );
+				if ( is_wp_error( $bin ) ) {
+					self::voltar_erro( 'lancar', $bin->get_error_message() );
 				}
-				self::voltar( array( 'aba' => 'conferir', 'doc' => (int) $r ) );
-				break;
+				$id = Carteiraok_Leitura::preparar( $cid, $uid, $bin );
+				if ( is_wp_error( $id ) ) {
+					self::voltar_erro( 'lancar', $id->get_error_message() );
+				}
+				$doc = Carteiraok_Leitura::documento( $cid, $id );
+				// Manda a pessoa para a tela "Lendo…" já, e a IA trabalha por trás (fatura longa leva mais de 1 min).
+				wp_safe_redirect( self::url( array( 'aba' => 'conferir', 'doc' => (int) $id ) ) );
+				if ( $doc && 'lendo' === $doc->status && (int) $doc->enviado_por === $uid && strtotime( $doc->criado_em ) >= strtotime( Carteiraok_Util::agora() ) - 10 ) {
+					Carteiraok_Util::seguir_por_tras();
+					Carteiraok_Leitura::processar( $cid, $uid, $id, $bin, sanitize_text_field( $p['observacao'] ?? '' ) );
+				}
+				exit;
 
 			case 'gravar_leitura':
 				$r = Carteiraok_Leitura::gravar( $cid, $uid, (int) ( $p['doc'] ?? 0 ), (int) ( $p['meio'] ?? 0 ), (string) ( $p['comp'] ?? '' ), isset( $p['l'] ) && is_array( $p['l'] ) ? $p['l'] : array() );

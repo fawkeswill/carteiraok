@@ -82,7 +82,7 @@ class Carteiraok_Leitura {
 			. "Identifique o tipo do documento e extraia os lançamentos.\n\n"
 			. "Regras:\n"
 			. "- FATURA DE CARTÃO: um item por linha de compra, com a data da compra. Parcelado (\"PARC 03/10\", \"3/10\", \"03 DE 10\"): valor da PARCELA, parcela=3, parcelas=10, e tire o texto da parcela da descrição. "
-			. "\"Pagamento efetuado\"/\"pagamento recebido\" = pagamento_fatura. Estorno/crédito/devolução = estorno. Juros, multa, IOF, anuidade, encargos = encargo. Se a fatura tiver vários cartões (titular e adicionais), traga todos os itens. Não traga o resumo nem o \"total da fatura anterior\".\n"
+			. "\"Pagamento efetuado\"/\"pagamento recebido\" = pagamento_fatura. Estorno/crédito/devolução = estorno. Juros, multa, IOF, anuidade, encargos = encargo. Se a fatura tiver vários cartões (titular e adicionais), é UMA fatura só: traga os itens de todos e use em final_cartao o final do cartão principal (o primeiro que aparece, do titular). Não traga o resumo nem o \"total da fatura anterior\".\n"
 			. "- NOTA FISCAL OU CUPOM: UM item só com o total pago e o nome do estabelecimento (não liste produto a produto).\n"
 			. "- COMPROVANTE (Pix, boleto, transferência, recibo): um item. Recebido = entrada; pago = saida.\n"
 			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia. Ignore linhas de saldo.\n"
@@ -99,18 +99,40 @@ class Carteiraok_Leitura {
 	 * $arquivo: entrada de $_FILES (tmp_name, name, size, error).
 	 */
 	public static function ler_upload( $carteira_id, $user_id, array $arquivo, $observacao = '', $canal = 'painel' ) {
+		$bin = self::receber_upload( $arquivo );
+		return is_wp_error( $bin ) ? $bin : self::ler_conteudo( $carteira_id, $user_id, $bin, $observacao, $canal );
+	}
+
+	/** Conteúdo do arquivo enviado pelo formulário, ou WP_Error. O arquivo não é guardado. */
+	public static function receber_upload( array $arquivo ) {
 		if ( ! empty( $arquivo['error'] ) || empty( $arquivo['tmp_name'] ) || ! is_uploaded_file( $arquivo['tmp_name'] ) ) {
 			return new WP_Error( 'upload', 'O arquivo não chegou. Tente de novo.' );
 		}
 		if ( (int) $arquivo['size'] > self::MAX_BYTES ) {
 			return new WP_Error( 'tamanho', 'O arquivo passa de 15 MB. Mande só as páginas com os lançamentos.' );
 		}
-		$bin = file_get_contents( $arquivo['tmp_name'] ); // phpcs:ignore
-		return self::ler_conteudo( $carteira_id, $user_id, $bin, $observacao, $canal );
+		return (string) file_get_contents( $arquivo['tmp_name'] ); // phpcs:ignore
 	}
 
-	/** Mesma leitura a partir do conteúdo (usado também pelo WhatsApp, depois). */
+	/** Leitura completa, esperando a IA (WhatsApp e testes). Devolve id do documento ou WP_Error. */
 	public static function ler_conteudo( $carteira_id, $user_id, $bin, $observacao = '', $canal = 'painel' ) {
+		$id = self::preparar( $carteira_id, $user_id, $bin, $canal );
+		if ( is_wp_error( $id ) ) {
+			return $id;
+		}
+		$doc = self::documento( $carteira_id, $id );
+		if ( $doc && 'lido' === $doc->status ) {
+			return $id;
+		}
+		$r = self::processar( $carteira_id, $user_id, $id, $bin, $observacao );
+		return is_wp_error( $r ) ? $r : $id;
+	}
+
+	/**
+	 * Confere o arquivo e cria o registro "lendo" (sem gastar IA). Devolve o id do documento ou WP_Error.
+	 * Mesmo arquivo já lido e esperando conferência devolve o id antigo, sem ler de novo.
+	 */
+	public static function preparar( $carteira_id, $user_id, $bin, $canal = 'painel' ) {
 		global $wpdb;
 		if ( '' === (string) $bin ) {
 			return new WP_Error( 'vazio', 'O arquivo está vazio.' );
@@ -122,43 +144,59 @@ class Carteiraok_Leitura {
 		if ( 'application/pdf' === $mime && self::pdf_com_senha( $bin ) ) {
 			return new WP_Error( 'senha', 'Este PDF tem senha (muitos bancos protegem a fatura com parte do CPF). Abra no celular e use "Imprimir → Salvar como PDF", ou mande um print das páginas.' );
 		}
-		$hash  = hash( 'sha256', $bin );
+		$hash   = hash( 'sha256', $bin );
 		$tabela = Carteiraok_DB::tabela( 'documentos' );
-		$antes = $wpdb->get_row( $wpdb->prepare( "SELECT id, status FROM {$tabela} WHERE carteira_id = %d AND hash = %s ORDER BY id DESC LIMIT 1", $carteira_id, $hash ) ); // phpcs:ignore
+		$antes  = $wpdb->get_row( $wpdb->prepare( "SELECT id, status, criado_em FROM {$tabela} WHERE carteira_id = %d AND hash = %s ORDER BY id DESC LIMIT 1", $carteira_id, $hash ) ); // phpcs:ignore
 		if ( $antes && 'gravado' === $antes->status ) {
 			return new WP_Error( 'repetido', 'Este mesmo arquivo já foi lido e lançado antes.' );
 		}
 		if ( $antes && 'lido' === $antes->status ) {
 			return (int) $antes->id; // já lido e esperando conferência: não gasta IA de novo
 		}
-
-		$partes = array(
-			array( 'text' => self::instrucao( $carteira_id, $observacao ) ),
-			array( 'inline_data' => array( 'mime_type' => $mime, 'data' => base64_encode( $bin ) ) ), // phpcs:ignore
-		);
-		$r = Carteiraok_IA::gerar( (string) Carteiraok_Util::config( 'gemini_modelo_pdf' ), $partes, self::esquema(), $carteira_id, $user_id, 'leitura' );
-		unset( $bin, $partes );
-		if ( 'ok' !== $r['status'] ) {
-			return new WP_Error( 'ia', $r['mensagem'] );
-		}
-		$dados = self::limpar( $r['dados'] );
-		if ( ! $dados['itens'] ) {
-			return new WP_Error( 'nada', 'Não encontrei lançamentos neste arquivo.' . ( $dados['aviso'] ? ' (' . $dados['aviso'] . ')' : '' ) );
+		if ( $antes && 'lendo' === $antes->status && strtotime( $antes->criado_em ) > strtotime( Carteiraok_Util::agora() ) - 3 * MINUTE_IN_SECONDS ) {
+			return (int) $antes->id; // mandou duas vezes seguidas: espera a primeira leitura
 		}
 		$wpdb->insert( $tabela, array(
 			'carteira_id' => (int) $carteira_id,
 			'enviado_por' => (int) $user_id,
 			'canal'       => $canal,
-			'tipo'        => $dados['tipo_documento'],
 			'mime'        => $mime,
 			'hash'        => $hash,
-			'status'      => 'lido',
-			'resumo'      => wp_json_encode( $dados ),
+			'status'      => 'lendo',
 			'criado_em'   => Carteiraok_Util::agora(),
 		) );
-		$id = (int) $wpdb->insert_id;
-		Carteiraok_Log::info( 'Leitura ' . $id . ' (' . $dados['tipo_documento'] . ', ' . count( $dados['itens'] ) . ' itens) na carteira ' . (int) $carteira_id . '.' );
-		return $id;
+		return (int) $wpdb->insert_id;
+	}
+
+	/** Chama a IA e guarda o rascunho ("lido") ou o motivo do erro ("erro"). Pode levar até ~2 min. */
+	public static function processar( $carteira_id, $user_id, $doc_id, $bin, $observacao = '' ) {
+		global $wpdb;
+		$tabela = Carteiraok_DB::tabela( 'documentos' );
+		$falha  = function ( $msg ) use ( $wpdb, $tabela, $doc_id ) {
+			$wpdb->update( $tabela, array( 'status' => 'erro', 'resumo' => wp_json_encode( array( 'erro' => $msg ) ) ), array( 'id' => (int) $doc_id ) );
+			return new WP_Error( 'ia', $msg );
+		};
+		$partes = array(
+			array( 'text' => self::instrucao( $carteira_id, $observacao ) ),
+			array( 'inline_data' => array( 'mime_type' => self::mime( $bin ), 'data' => base64_encode( $bin ) ) ), // phpcs:ignore
+		);
+		// Fatura longa (150 linhas) leva ~85 s; a hospedagem deixa o processo de fundo viver ~120 s.
+		$r = Carteiraok_IA::gerar( (string) Carteiraok_Util::config( 'gemini_modelo_pdf' ), $partes, self::esquema(), $carteira_id, $user_id, 'leitura', 110 );
+		unset( $bin, $partes );
+		if ( 'ok' !== $r['status'] ) {
+			return $falha( $r['mensagem'] );
+		}
+		$dados = self::limpar( $r['dados'] );
+		if ( ! $dados['itens'] ) {
+			return $falha( 'Não encontrei lançamentos neste arquivo.' . ( $dados['aviso'] ? ' (' . $dados['aviso'] . ')' : '' ) );
+		}
+		$wpdb->update( $tabela, array(
+			'tipo'   => $dados['tipo_documento'],
+			'status' => 'lido',
+			'resumo' => wp_json_encode( $dados ),
+		), array( 'id' => (int) $doc_id ) );
+		Carteiraok_Log::info( 'Leitura ' . (int) $doc_id . ' (' . $dados['tipo_documento'] . ', ' . count( $dados['itens'] ) . ' itens) na carteira ' . (int) $carteira_id . '.' );
+		return true;
 	}
 
 	/** Tipo real do arquivo pelos primeiros bytes (não confia no nome nem no que o navegador diz). */
@@ -242,7 +280,7 @@ class Carteiraok_Leitura {
 
 	public static function pendentes( $carteira_id ) {
 		global $wpdb;
-		return $wpdb->get_results( $wpdb->prepare( 'SELECT id, tipo, criado_em, resumo FROM ' . Carteiraok_DB::tabela( 'documentos' ) . " WHERE carteira_id = %d AND status = 'lido' ORDER BY id DESC LIMIT 10", $carteira_id ) );
+		return $wpdb->get_results( $wpdb->prepare( 'SELECT id, tipo, status, criado_em, resumo FROM ' . Carteiraok_DB::tabela( 'documentos' ) . " WHERE carteira_id = %d AND status IN ('lido','lendo') ORDER BY id DESC LIMIT 10", $carteira_id ) );
 	}
 
 	/** Cartão ou banco que combina com o documento (pelo final e pelo emissor). */

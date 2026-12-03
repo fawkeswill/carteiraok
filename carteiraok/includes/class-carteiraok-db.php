@@ -38,6 +38,10 @@ class Carteiraok_DB {
 					}
 				}
 			}
+			if ( version_compare( $antes, '4', '<' ) ) {
+				// DB 4: capa do site (0.5.0). Criar página precisa do WordPress inteiro carregado (links), então espera o init.
+				add_action( 'init', array( 'Carteiraok_Painel', 'criar_paginas' ), 20 );
+			}
 			update_option( 'carteiraok_db_versao', CARTEIRAOK_DB_VERSION, false );
 		}
 	}
@@ -193,7 +197,7 @@ class Carteiraok_DB {
 			mime VARCHAR(80) NULL,
 			hash CHAR(64) NULL,
 			status VARCHAR(12) NOT NULL DEFAULT 'recebido',
-			resumo TEXT NULL,
+			resumo MEDIUMTEXT NULL,
 			caminho VARCHAR(255) NULL,
 			criado_em DATETIME NOT NULL,
 			apagado_em DATETIME NULL,

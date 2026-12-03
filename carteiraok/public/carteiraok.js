@@ -23,6 +23,12 @@
 		}
 	} );
 
+	// Tela "Lendo…": recarrega sozinha até a leitura terminar.
+	var lendo = document.querySelector( '[data-recarregar]' );
+	if ( lendo ) {
+		setTimeout( function () { window.location.reload(); }, 1000 * parseInt( lendo.getAttribute( 'data-recarregar' ), 10 ) );
+	}
+
 	// Arquivo escolhido: mostra o nome no botão.
 	document.addEventListener( 'change', function ( ev ) {
 		if ( ev.target.matches && ev.target.matches( '.cok-arquivo input[type=file]' ) && ev.target.files.length ) {

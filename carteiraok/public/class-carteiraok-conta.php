@@ -283,6 +283,7 @@ class Carteiraok_Conta {
 		ob_start();
 		?>
 		<div class="cok cok-conta">
+			<p class="cok-conta-logo"><a href="<?php echo esc_url( home_url( '/' ) ); ?>"><?php echo Carteiraok_Tela::logo( 40 ); // phpcs:ignore ?></a></p>
 			<nav class="cok-abas">
 				<a class="<?php echo 'entrar' === $aba ? 'ativa' : ''; ?>" href="<?php echo esc_url( self::url( array( 'aba' => 'entrar' ) ) ); ?>">Entrar</a>
 				<a class="<?php echo 'criar' === $aba ? 'ativa' : ''; ?>" href="<?php echo esc_url( self::url( array( 'aba' => 'criar' ) ) ); ?>">Criar conta</a>

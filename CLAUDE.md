@@ -66,6 +66,10 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 
 - **Modelos (02/12/2026)**: leitura `gemini-3.5-flash` (pensamento padrão; 16–23 s numa fatura de 10 linhas, tudo certo), frases `gemini-3.5-flash-lite` (~1 s). Não usar `thinkingLevel: low` na leitura (perdeu a linha de encargos 3 de 3 vezes) nem o 3.8-flash (7 a 126 s). Não trocar sem testar na mesma fatura.
 
+- **0.5.0**: `Carteiraok_Tela` (modelo `public/tela.php` sem o tema para as páginas Painel, Entrar e capa `[carteiraok_inicio]`; CSS do tema é retirado nelas; ícones em `public/marca/`). Leitura em duas etapas: `Leitura::preparar` (confere e cria o documento "lendo") e `Leitura::processar` (IA, até 110 s), chamada depois de `Util::seguir_por_tras()` (litespeed_finish_request). Testado em 02/12/2026: o processo de fundo vive ~120 s na Hostinger; a página aberta é cortada em ~60 s. Status do documento: lendo → lido | erro → gravado/descartado; "lendo" com mais de 3 min vira erro na tela.
+- **Cuidado (aprendido na 0.5.0)**: não criar página/post em `plugins_loaded` (o WordPress ainda não montou os links e o site cai com erro crítico). Migração que cria página roda em `init`.
+- **Marca**: logo azul com "C" branco (`public/marca/carteiraok-logo.png`, fundo transparente). Cores: azul #0a3cf0, ciano #00c2ff, tinta #0b1220. Visual minimalista: fundo branco, cartões cinza-claro sem borda, abas em pílula; verde e vermelho só para dinheiro (sobrou/faltou).
+
 ## Como trabalhar neste projeto
 
 1. A cada mudança: subir `CARTEIRAOK_VERSION` (e `CARTEIRAOK_DB_VERSION` se mudar tabela, com migração em `Carteiraok_DB::verificar_atualizacao`), atualizar o `LEIA-ME.md`, rodar `php -l` (não há PHP no Mac: `ssh hostinger /opt/alt/php83/usr/bin/php -l < arquivo.php`).

@@ -28,6 +28,7 @@ class Carteiraok_Util {
 			'max_membros'         => 2, // pessoas que lançam na mesma carteira
 			'pagina_painel_id'    => 0,
 			'pagina_entrar_id'    => 0,
+			'pagina_inicio_id'    => 0,
 			'pagina_termos_id'    => 0,
 			'pagina_privacidade_id' => 0,
 		);
@@ -37,6 +38,25 @@ class Carteiraok_Util {
 			return $config;
 		}
 		return isset( $config[ $chave ] ) ? $config[ $chave ] : null;
+	}
+
+	/**
+	 * Entrega a resposta ao navegador agora e continua trabalhando por trás.
+	 * Testado na Hostinger (02/12/2026): o processo segue vivo ~120 s depois disso.
+	 */
+	public static function seguir_por_tras() {
+		ignore_user_abort( true );
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 150 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		}
+		if ( function_exists( 'session_write_close' ) ) {
+			session_write_close();
+		}
+		if ( function_exists( 'litespeed_finish_request' ) ) {
+			litespeed_finish_request();
+		} elseif ( function_exists( 'fastcgi_finish_request' ) ) {
+			fastcgi_finish_request();
+		}
 	}
 
 	public static function salvar_config( array $novos ) {
