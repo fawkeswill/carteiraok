@@ -17,6 +17,9 @@ class Carteiraok_Lancamentos {
 	const TIPOS          = array( 'entrada', 'saida', 'investimento' );
 	const MESES_A_FRENTE = 11;
 
+	/** Repetição das fixas: nome => de quantos em quantos meses. */
+	const FREQUENCIAS = array( 'mensal' => 1, 'bimestral' => 2, 'trimestral' => 3, 'semestral' => 6, 'anual' => 12 );
+
 	private static function t( $nome ) {
 		return Carteiraok_DB::tabela( $nome );
 	}
@@ -203,7 +206,7 @@ class Carteiraok_Lancamentos {
 		$valor = abs( Carteiraok_Util::para_centavos( $d['valor'] ?? '' ) );
 		$desc  = mb_substr( sanitize_text_field( $d['descricao'] ?? '' ), 0, 120 );
 		if ( '' === $desc ) {
-			return new WP_Error( 'descricao', 'Dê um nome para a conta (ex.: Energia).' );
+			return new WP_Error( 'descricao', 'Dê um nome (ex.: Salário, Energia).' );
 		}
 		$linha = array(
 			'carteira_id'    => (int) $carteira_id,
@@ -212,6 +215,8 @@ class Carteiraok_Lancamentos {
 			'valor_centavos' => $valor,
 			'valor_variavel' => ! empty( $d['valor_variavel'] ) ? 1 : 0,
 			'dia'            => max( 1, min( 31, (int) ( $d['dia'] ?? 10 ) ) ),
+			'frequencia'     => isset( self::FREQUENCIAS[ $d['frequencia'] ?? '' ] ) ? $d['frequencia'] : 'mensal',
+			'automatico'     => ! empty( $d['automatico'] ) ? 1 : 0,
 			'grupo_id'       => Carteiraok_Carteira::da_carteira( 'grupos', $d['grupo_id'] ?? 0, $carteira_id ),
 			'titular_id'     => Carteiraok_Carteira::da_carteira( 'titulares', $d['titular_id'] ?? 0, $carteira_id ),
 			'meio_id'        => Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'] ?? 0, $carteira_id ),
@@ -272,7 +277,13 @@ class Carteiraok_Lancamentos {
 				$mes = $min;
 			}
 			$ultimo = null;
+			$passo  = self::FREQUENCIAS[ $f->frequencia ?? 'mensal' ] ?? 1;
 			while ( $mes <= $limite && ( ! $f->fim || $mes <= $f->fim ) ) {
+				if ( $passo > 1 && 0 !== self::meses_entre( $f->inicio, $mes ) % $passo ) {
+					$ultimo = $mes;
+					$mes    = Carteiraok_Util::somar_meses( $mes, 1 );
+					continue;
+				}
 				$ja = (int) $wpdb->get_var( $wpdb->prepare(
 					'SELECT COUNT(*) FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND competencia = %s',
 					$carteira_id, $f->id, $mes
@@ -292,7 +303,8 @@ class Carteiraok_Lancamentos {
 						'meio_id'           => $f->meio_id,
 						'recorrente_id'     => $f->id,
 						'origem'            => 'fixa',
-						'status'            => 'previsto',
+						// Automática: o que já chegou no dia entra confirmado; o futuro fica previsto até o dia.
+						'status'            => ! empty( $f->automatico ) && $data <= Carteiraok_Util::agora( 'Y-m-d' ) ? 'confirmado' : 'previsto',
 					) );
 				}
 				$ultimo = $mes;
@@ -302,6 +314,25 @@ class Carteiraok_Lancamentos {
 				$wpdb->update( self::t( 'recorrentes' ), array( 'gerado_ate' => $ultimo ), array( 'id' => (int) $f->id ) );
 			}
 		}
+		self::confirmar_automaticas( $carteira_id );
+	}
+
+	/** Fixas automáticas: confirma as previstas cujo dia já chegou (roda ao abrir o painel). */
+	public static function confirmar_automaticas( $carteira_id ) {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare(
+			'UPDATE ' . self::t( 'lancamentos' ) . ' l JOIN ' . self::t( 'recorrentes' ) . " r ON r.id = l.recorrente_id
+			 SET l.status = 'confirmado', l.atualizado_em = %s
+			 WHERE l.carteira_id = %d AND l.status = 'previsto' AND r.automatico = 1 AND l.data <= %s",
+			Carteiraok_Util::agora(),
+			$carteira_id,
+			Carteiraok_Util::agora( 'Y-m-d' )
+		) );
+	}
+
+	/** Meses entre dois 'Y-m-d' (só ano e mês contam). */
+	public static function meses_entre( $de, $ate ) {
+		return ( (int) substr( $ate, 0, 4 ) - (int) substr( $de, 0, 4 ) ) * 12 + (int) substr( $ate, 5, 2 ) - (int) substr( $de, 5, 2 );
 	}
 
 	/* ---------------- Totais das telas ---------------- */

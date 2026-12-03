@@ -112,8 +112,48 @@
 			}
 		}
 
+		// Textos e partes que só valem para um tipo (ex.: "Cai em" na entrada, "Pago com" na saída).
+		function verTipo() {
+			var marcado = form.querySelector( 'input[name="tipo"]:checked' );
+			if ( ! marcado ) {
+				return;
+			}
+			form.querySelectorAll( '[data-so-tipo]' ).forEach( function ( el ) {
+				el.hidden = el.getAttribute( 'data-so-tipo' ).split( ' ' ).indexOf( marcado.value ) < 0;
+			} );
+		}
+
+		// Atalhos da entrada fixa: preenchem nome, repetição e mês.
+		form.querySelectorAll( '.cok-chip' ).forEach( function ( b ) {
+			b.addEventListener( 'click', function () {
+				var nome = form.querySelector( 'input[name="descricao"]' );
+				var freq = form.querySelector( 'select[name="frequencia"]' );
+				var ini = form.querySelector( 'input[name="inicio"]' );
+				if ( nome ) {
+					nome.value = b.getAttribute( 'data-nome' );
+				}
+				if ( freq ) {
+					freq.value = b.getAttribute( 'data-freq' );
+				}
+				var mes = parseInt( b.getAttribute( 'data-mes' ), 10 );
+				if ( ini && mes ) {
+					var hoje = new Date();
+					var ano = hoje.getFullYear() + ( mes < hoje.getMonth() + 1 ? 1 : 0 );
+					ini.value = ano + '-' + ( mes < 10 ? '0' : '' ) + mes;
+				}
+				form.querySelectorAll( '.cok-chip' ).forEach( function ( x ) {
+					x.classList.toggle( 'cok-chip-on', x === b );
+				} );
+				var valor = form.querySelector( 'input[name="valor"]' );
+				if ( valor ) {
+					valor.focus();
+				}
+			} );
+		} );
+
 		form.querySelectorAll( 'input[name="tipo"]' ).forEach( function ( r ) {
 			r.addEventListener( 'change', function () {
+				verTipo();
 				filtrarGrupos();
 				verCad();
 			} );
@@ -124,6 +164,7 @@
 		filtrarGrupos();
 		verCartao();
 		verCad();
+		verTipo();
 	} );
 
 	// Escolher o banco na lista preenche o apelido, se ainda estiver vazio.

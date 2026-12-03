@@ -147,6 +147,8 @@ class Carteiraok_DB {
 			valor_centavos BIGINT NOT NULL DEFAULT 0,
 			valor_variavel TINYINT(1) NOT NULL DEFAULT 0,
 			dia TINYINT UNSIGNED NOT NULL DEFAULT 10,
+			frequencia VARCHAR(10) NOT NULL DEFAULT 'mensal',
+			automatico TINYINT(1) NOT NULL DEFAULT 0,
 			grupo_id BIGINT UNSIGNED NULL,
 			titular_id BIGINT UNSIGNED NULL,
 			meio_id BIGINT UNSIGNED NULL,

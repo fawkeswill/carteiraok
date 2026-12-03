@@ -16,7 +16,7 @@ class Carteiraok_Painel {
 		'lancar'    => '+ Lançar',
 		'ano'       => 'Ano',
 		'cartoes'   => 'Cartões',
-		'fixas'     => 'Contas fixas',
+		'fixas'     => 'Fixas',
 		'cadastros' => 'Cadastros',
 		'pessoas'   => 'Pessoas',
 	);
@@ -230,7 +230,7 @@ class Carteiraok_Painel {
 			$h .= '<div class="cok-caixa cok-erro"><p>' . esc_html( self::mensagem( (string) $g['erro'] ) ) . '</p></div>';
 		}
 		if ( ! empty( $g['bemvindo'] ) ) {
-			$h .= '<div class="cok-caixa cok-ok"><p><strong>Bem-vindo!</strong> Sua carteira já tem grupos prontos (Moradia, Alimentação, Automóvel...). Comece cadastrando seus cartões e bancos em <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">Cadastros</a> e as contas que se repetem em <a href="' . esc_url( self::url( array( 'aba' => 'fixas' ) ) ) . '">Contas fixas</a>.</p></div>';
+			$h .= '<div class="cok-caixa cok-ok"><p><strong>Bem-vindo!</strong> Sua carteira já tem grupos prontos (Moradia, Alimentação, Automóvel...). Comece cadastrando seus cartões e bancos em <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">Cadastros</a> e salário e contas que se repetem em <a href="' . esc_url( self::url( array( 'aba' => 'fixas' ) ) ) . '">Fixas</a>.</p></div>';
 		}
 
 		switch ( $aba ) {
@@ -702,31 +702,110 @@ class Carteiraok_Painel {
 	/* ---------------- Aba Contas fixas ---------------- */
 
 	private static function aba_fixas( $cid ) {
-		$h  = '<p class="cok-nota">Contas que se repetem todo mês (aluguel, energia, internet, escola, pró-labore...). Elas aparecem sozinhas como <em>previstas</em> nos próximos 12 meses; você só confirma quando pagar, corrigindo o valor se mudou.</p>';
-		$fixas = Carteiraok_Lancamentos::fixas( $cid );
-		if ( $fixas ) {
-			$h .= '<table class="cok-tabela"><thead><tr><th>Dia</th><th>Conta</th><th>Valor</th><th></th></tr></thead><tbody>';
-			$tot = 0;
-			foreach ( $fixas as $f ) {
-				$tot += 'entrada' === $f->tipo ? 0 : (int) $f->valor_centavos;
-				$h   .= '<tr><td>' . (int) $f->dia . '</td><td>' . esc_html( $f->descricao ) . ( 'entrada' === $f->tipo ? ' <span class="cok-tag">entrada</span>' : '' ) . ( $f->valor_variavel ? ' <span class="cok-tag">varia</span>' : '' ) . '</td><td>' . self::m( $f->valor_centavos ) . '</td><td>'
-					. self::form_inicio( 'desligar_fixa', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $f->id . '"><button class="cok-mini cok-perigo" data-confirma="Parar de repetir esta conta? Os meses já pagos continuam.">Parar</button></form></td></tr>';
-			}
-			$h .= '</tbody><tfoot><tr><th></th><th>Total de saídas fixas por mês</th><th>' . self::m( $tot ) . '</th><th></th></tr></tfoot></table>';
+		$h      = '<p class="cok-nota">O que se repete: salário, pró-labore, 13º, férias, aluguel, energia, escola... Cadastre uma vez e ele aparece sozinho nos próximos 12 meses. Você escolhe se entra sozinho no dia ou se fica como <em>previsto</em> até você confirmar.</p>';
+		$fixas  = Carteiraok_Lancamentos::fixas( $cid );
+		$meios  = array();
+		foreach ( Carteiraok_Carteira::meios( $cid, false ) as $m ) {
+			$meios[ (int) $m->id ] = $m;
 		}
-		$h .= '<h3>Nova conta fixa</h3>' . self::form_inicio( 'salvar_fixa' );
-		$h .= '<div class="cok-tipos"><label><input type="radio" name="tipo" value="saida" checked> <span>Saída</span></label><label><input type="radio" name="tipo" value="entrada"> <span>Entrada</span></label><label><input type="radio" name="tipo" value="investimento"> <span>Investimento</span></label></div>';
-		$h .= '<label>Nome da conta <input type="text" name="descricao" required maxlength="120" placeholder="ex.: Energia, Diarista, Pró-labore"></label>';
-		$h .= '<label>Valor <input type="text" name="valor" inputmode="decimal" required placeholder="0,00"></label>';
-		$h .= '<label class="cok-check"><input type="checkbox" name="valor_variavel" value="1"> O valor muda todo mês (vou confirmar o valor certo)</label>';
-		$h .= '<label>Dia do vencimento <input type="number" name="dia" min="1" max="31" value="10" required></label>';
-		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id' ) . '</label>';
-		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
-		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
-		$h .= '<label>A partir de <input type="month" name="inicio" value="' . esc_attr( Carteiraok_Util::agora( 'Y-m' ) ) . '"></label>';
-		$h .= '<label>Até (deixe vazio se não tem fim) <input type="month" name="fim"></label>';
-		$h .= '<p><button class="cok-botao">Salvar conta fixa</button></p></form>';
+		$secoes = array(
+			'entrada' => array( 'Entradas fixas', 'Nova entrada fixa (salário, pró-labore, 13º...)' ),
+			'saida'   => array( 'Contas fixas', 'Nova conta fixa' ),
+		);
+		foreach ( $secoes as $tipo => $sec ) {
+			$cards = '';
+			$todo_mes = 0;
+			foreach ( $fixas as $f ) {
+				$eh = 'entrada' === $tipo ? 'entrada' === $f->tipo : 'entrada' !== $f->tipo;
+				if ( ! $eh ) {
+					continue;
+				}
+				if ( 'mensal' === ( $f->frequencia ?: 'mensal' ) ) {
+					$todo_mes += (int) $f->valor_centavos;
+				}
+				$cards .= self::card_fixa( $cid, $f, $meios );
+			}
+			$h .= '<div class="cok-secao-meios"><h3>' . esc_html( $sec[0] ) . '</h3>' . ( $todo_mes ? '<span class="cok-secao-total">Todo mês <strong>' . self::m( $todo_mes ) . '</strong></span>' : '' ) . '</div>';
+			if ( $cards ) {
+				$h .= '<div class="cok-cards-meios">' . $cards . '</div>';
+			} else {
+				$h .= '<p class="cok-nota">' . ( 'entrada' === $tipo ? 'Nenhuma ainda. Comece pelo salário ou pró-labore.' : 'Nenhuma ainda.' ) . '</p>';
+			}
+			$h .= '<details class="cok-det cok-novo-meio"' . ( ! $cards && 'entrada' === $tipo ? ' open' : '' ) . '><summary>+ ' . esc_html( $sec[1] ) . '</summary>' . self::form_fixa( $cid, null, $tipo ) . '</details>';
+		}
 		return $h;
+	}
+
+	/** Nome curto da repetição de uma fixa. */
+	private static function texto_frequencia( $f ) {
+		$meses = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
+		$mes   = $meses[ (int) substr( $f->inicio, 5, 2 ) ] ?? '';
+		switch ( $f->frequencia ?: 'mensal' ) {
+			case 'anual':
+				return 'todo ano em ' . $mes;
+			case 'semestral':
+				return 'a cada 6 meses (desde ' . $mes . ')';
+			case 'trimestral':
+				return 'a cada 3 meses (desde ' . $mes . ')';
+			case 'bimestral':
+				return 'a cada 2 meses (desde ' . $mes . ')';
+		}
+		return 'todo mês';
+	}
+
+	private static function card_fixa( $cid, $f, $meios ) {
+		$entrada = 'entrada' === $f->tipo;
+		$meio    = $f->meio_id && isset( $meios[ (int) $f->meio_id ] ) ? $meios[ (int) $f->meio_id ] : null;
+		$icone   = $meio ? self::icone_meio( $meio, 38 ) : '<span class="cok-emoji-meio">' . ( $entrada ? '💰' : '🧾' ) . '</span>';
+		$sub     = 'Dia ' . (int) $f->dia . ' · ' . self::texto_frequencia( $f ) . ( $meio ? ' · ' . ( $entrada ? 'cai no ' : '' ) . $meio->apelido : '' );
+		$h  = '<div class="cok-card-meio">';
+		$h .= '<div class="cok-card-topo"><span class="cok-card-icone' . ( $meio && Carteiraok_Logos::url( $meio ) ? ' cok-com-logo' : '' ) . '" aria-hidden="true">' . $icone . '</span><div><strong class="cok-card-nome">' . esc_html( $f->descricao ) . '</strong><span class="cok-card-sub">' . esc_html( $sub ) . '</span></div></div>';
+		$h .= '<div class="cok-card-valor' . ( $entrada ? ' cok-pos' : '' ) . '">' . ( $f->valor_variavel ? '<small>~</small>' : '' ) . self::m( $f->valor_centavos ) . '</div>';
+		$tags = '<span class="cok-card-tags">' . ( $f->automatico ? '<span class="cok-tag cok-tag-auto">entra sozinho</span>' : '<span class="cok-tag">eu confirmo</span>' ) . ( $f->valor_variavel ? ' <span class="cok-tag">valor varia</span>' : '' ) . ( $f->fim ? ' <span class="cok-tag">até ' . esc_html( gmdate( 'm/Y', strtotime( $f->fim ) ) ) . '</span>' : '' ) . '</span>';
+		$h .= '<div class="cok-card-acoes">' . $tags . '<details><summary>Editar</summary>' . self::form_fixa( $cid, $f, $f->tipo ) . '</details>';
+		$h .= self::form_inicio( 'desligar_fixa', 'cok-card-apagar' ) . '<input type="hidden" name="id" value="' . (int) $f->id . '"><button data-confirma="Parar de repetir ' . esc_attr( $f->descricao ) . '? O que já entrou ou foi pago continua.">Parar</button></form>';
+		return $h . '</div></div>';
+	}
+
+	/** Formulário de entrada/conta fixa (nova ou editar). */
+	private static function form_fixa( $cid, $f, $tipo ) {
+		$v = function ( $campo, $padrao = '' ) use ( $f ) {
+			return $f && isset( $f->$campo ) ? $f->$campo : $padrao;
+		};
+		$tipo = $f ? $f->tipo : $tipo;
+		$h    = self::form_inicio( 'salvar_fixa', 'cok-form cok-form-fixa' ) . ( $f ? '<input type="hidden" name="id" value="' . (int) $f->id . '">' : '' );
+		$h   .= '<div class="cok-tipos">';
+		foreach ( array( 'entrada' => 'Entrada', 'saida' => 'Saída', 'investimento' => 'Investimento' ) as $t => $rot ) {
+			$h .= '<label><input type="radio" name="tipo" value="' . $t . '"' . checked( $tipo, $t, false ) . '> <span>' . $rot . '</span></label>';
+		}
+		$h .= '</div>';
+		if ( ! $f ) {
+			$h .= '<div class="cok-atalhos" data-so-tipo="entrada"><span class="cok-rotulo">Atalhos</span>';
+			foreach ( array( array( 'Salário', 'mensal', '' ), array( 'Pró-labore', 'mensal', '' ), array( '13º salário – 1ª parcela', 'anual', '11' ), array( '13º salário – 2ª parcela', 'anual', '12' ), array( 'Férias', 'anual', '' ), array( 'Aluguel recebido', 'mensal', '' ) ) as $a ) {
+				$h .= '<button type="button" class="cok-chip" data-nome="' . esc_attr( $a[0] ) . '" data-freq="' . esc_attr( $a[1] ) . '" data-mes="' . esc_attr( $a[2] ) . '">' . esc_html( $a[0] ) . '</button>';
+			}
+			$h .= '</div>';
+		}
+		$h .= '<label>Nome <input type="text" name="descricao" required maxlength="120" value="' . esc_attr( $v( 'descricao' ) ) . '" placeholder="ex.: Salário Roni, Energia"></label>';
+		$h .= '<label>Valor <input type="text" name="valor" inputmode="decimal" required value="' . ( $f ? esc_attr( number_format( $f->valor_centavos / 100, 2, ',', '.' ) ) : '' ) . '" placeholder="0,00"></label>';
+		$h .= '<label class="cok-check"><input type="checkbox" name="valor_variavel" value="1"' . checked( (int) $v( 'valor_variavel', 0 ), 1, false ) . '> O valor muda (o valor acima é uma estimativa)</label>';
+		$h .= '<label>Repete <select name="frequencia">';
+		foreach ( array( 'mensal' => 'Todo mês', 'bimestral' => 'A cada 2 meses', 'trimestral' => 'A cada 3 meses', 'semestral' => 'A cada 6 meses', 'anual' => 'Uma vez por ano (13º, férias, IPVA...)' ) as $fr => $rot ) {
+			$h .= '<option value="' . $fr . '"' . selected( $v( 'frequencia', 'mensal' ), $fr, false ) . '>' . $rot . '</option>';
+		}
+		$h .= '</select></label>';
+		$h .= '<label><span data-so-tipo="entrada">Dia que cai na conta</span><span data-so-tipo="saida investimento">Dia do vencimento</span> <input type="number" name="dia" min="1" max="31" required value="' . (int) $v( 'dia', 5 ) . '"></label>';
+		$h .= '<label><span data-so-tipo="entrada">Primeiro mês (no anual, o mês em que cai)</span><span data-so-tipo="saida investimento">A partir de</span> <input type="month" name="inicio" value="' . esc_attr( $f ? substr( $f->inicio, 0, 7 ) : Carteiraok_Util::agora( 'Y-m' ) ) . '"></label>';
+		$h .= '<label><span data-so-tipo="entrada">Cai em</span><span data-so-tipo="saida investimento">Pago com</span> ' . self::select_meios( $cid, 'meio_id', (int) $v( 'meio_id', 0 ) ) . '</label>';
+		$auto = (int) $v( 'automatico', 0 );
+		$h .= '<fieldset class="cok-escolha"><legend>Quando chegar o dia</legend>'
+			. '<label class="cok-check"><input type="radio" name="automatico" value="0"' . checked( $auto, 0, false ) . '> <span><strong>Eu confirmo</strong> — fica como previsto até eu confirmar (e corrigir o valor, se mudou)</span></label>'
+			. '<label class="cok-check"><input type="radio" name="automatico" value="1"' . checked( $auto, 1, false ) . '> <span><strong>Entra sozinho</strong> — no dia já conta como recebido/pago e entra no saldo</span></label></fieldset>';
+		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', (int) $v( 'grupo_id', 0 ) ) . '</label>';
+		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id', (int) $v( 'titular_id', 0 ) ) . '</label>';
+		$h .= '<label>Até (vazio se não tem fim) <input type="month" name="fim" value="' . esc_attr( $f && $f->fim ? substr( $f->fim, 0, 7 ) : '' ) . '"></label>';
+		$h .= '<p class="cok-nota" data-so-tipo="entrada">13º costuma vir em duas parcelas (novembro e dezembro): cadastre as duas, cada uma "uma vez por ano".</p>';
+		return $h . '<p><button class="cok-botao">' . ( $f ? 'Salvar' : 'Adicionar' ) . '</button></p></form>';
 	}
 
 	/* ---------------- Aba Cadastros ---------------- */
@@ -1055,7 +1134,7 @@ class Carteiraok_Painel {
 				break;
 
 			case 'salvar_fixa':
-				$r = Carteiraok_Lancamentos::salvar_fixa( $cid, $p );
+				$r = Carteiraok_Lancamentos::salvar_fixa( $cid, $p, (int) ( $p['id'] ?? 0 ) );
 				if ( is_wp_error( $r ) ) {
 					self::voltar_erro( 'fixas', $r->get_error_message() );
 				}

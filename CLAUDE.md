@@ -78,6 +78,12 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 - `meios.instituicao` = banco escolhido ('bradesco'… ou 'outro'); vazio = reconhece pelo apelido. `meios.logo` = logo própria (ganha da lista).
 - As marcas são dos bancos: usar só para o cliente identificar as próprias contas, nunca em propaganda do Carteiraok.
 
+## Fixas (0.9.0)
+
+- `recorrentes.frequencia` (mensal, bimestral, trimestral, semestral, anual; o mês de `inicio` é a primeira vez) e `recorrentes.automatico` (1 = no dia entra confirmado sozinho).
+- `Lancamentos::gerar_fixas()` roda ao abrir o painel e termina com `confirmar_automaticas()`, que confirma as previstas automáticas cujo dia chegou. Não há cron: se ninguém abrir o painel, a confirmação acontece na próxima abertura (o saldo só aparece no painel).
+- 13º = duas entradas anuais (nov e dez), atalhos na tela.
+
 ## Como trabalhar neste projeto
 
 1. A cada mudança: subir `CARTEIRAOK_VERSION` (e `CARTEIRAOK_DB_VERSION` se mudar tabela, com migração em `Carteiraok_DB::verificar_atualizacao`), atualizar o `LEIA-ME.md`, rodar `php -l` (não há PHP no Mac: `ssh hostinger /opt/alt/php83/usr/bin/php -l < arquivo.php`).
@@ -103,4 +109,5 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 ## Para o final (pedidos do dono, fazer antes de abrir para clientes)
 
 - **Trilha de aprendizado no primeiro acesso** (dono, 03/12/2026): todo usuário novo passa por ela ao entrar pela primeira vez (cadastrar cartão/banco, mandar a primeira fatura, conferir, ver o mês). Inspiração: tour do primeiro acesso e "Primeiros passos que se marcam sozinhos" do Visaolance (`Arremate_Ajuda`, 0.53.0). Vale também para quem entra por convite.
+- **Visão "planilha" + exportar no formato da planilha do dono** (dono, 03/12/2026): além da visão compacta, uma tela no jeito do Controle_FinanceiroRoni.xlsx (grupos nas linhas, meses nas colunas, totais) e botão para baixar em .xlsx nesse mesmo formato. A aba Ano já é a base dos números.
 - **Redesenho do visual** (dono, 03/12/2026): "algo melhor, mas nada muito cheio de coisa". Ideias já discutidas: número principal grande (Sobrou) no topo do mês, navegação embaixo no celular, lista de lançamentos mais leve (tocar no item para editar).

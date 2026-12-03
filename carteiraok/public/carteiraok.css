@@ -270,3 +270,20 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-card-meio .cok-banco-op img { background: #fff; }
 .cok-check { display: flex; gap: .4rem; align-items: center; font-size: .9rem; }
 @media (max-width: 599px) { .cok-card-valor.cok-card-dias { grid-column: 1 / -1; text-align: left; margin-top: -.2rem; } }
+
+/* Fixas: entradas e contas */
+.cok [hidden] { display: none !important; }
+.cok-card-valor.cok-pos { color: var(--cok-verde); }
+.cok-card-valor small { font-size: .7em; color: var(--cok-suave); margin-right: .1rem; }
+.cok-card-tags { display: flex; flex-wrap: wrap; gap: .3rem; }
+.cok-tag-auto { background: var(--cok-verde-claro); color: var(--cok-verde); }
+.cok-atalhos { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .4rem; }
+.cok-atalhos .cok-rotulo { width: 100%; margin: 0; }
+.cok-chip { border: 1px solid var(--cok-linha); background: #fff; border-radius: 999px; padding: .4rem .8rem; font: inherit; font-size: .85rem; cursor: pointer; color: var(--cok-tinta); }
+.cok-chip-on { border-color: var(--cok-azul); background: var(--cok-azul-claro); color: var(--cok-azul); font-weight: 600; }
+.cok-escolha { border: 0; padding: 0; margin: 0 0 .6rem; display: grid; gap: .45rem; }
+.cok-escolha legend { font-size: .9rem; color: var(--cok-suave); margin-bottom: .35rem; padding: 0; }
+.cok-escolha .cok-check { background: #fff; border-radius: 12px; padding: .6rem .7rem; border: 1px solid var(--cok-linha); }
+.cok-escolha .cok-check:has(input:checked) { border-color: var(--cok-azul); }
+@media (max-width: 599px) { .cok-card-tags { grid-column: 1 / -1; } }
+.cok-card-acoes .cok-card-tags { grid-column: auto; }
