@@ -271,6 +271,7 @@ class Carteiraok_Painel {
 	private static function mensagem( $codigo ) {
 		$msgs = array(
 			'lancado'     => 'Lançado.',
+			'repete'      => 'Lançado e guardado em Fixas: nos próximos meses aparece sozinho.',
 			'parcelado'   => 'Compra lançada com as parcelas nas próximas faturas.',
 			'apagado'     => 'Apagado.',
 			'confirmado'  => 'Confirmado como pago.',
@@ -580,6 +581,10 @@ class Carteiraok_Painel {
 		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
 		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
 		$h .= '<div class="cok-so-cartao"><label>Parcelas <input type="number" name="parcelas" min="1" max="48" value="1"></label><p class="cok-nota">Informe o valor total da compra; dividimos nas próximas faturas.</p></div>';
+		$h .= '<label>Repete? ' . self::select_frequencia( '', true ) . '</label>';
+		$h .= '<div class="cok-so-repete" hidden>' . self::escolha_automatico( 0 )
+			. '<label>Até (vazio se não tem fim) <input type="month" name="fim"></label>'
+			. '<p class="cok-nota">Vai também para a aba <strong>Fixas</strong>: nos próximos meses aparece sozinho no mesmo dia da data acima. Para mudar ou parar, é lá.</p></div>';
 		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"> Vou receber esse valor de volta (gasto da empresa ou de outra pessoa)</label>';
 		$h .= '<p><button class="cok-botao">Lançar</button> <label class="cok-check cok-inline-label"><input type="checkbox" name="outro" value="1" checked> lançar outro em seguida</label></p></form>';
 		return $h;
@@ -797,6 +802,22 @@ class Carteiraok_Painel {
 		return $h . '</div></div>';
 	}
 
+	/** "Quando chegar o dia": eu confirmo / entra sozinho. */
+	private static function escolha_automatico( $auto = 0 ) {
+		return '<fieldset class="cok-escolha"><legend>Quando chegar o dia</legend>'
+			. '<label class="cok-check"><input type="radio" name="automatico" value="0"' . checked( $auto, 0, false ) . '> <span><strong>Eu confirmo</strong> — fica como previsto até eu confirmar (e corrigir o valor, se mudou)</span></label>'
+			. '<label class="cok-check"><input type="radio" name="automatico" value="1"' . checked( $auto, 1, false ) . '> <span><strong>Entra sozinho</strong> — no dia já conta como recebido/pago e entra no saldo</span></label></fieldset>';
+	}
+
+	/** <select> da repetição. $com_nao = primeira opção "Não repete". */
+	private static function select_frequencia( $atual = 'mensal', $com_nao = false ) {
+		$h = '<select name="frequencia">' . ( $com_nao ? '<option value="">Não, só esta vez</option>' : '' );
+		foreach ( array( 'mensal' => 'Todo mês', 'bimestral' => 'A cada 2 meses', 'trimestral' => 'A cada 3 meses', 'semestral' => 'A cada 6 meses', 'anual' => 'Uma vez por ano (13º, férias, IPVA...)' ) as $fr => $rot ) {
+			$h .= '<option value="' . $fr . '"' . selected( $atual, $fr, false ) . '>' . $rot . '</option>';
+		}
+		return $h . '</select>';
+	}
+
 	/** Formulário de entrada/conta fixa (nova ou editar). */
 	private static function form_fixa( $cid, $f, $tipo ) {
 		$v = function ( $campo, $padrao = '' ) use ( $f ) {
@@ -819,18 +840,11 @@ class Carteiraok_Painel {
 		$h .= '<label>Nome <input type="text" name="descricao" required maxlength="120" value="' . esc_attr( $v( 'descricao' ) ) . '" placeholder="ex.: Salário Roni, Energia"></label>';
 		$h .= '<label>Valor <input type="text" name="valor" inputmode="decimal" required value="' . ( $f ? esc_attr( number_format( $f->valor_centavos / 100, 2, ',', '.' ) ) : '' ) . '" placeholder="0,00"></label>';
 		$h .= '<label class="cok-check"><input type="checkbox" name="valor_variavel" value="1"' . checked( (int) $v( 'valor_variavel', 0 ), 1, false ) . '> O valor muda (o valor acima é uma estimativa)</label>';
-		$h .= '<label>Repete <select name="frequencia">';
-		foreach ( array( 'mensal' => 'Todo mês', 'bimestral' => 'A cada 2 meses', 'trimestral' => 'A cada 3 meses', 'semestral' => 'A cada 6 meses', 'anual' => 'Uma vez por ano (13º, férias, IPVA...)' ) as $fr => $rot ) {
-			$h .= '<option value="' . $fr . '"' . selected( $v( 'frequencia', 'mensal' ), $fr, false ) . '>' . $rot . '</option>';
-		}
-		$h .= '</select></label>';
+		$h .= '<label>Repete ' . self::select_frequencia( $v( 'frequencia', 'mensal' ) ) . '</label>';
 		$h .= '<label><span data-so-tipo="entrada">Dia que cai na conta</span><span data-so-tipo="saida investimento">Dia do vencimento</span> <input type="number" name="dia" min="1" max="31" required value="' . (int) $v( 'dia', 5 ) . '"></label>';
 		$h .= '<label><span data-so-tipo="entrada">Primeiro mês (no anual, o mês em que cai)</span><span data-so-tipo="saida investimento">A partir de</span> <input type="month" name="inicio" value="' . esc_attr( $f ? substr( $f->inicio, 0, 7 ) : Carteiraok_Util::agora( 'Y-m' ) ) . '"></label>';
 		$h .= '<label><span data-so-tipo="entrada">Cai em</span><span data-so-tipo="saida investimento">Pago com</span> ' . self::select_meios( $cid, 'meio_id', (int) $v( 'meio_id', 0 ) ) . '</label>';
-		$auto = (int) $v( 'automatico', 0 );
-		$h .= '<fieldset class="cok-escolha"><legend>Quando chegar o dia</legend>'
-			. '<label class="cok-check"><input type="radio" name="automatico" value="0"' . checked( $auto, 0, false ) . '> <span><strong>Eu confirmo</strong> — fica como previsto até eu confirmar (e corrigir o valor, se mudou)</span></label>'
-			. '<label class="cok-check"><input type="radio" name="automatico" value="1"' . checked( $auto, 1, false ) . '> <span><strong>Entra sozinho</strong> — no dia já conta como recebido/pago e entra no saldo</span></label></fieldset>';
+		$h .= self::escolha_automatico( (int) $v( 'automatico', 0 ) );
 		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', (int) $v( 'grupo_id', 0 ) ) . '</label>';
 		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id', (int) $v( 'titular_id', 0 ) ) . '</label>';
 		$h .= '<label>Até (vazio se não tem fim) <input type="month" name="fim" value="' . esc_attr( $f && $f->fim ? substr( $f->fim, 0, 7 ) : '' ) . '"></label>';
@@ -1081,6 +1095,13 @@ class Carteiraok_Painel {
 
 		switch ( $faz ) {
 			case 'lancar':
+				if ( ! empty( $p['frequencia'] ) ) {
+					$r = Carteiraok_Lancamentos::lancar_repetindo( $cid, $p, $uid );
+					if ( is_wp_error( $r ) ) {
+						self::voltar_erro( 'lancar', $r->get_error_message() );
+					}
+					self::voltar( ! empty( $p['outro'] ) ? array( 'aba' => 'lancar', 'ok' => 'repete' ) : array( 'aba' => 'mes', 'mes' => substr( (string) $p['data'], 0, 7 ), 'ok' => 'repete' ) );
+				}
 				$r = Carteiraok_Lancamentos::gravar( $cid, array(
 					'tipo'         => $p['tipo'] ?? 'saida',
 					'valor'        => $p['valor'] ?? '',

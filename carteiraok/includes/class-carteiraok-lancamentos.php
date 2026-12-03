@@ -240,6 +240,68 @@ class Carteiraok_Lancamentos {
 		return $id;
 	}
 
+	/**
+	 * Lançar com "Repete": cria a fixa (dia e primeiro mês = a data informada) e grava este mês
+	 * como o primeiro dela, já confirmado se a data já chegou. Devolve o id da fixa.
+	 */
+	public static function lancar_repetindo( $carteira_id, array $p, $uid ) {
+		global $wpdb;
+		if ( (int) ( $p['parcelas'] ?? 1 ) > 1 ) {
+			return new WP_Error( 'parcelas', 'Compra parcelada não repete. Escolha parcelas ou "Repete", não os dois.' );
+		}
+		$data = self::data_valida( $p['data'] ?? '' ) ? $p['data'] : Carteiraok_Util::agora( 'Y-m-d' );
+		if ( abs( Carteiraok_Util::para_centavos( $p['valor'] ?? '' ) ) <= 0 ) {
+			return new WP_Error( 'valor', 'Informe o valor.' );
+		}
+		$desc = trim( (string) ( $p['descricao'] ?? '' ) );
+		$id   = self::salvar_fixa( $carteira_id, array(
+			'tipo'       => $p['tipo'] ?? 'saida',
+			'descricao'  => '' !== $desc ? $desc : 'Conta fixa',
+			'valor'      => $p['valor'] ?? '',
+			'dia'        => (int) substr( $data, 8, 2 ),
+			'frequencia' => $p['frequencia'] ?? 'mensal',
+			'automatico' => $p['automatico'] ?? 0,
+			'grupo_id'   => $p['grupo_id'] ?? 0,
+			'titular_id' => $p['titular_id'] ?? 0,
+			'meio_id'    => $p['meio_id'] ?? 0,
+			'inicio'     => substr( $data, 0, 7 ),
+			'fim'        => $p['fim'] ?? '',
+		) );
+		if ( is_wp_error( $id ) ) {
+			return $id;
+		}
+		$mes   = Carteiraok_Util::mes( $data );
+		$linha = $wpdb->get_row( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND competencia = %s', $carteira_id, $id, $mes ) );
+		$extra = array(
+			'data'          => $data,
+			'origem'        => 'manual',
+			'lancado_por'   => $uid ? (int) $uid : null,
+			'reembolsavel'  => ! empty( $p['reembolsavel'] ) ? 1 : 0,
+			'atualizado_em' => Carteiraok_Util::agora(),
+		);
+		if ( $data <= Carteiraok_Util::agora( 'Y-m-d' ) ) {
+			$extra['status'] = 'confirmado'; // está lançando agora: este já aconteceu
+		}
+		if ( $linha ) {
+			$wpdb->update( self::t( 'lancamentos' ), $extra, array( 'id' => (int) $linha->id ) );
+		} else {
+			// Data antiga demais para a fixa gerar (mais de 3 meses): grava este avulso, ligado à fixa.
+			self::gravar( $carteira_id, array(
+				'tipo'          => $p['tipo'] ?? 'saida',
+				'valor'         => $p['valor'] ?? '',
+				'descricao'     => $desc,
+				'data'          => $data,
+				'grupo_id'      => $p['grupo_id'] ?? 0,
+				'titular_id'    => $p['titular_id'] ?? 0,
+				'meio_id'       => $p['meio_id'] ?? 0,
+				'reembolsavel'  => ! empty( $p['reembolsavel'] ),
+				'recorrente_id' => $id,
+				'origem'        => 'manual',
+			), $uid );
+		}
+		return $id;
+	}
+
 	public static function desligar_fixa( $carteira_id, $id ) {
 		global $wpdb;
 		$wpdb->update( self::t( 'recorrentes' ), array( 'ativo' => 0 ), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );

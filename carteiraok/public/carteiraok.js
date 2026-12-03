@@ -151,6 +151,17 @@
 			} );
 		} );
 
+		// Lançar: "Repete?" mostra as opções da fixa.
+		var repete = form.querySelector( '.cok-so-repete' );
+		var freq = form.querySelector( 'select[name="frequencia"]' );
+		if ( repete && freq ) {
+			var verRepete = function () {
+				repete.hidden = ! freq.value;
+			};
+			freq.addEventListener( 'change', verRepete );
+			verRepete();
+		}
+
 		form.querySelectorAll( 'input[name="tipo"]' ).forEach( function ( r ) {
 			r.addEventListener( 'change', function () {
 				verTipo();
