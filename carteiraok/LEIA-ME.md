@@ -3,6 +3,7 @@
 Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empresas, sem misturar.
 
 ## Versões
+- **0.7.2 (03/12/2026)** – Cadastros em **cards**, separados em Bancos (com o total), Cartões e Dinheiro: 3 colunas no computador, 2 no tablet, 1 no celular (nome e saldo na mesma linha). Editar, Acertar saldo e Apagar no rodapé de cada card; o formulário abre dentro do card. O formulário de novo banco/cartão fica recolhido em "+ Adicionar" depois do primeiro cadastro.
 - **0.7.1 (03/12/2026)** – Cadastros: **Editar** banco/cartão/dinheiro (apelido, final, dias da fatura, de quem é) e **Apagar**. Só apaga se ainda não tiver lançamento, pagamento de fatura ou conta fixa; se tiver, esconde (some das listas, histórico intacto) e explica. Mudar os dias do cartão vale para as próximas compras.
 - **0.7.0 (03/12/2026)** – pagamento de fatura pelo banco: na fatura (aba Cartões → toque no valor) ou pela lista "Faturas deste mês" na tela do Mês, botão **Paguei** (valor já preenchido, banco e data; aceita pagar em partes, e Desfazer). Tira do saldo do banco, mas não conta como gasto de novo (as compras já contaram no mês da fatura). Fatura quitada ganha ✓.
 - **0.6.0 (03/12/2026)** – saldo inicial de banco e dinheiro: no cadastro ("Saldo hoje" + data) e em "Acertar saldo" depois. Não conta como "entrou". Saldo atual = saldo informado + entradas − saídas e investimentos lançados nesse banco depois da data (o saldo do dia já inclui o próprio dia). Tela do Mês mostra "Nos bancos hoje" com o total. Cadastro abre em Banco.
