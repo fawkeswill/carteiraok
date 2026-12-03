@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Carteiraok_Privacidade {
 
-	const TABELAS = array( 'lancamentos', 'recorrentes', 'documentos', 'ia_uso', 'meios', 'titulares', 'grupos', 'membros' );
+	const TABELAS = array( 'pagamentos', 'lancamentos', 'recorrentes', 'documentos', 'ia_uso', 'meios', 'titulares', 'grupos', 'membros' );
 
 	public static function iniciar() {
 		add_action( 'admin_post_carteiraok_baixar', array( __CLASS__, 'baixar' ) );
@@ -104,6 +104,7 @@ class Carteiraok_Privacidade {
 		} elseif ( $cid ) {
 			$wpdb->delete( Carteiraok_DB::tabela( 'membros' ), array( 'carteira_id' => $cid, 'user_id' => (int) $user_id ) );
 			$wpdb->update( Carteiraok_DB::tabela( 'lancamentos' ), array( 'lancado_por' => null ), array( 'carteira_id' => $cid, 'lancado_por' => (int) $user_id ) );
+			$wpdb->update( Carteiraok_DB::tabela( 'pagamentos' ), array( 'lancado_por' => null ), array( 'carteira_id' => $cid, 'lancado_por' => (int) $user_id ) );
 			$wpdb->update( Carteiraok_DB::tabela( 'ia_uso' ), array( 'user_id' => 0 ), array( 'carteira_id' => $cid, 'user_id' => (int) $user_id ) );
 			$wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array( 'enviado_por' => null ), array( 'carteira_id' => $cid, 'enviado_por' => (int) $user_id ) );
 			Carteiraok_Log::info( 'Usuário ' . (int) $user_id . ' saiu da carteira ' . $cid . ' e excluiu a conta (LGPD).' );

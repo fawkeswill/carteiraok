@@ -246,7 +246,12 @@ class Carteiraok_Carteira {
 			 WHERE carteira_id = %d AND meio_id = %d AND status = 'confirmado' AND data > %s AND data <= %s",
 			$carteira_id, (int) $meio->id, $meio->saldo_inicial_data, Carteiraok_Util::agora( 'Y-m-d' )
 		) );
-		return (int) $meio->saldo_inicial_centavos + $mov;
+		$pago = (int) $wpdb->get_var( $wpdb->prepare(
+			'SELECT COALESCE(SUM(valor_centavos), 0) FROM ' . Carteiraok_DB::tabela( 'pagamentos' ) . '
+			 WHERE carteira_id = %d AND banco_id = %d AND data > %s AND data <= %s',
+			$carteira_id, (int) $meio->id, $meio->saldo_inicial_data, Carteiraok_Util::agora( 'Y-m-d' )
+		) );
+		return (int) $meio->saldo_inicial_centavos + $mov - $pago;
 	}
 
 	/** Bancos e dinheiro com saldo: [ [meio, saldo] ]. */

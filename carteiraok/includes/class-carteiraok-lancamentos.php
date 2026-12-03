@@ -475,4 +475,66 @@ class Carteiraok_Lancamentos {
 			$mes
 		) );
 	}
+
+	/* ---------------- Pagamento de fatura ---------------- */
+
+	/**
+	 * Registra que a fatura (cartão + mês) foi paga com um banco. Pode ser em partes.
+	 * Não é lançamento: não entra em entrou/saiu; só tira do saldo do banco.
+	 */
+	public static function pagar_fatura( $carteira_id, $cartao_id, $mes, $banco_id, $valor, $data, $user_id ) {
+		global $wpdb;
+		$cartao = Carteiraok_Carteira::da_carteira( 'meios', $cartao_id, $carteira_id );
+		$banco  = Carteiraok_Carteira::da_carteira( 'meios', $banco_id, $carteira_id );
+		$tipos  = $wpdb->get_results( $wpdb->prepare( 'SELECT id, tipo FROM ' . self::t( 'meios' ) . ' WHERE carteira_id = %d AND id IN (%d, %d)', $carteira_id, (int) $cartao, (int) $banco ), OBJECT_K );
+		if ( ! $cartao || ! $banco || 'cartao' !== ( $tipos[ $cartao ]->tipo ?? '' ) || 'cartao' === ( $tipos[ $banco ]->tipo ?? 'cartao' ) ) {
+			return new WP_Error( 'meio', 'Escolha o cartão e o banco de onde saiu o dinheiro.' );
+		}
+		$mes = Carteiraok_Util::mes( $mes );
+		$v   = is_int( $valor ) ? $valor : abs( Carteiraok_Util::para_centavos( $valor ) );
+		if ( ! $mes || $v <= 0 ) {
+			return new WP_Error( 'valor', 'Informe o valor pago.' );
+		}
+		$dt = DateTime::createFromFormat( '!Y-m-d', (string) $data );
+		$wpdb->insert( self::t( 'pagamentos' ), array(
+			'carteira_id'    => (int) $carteira_id,
+			'cartao_id'      => (int) $cartao,
+			'banco_id'       => (int) $banco,
+			'competencia'    => $mes,
+			'data'           => $dt && $dt->format( 'Y-m-d' ) === $data ? $data : Carteiraok_Util::agora( 'Y-m-d' ),
+			'valor_centavos' => $v,
+			'lancado_por'    => (int) $user_id,
+			'criado_em'      => Carteiraok_Util::agora(),
+		) );
+		return (int) $wpdb->insert_id;
+	}
+
+	public static function desfazer_pagamento( $carteira_id, $id ) {
+		global $wpdb;
+		return (bool) $wpdb->delete( self::t( 'pagamentos' ), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+	}
+
+	/** Pagamentos de uma fatura (cartão + mês), com o nome do banco. */
+	public static function pagamentos_fatura( $carteira_id, $cartao_id, $mes ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT p.*, m.apelido AS banco FROM ' . self::t( 'pagamentos' ) . ' p LEFT JOIN ' . self::t( 'meios' ) . ' m ON m.id = p.banco_id
+			 WHERE p.carteira_id = %d AND p.cartao_id = %d AND p.competencia = %s ORDER BY p.data, p.id',
+			$carteira_id, $cartao_id, Carteiraok_Util::mes( $mes )
+		) );
+	}
+
+	/** Quanto já foi pago de cada fatura num período: [ cartao_id => [ mes => centavos ] ]. */
+	public static function pagos( $carteira_id, $de, $ate ) {
+		global $wpdb;
+		$out = array();
+		foreach ( $wpdb->get_results( $wpdb->prepare(
+			'SELECT cartao_id, competencia, SUM(valor_centavos) AS total FROM ' . self::t( 'pagamentos' ) . '
+			 WHERE carteira_id = %d AND competencia BETWEEN %s AND %s GROUP BY cartao_id, competencia',
+			$carteira_id, $de, $ate
+		) ) as $r ) {
+			$out[ (int) $r->cartao_id ][ $r->competencia ] = (int) $r->total;
+		}
+		return $out;
+	}
 }

@@ -196,3 +196,9 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-acerto summary { display: inline-block; list-style: none; margin-top: .3rem; }
 .cok-acerto summary::-webkit-details-marker { display: none; }
 .cok-acerto .cok-form-linha { margin-top: .5rem; align-items: end; }
+
+/* Pagamento de fatura */
+.cok-paga a { color: var(--cok-verde); }
+.cok-pagamento h3 { margin-top: .2rem; }
+.cok-pagamento .cok-form-linha { align-items: end; }
+.cok-tag-paga { color: var(--cok-verde); border-color: #bfe3d3; background: var(--cok-verde-claro); }

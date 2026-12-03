@@ -235,6 +235,7 @@ class Carteiraok_Painel {
 			'parcelado'   => 'Compra lançada com as parcelas nas próximas faturas.',
 			'apagado'     => 'Apagado.',
 			'confirmado'  => 'Confirmado como pago.',
+			'pago'        => 'Fatura marcada como paga. O valor saiu do saldo do banco.',
 			'salvo'       => 'Salvo.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
 			'descartado'  => 'Leitura descartada. Nada foi lançado.',
@@ -274,6 +275,22 @@ class Carteiraok_Painel {
 		}
 		$h .= '<div class="cok-num cok-comprometido"><span>Já comprometido nos cartões (próximos 6 meses)</span><strong>' . self::m( $comprometido ) . '</strong></div>';
 		$h .= '</div>';
+		// Faturas que vencem neste mês, com o que falta pagar.
+		$fm = Carteiraok_Lancamentos::faturas( $cid, $mes, 1 );
+		$pg = Carteiraok_Lancamentos::pagos( $cid, $mes, $mes );
+		$li = '';
+		foreach ( $fm as $id => $c ) {
+			$v = (int) $c['meses'][ $mes ];
+			if ( ! $v ) {
+				continue;
+			}
+			$pago = $pg[ $id ][ $mes ] ?? 0;
+			$li  .= '<li><span>' . esc_html( self::nome_meio( $c['meio'] ) ) . ( $c['meio']->dia_vencimento ? ' · vence dia ' . (int) $c['meio']->dia_vencimento : '' ) . ' · <strong>' . self::m( $v ) . '</strong></span>'
+				. ( $pago >= $v ? '<span class="cok-tag cok-tag-paga">paga ✓</span>' : '<a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $id, 'mes' => substr( $mes, 0, 7 ) ) ) ) . '">' . ( $pago ? 'Falta ' . self::m( $v - $pago ) : 'Paguei' ) . '</a>' ) . '</li>';
+		}
+		if ( $li ) {
+			$h .= '<h3>Faturas deste mês</h3><ul class="cok-itens">' . $li . '</ul>';
+		}
 		$saldos = Carteiraok_Carteira::saldos( $cid );
 		if ( $saldos ) {
 			$total = 0;
@@ -609,12 +626,14 @@ class Carteiraok_Painel {
 		}
 		$h   .= '</tr></thead><tbody>';
 		$tot  = array_fill_keys( $meses, 0 );
+		$pg   = Carteiraok_Lancamentos::pagos( $cid, reset( $meses ), end( $meses ) );
 		foreach ( $fa as $id => $c ) {
 			$nome = $c['meio']->apelido . ( $c['meio']->final4 ? ' •' . $c['meio']->final4 : '' ) . ( $c['meio']->dia_vencimento ? ' (dia ' . (int) $c['meio']->dia_vencimento . ')' : '' );
 			$h   .= '<tr><th>' . esc_html( $nome ) . '</th>';
 			foreach ( $c['meses'] as $m => $v ) {
 				$tot[ $m ] += $v;
-				$h .= '<td>' . ( $v ? '<a href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $id, 'mes' => substr( $m, 0, 7 ) ) ) ) . '">' . self::curto( $v ) . '</a>' : '' ) . '</td>';
+				$paga = $v && ( $pg[ $id ][ $m ] ?? 0 ) >= $v;
+				$h .= '<td' . ( $paga ? ' class="cok-paga" title="Paga"' : '' ) . '>' . ( $v ? '<a href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $id, 'mes' => substr( $m, 0, 7 ) ) ) ) . '">' . self::curto( $v ) . ( $paga ? ' ✓' : '' ) . '</a>' : '' ) . '</td>';
 			}
 			$h .= '</tr>';
 		}
@@ -638,6 +657,7 @@ class Carteiraok_Painel {
 					$h    .= '<tr><td>' . esc_html( gmdate( 'd/m/y', strtotime( $i->data ) ) ) . '</td><td>' . esc_html( $i->descricao ? $i->descricao : (string) $i->grupo ) . '</td><td>' . esc_html( (string) $i->titular ) . '</td><td>' . ( $i->parcelas ? (int) $i->parcela . '/' . (int) $i->parcelas : 'à vista' ) . '</td><td>' . self::m( $i->valor_centavos ) . '</td></tr>';
 				}
 				$h .= '</tbody><tfoot><tr><th colspan="4">Total</th><th>' . self::m( $soma ) . '</th></tr></tfoot></table>';
+				$h .= self::caixa_pagamento( $cid, $fa[ $cartao ]['meio'], $mes, $soma );
 			}
 		}
 		return $h;
@@ -765,6 +785,52 @@ class Carteiraok_Painel {
 		$h .= '<p><label>Digite EXCLUIR para confirmar<br><input type="text" name="confirma" required autocomplete="off"></label></p>';
 		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details>';
 		return $h;
+	}
+
+	/** <select> só com bancos e dinheiro (de onde sai o pagamento da fatura). */
+	private static function select_bancos( $cid, $nome ) {
+		$h = '<select name="' . esc_attr( $nome ) . '" required><option value="">Escolha o banco</option>';
+		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+			if ( 'cartao' !== $m->tipo ) {
+				$h .= '<option value="' . (int) $m->id . '">' . esc_html( self::nome_meio( $m ) ) . '</option>';
+			}
+		}
+		return $h . '</select>';
+	}
+
+	/** Pagamento da fatura: o que já foi pago e o formulário "Paguei". */
+	private static function caixa_pagamento( $cid, $cartao, $mes, $total ) {
+		$pags  = Carteiraok_Lancamentos::pagamentos_fatura( $cid, $cartao->id, $mes );
+		$pago  = 0;
+		$h     = '<div class="cok-caixa cok-pagamento"><h3>Pagamento da fatura</h3>';
+		foreach ( $pags as $p ) {
+			$pago += (int) $p->valor_centavos;
+			$h    .= '<p>✓ Paga em ' . esc_html( gmdate( 'd/m', strtotime( $p->data ) ) ) . ' pelo ' . esc_html( (string) $p->banco ) . ': <strong>' . self::m( $p->valor_centavos ) . '</strong> '
+				. self::form_inicio( 'desfazer_pagamento', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $p->id . '"><input type="hidden" name="cartao" value="' . (int) $cartao->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><button class="cok-mini" data-confirma="Desfazer este pagamento? O valor volta para o saldo do banco.">Desfazer</button></form></p>';
+		}
+		$falta = $total - $pago;
+		if ( $falta > 0 ) {
+			$tem_banco = false;
+			foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+				$tem_banco = $tem_banco || 'cartao' !== $m->tipo;
+			}
+			if ( ! $tem_banco ) {
+				return $h . '<p class="cok-nota">Para marcar a fatura como paga, <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">cadastre o banco</a> de onde sai o dinheiro.</p></div>';
+			}
+			$venc = $cartao->dia_vencimento ? substr( $mes, 0, 8 ) . str_pad( (string) min( 28, (int) $cartao->dia_vencimento ), 2, '0', STR_PAD_LEFT ) : '';
+			$hoje = Carteiraok_Util::agora( 'Y-m-d' );
+			$data = $venc && $venc < $hoje ? $venc : $hoje;
+			$h   .= ( $pago ? '<p class="cok-nota">Falta pagar ' . self::m( $falta ) . '.</p>' : '' );
+			$h   .= self::form_inicio( 'pagar_fatura', 'cok-form cok-form-linha' ) . '<input type="hidden" name="cartao" value="' . (int) $cartao->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '">'
+				. '<label>Valor pago <input type="text" name="valor" inputmode="decimal" required value="' . esc_attr( number_format( $falta / 100, 2, ',', '.' ) ) . '"></label>'
+				. '<label>Com ' . self::select_bancos( $cid, 'banco' ) . '</label>'
+				. '<label>Em <input type="date" name="data" value="' . esc_attr( $data ) . '"></label>'
+				. '<button class="cok-botao">Paguei</button></form>'
+				. '<p class="cok-nota">Sai do saldo do banco, mas não conta como gasto de novo: as compras já contaram neste mês.</p>';
+		} else {
+			$h .= '<p class="cok-nota">Fatura paga.</p>';
+		}
+		return $h . '</div>';
 	}
 
 	/** Saldo inicial vindo do formulário (só banco e dinheiro). Vazio = sem saldo. */
@@ -930,6 +996,20 @@ class Carteiraok_Painel {
 					'dia_vencimento' => 'cartao' === $tipo ? $venc : null,
 				) + self::saldo_do_form( $p, $tipo ) );
 				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'pagar_fatura':
+				$cart = (int) ( $p['cartao'] ?? 0 );
+				$r    = Carteiraok_Lancamentos::pagar_fatura( $cid, $cart, ( $volta ? $volta : '' ) . '-01', (int) ( $p['banco'] ?? 0 ), (string) ( $p['valor'] ?? '' ), (string) ( $p['data'] ?? '' ), $uid );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'cartoes', $r->get_error_message() );
+				}
+				self::voltar( array( 'aba' => 'cartoes', 'cartao' => $cart, 'mes' => $volta, 'ok' => 'pago' ) );
+				break;
+
+			case 'desfazer_pagamento':
+				Carteiraok_Lancamentos::desfazer_pagamento( $cid, (int) ( $p['id'] ?? 0 ) );
+				self::voltar( array( 'aba' => 'cartoes', 'cartao' => (int) ( $p['cartao'] ?? 0 ), 'mes' => $volta, 'ok' => 'salvo' ) );
 				break;
 
 			case 'acertar_saldo':

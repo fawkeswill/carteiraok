@@ -70,6 +70,8 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 - **Cuidado (aprendido na 0.5.0)**: não criar página/post em `plugins_loaded` (o WordPress ainda não montou os links e o site cai com erro crítico). Migração que cria página roda em `init`.
 - **Marca**: logo azul com "C" branco (`public/marca/carteiraok-logo.png`, fundo transparente). Cores: azul #0a3cf0, ciano #00c2ff, tinta #0b1220. Visual minimalista: fundo branco, cartões cinza-claro sem borda, abas em pílula; verde e vermelho só para dinheiro (sobrou/faltou).
 
+- **0.7.0**: tabela `pagamentos` (DB 6) = pagamento de fatura (cartão + mês + banco + data + valor). Fica fora de `lancamentos` de propósito: nunca entra em entrou/saiu/grade do ano; só desconta no `Carteira::saldo_meio`. Está em `Privacidade::TABELAS`.
+
 ## Como trabalhar neste projeto
 
 1. A cada mudança: subir `CARTEIRAOK_VERSION` (e `CARTEIRAOK_DB_VERSION` se mudar tabela, com migração em `Carteiraok_DB::verificar_atualizacao`), atualizar o `LEIA-ME.md`, rodar `php -l` (não há PHP no Mac: `ssh hostinger /opt/alt/php83/usr/bin/php -l < arquivo.php`).
