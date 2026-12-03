@@ -230,10 +230,43 @@ class Carteiraok_Carteira {
 		) );
 	}
 
+	/**
+	 * Saldo de um banco (ou dinheiro) agora: saldo informado numa data + o que entrou − o que saiu
+	 * nesse meio DEPOIS dessa data (o saldo informado já inclui o próprio dia). Só lançamentos confirmados.
+	 * Devolve null se o banco não tem saldo inicial.
+	 */
+	public static function saldo_meio( $carteira_id, $meio ) {
+		global $wpdb;
+		if ( null === $meio->saldo_inicial_centavos || ! $meio->saldo_inicial_data ) {
+			return null;
+		}
+		$mov = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COALESCE(SUM(CASE WHEN tipo = 'entrada' THEN valor_centavos ELSE -valor_centavos END), 0)
+			 FROM " . Carteiraok_DB::tabela( 'lancamentos' ) . "
+			 WHERE carteira_id = %d AND meio_id = %d AND status = 'confirmado' AND data > %s AND data <= %s",
+			$carteira_id, (int) $meio->id, $meio->saldo_inicial_data, Carteiraok_Util::agora( 'Y-m-d' )
+		) );
+		return (int) $meio->saldo_inicial_centavos + $mov;
+	}
+
+	/** Bancos e dinheiro com saldo: [ [meio, saldo] ]. */
+	public static function saldos( $carteira_id ) {
+		$out = array();
+		foreach ( self::meios( $carteira_id ) as $m ) {
+			if ( 'cartao' !== $m->tipo ) {
+				$s = self::saldo_meio( $carteira_id, $m );
+				if ( null !== $s ) {
+					$out[] = array( $m, $s );
+				}
+			}
+		}
+		return $out;
+	}
+
 	public static function meios( $carteira_id, $so_ativos = true ) {
 		global $wpdb;
 		return $wpdb->get_results( $wpdb->prepare(
-			'SELECT * FROM ' . Carteiraok_DB::tabela( 'meios' ) . ' WHERE carteira_id = %d' . ( $so_ativos ? ' AND ativo = 1' : '' ) . " ORDER BY FIELD(tipo,'cartao','banco','dinheiro'), apelido",
+			'SELECT * FROM ' . Carteiraok_DB::tabela( 'meios' ) . ' WHERE carteira_id = %d' . ( $so_ativos ? ' AND ativo = 1' : '' ) .  " ORDER BY FIELD(tipo,'banco','dinheiro','cartao'), apelido",
 			$carteira_id
 		) );
 	}

@@ -129,6 +129,8 @@ class Carteiraok_DB {
 			dia_fechamento TINYINT UNSIGNED NULL,
 			dia_vencimento TINYINT UNSIGNED NULL,
 			limite_centavos BIGINT NULL,
+			saldo_inicial_centavos BIGINT NULL,
+			saldo_inicial_data DATE NULL,
 			ativo TINYINT(1) NOT NULL DEFAULT 1,
 			PRIMARY KEY  (id),
 			KEY carteira_id (carteira_id)

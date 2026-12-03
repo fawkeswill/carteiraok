@@ -274,6 +274,19 @@ class Carteiraok_Painel {
 		}
 		$h .= '<div class="cok-num cok-comprometido"><span>Já comprometido nos cartões (próximos 6 meses)</span><strong>' . self::m( $comprometido ) . '</strong></div>';
 		$h .= '</div>';
+		$saldos = Carteiraok_Carteira::saldos( $cid );
+		if ( $saldos ) {
+			$total = 0;
+			$h    .= '<h3>Nos bancos hoje</h3><ul class="cok-itens cok-saldos">';
+			foreach ( $saldos as $s ) {
+				$total += $s[1];
+				$h     .= '<li><span>' . esc_html( self::nome_meio( $s[0] ) ) . '</span><strong class="' . ( $s[1] < 0 ? 'cok-neg' : '' ) . '">' . self::m( $s[1] ) . '</strong></li>';
+			}
+			if ( count( $saldos ) > 1 ) {
+				$h .= '<li class="cok-saldo-total"><span>Total</span><strong class="' . ( $total < 0 ? 'cok-neg' : '' ) . '">' . self::m( $total ) . '</strong></li>';
+			}
+			$h .= '</ul>';
+		}
 		if ( $r['previsto_saida'] ) {
 			$h .= '<p class="cok-nota">Desse total, ' . self::m( $r['previsto_saida'] ) . ' ainda são contas previstas (fixas ou parcelas), não confirmadas.</p>';
 		}
@@ -669,15 +682,26 @@ class Carteiraok_Painel {
 			$h .= '<ul class="cok-itens">';
 			foreach ( $meios as $m ) {
 				$extra = 'cartao' === $m->tipo && $m->dia_vencimento ? ' — fecha dia ' . (int) $m->dia_fechamento . ', vence dia ' . (int) $m->dia_vencimento : '';
-				$h    .= '<li><span>' . esc_html( self::nome_meio( $m ) . $extra ) . '</span>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="meios"><input type="hidden" name="id" value="' . (int) $m->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este meio de pagamento? Os lançamentos antigos continuam.">Esconder</button></form></li>';
+				$saldo = 'cartao' !== $m->tipo ? Carteiraok_Carteira::saldo_meio( $cid, $m ) : null;
+				$acerto = '';
+				if ( 'cartao' !== $m->tipo ) {
+					$acerto = '<details class="cok-acerto"><summary class="cok-mini">' . ( null === $saldo ? 'Informar saldo' : 'Acertar saldo' ) . '</summary>' . self::form_inicio( 'acertar_saldo', 'cok-form cok-form-linha' )
+						. '<input type="hidden" name="id" value="' . (int) $m->id . '"><label>Saldo <input type="text" name="saldo" inputmode="decimal" required placeholder="0,00"></label>'
+						. '<label>do dia <input type="date" name="saldo_data" value="' . esc_attr( Carteiraok_Util::agora( 'Y-m-d' ) ) . '"></label><button class="cok-botao">Salvar</button></form>'
+						. '<p class="cok-nota">Use quando o saldo daqui não bater com o do app do banco. Os lançamentos não mudam.</p></details>';
+				}
+				$h    .= '<li><span>' . esc_html( self::nome_meio( $m ) . $extra ) . ( null !== $saldo ? ' · <strong class="' . ( $saldo < 0 ? 'cok-neg' : '' ) . '">' . esc_html( self::m( $saldo ) ) . '</strong>' : '' ) . '</span>' . $acerto . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="meios"><input type="hidden" name="id" value="' . (int) $m->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este meio de pagamento? Os lançamentos antigos continuam.">Esconder</button></form></li>';
 			}
 			$h .= '</ul>';
 		}
 		$h .= self::form_inicio( 'salvar_meio' );
-		$h .= '<div class="cok-tipos"><label><input type="radio" name="tipo" value="cartao" checked> <span>💳 Cartão</span></label><label><input type="radio" name="tipo" value="banco"> <span>🏦 Banco</span></label><label><input type="radio" name="tipo" value="dinheiro"> <span>💵 Dinheiro</span></label></div>';
+		$h .= '<div class="cok-tipos"><label><input type="radio" name="tipo" value="banco" checked> <span>🏦 Banco</span></label><label><input type="radio" name="tipo" value="cartao"> <span>💳 Cartão</span></label><label><input type="radio" name="tipo" value="dinheiro"> <span>💵 Dinheiro</span></label></div>';
 		$h .= '<label>Apelido <input type="text" name="apelido" required maxlength="60" placeholder="ex.: Itaú Personnalité, Nubank da empresa"></label>';
 		$h .= '<label>Últimos 4 números (opcional) <input type="text" name="final4" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="4443"></label>';
-		$h .= '<div class="cok-so-cartao-cad"><label>Dia em que a fatura fecha <input type="number" name="dia_fechamento" min="1" max="31" placeholder="ex.: 28"></label>';
+		$h .= '<div class="cok-so-banco-cad"><label>Saldo hoje (opcional) <input type="text" name="saldo" inputmode="decimal" placeholder="ex.: 3.250,00 (negativo: -500,00)"></label>'
+			. '<label>Saldo do dia <input type="date" name="saldo_data" value="' . esc_attr( Carteiraok_Util::agora( 'Y-m-d' ) ) . '"></label>'
+			. '<p class="cok-nota">Copie o saldo do app do banco. Ele é o ponto de partida: não conta como "entrou". Depois, o saldo anda com o que você lança neste banco.</p></div>';
+		$h .= '<div class="cok-so-cartao-cad" hidden><label>Dia em que a fatura fecha <input type="number" name="dia_fechamento" min="1" max="31" placeholder="ex.: 28"></label>';
 		$h .= '<label>Dia do vencimento <input type="number" name="dia_vencimento" min="1" max="31" placeholder="ex.: 5"></label></div>';
 		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
 		$h .= '<p class="cok-nota">Nunca peça nem guarde o número completo do cartão, o código de segurança ou senhas.</p>';
@@ -741,6 +765,20 @@ class Carteiraok_Painel {
 		$h .= '<p><label>Digite EXCLUIR para confirmar<br><input type="text" name="confirma" required autocomplete="off"></label></p>';
 		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details>';
 		return $h;
+	}
+
+	/** Saldo inicial vindo do formulário (só banco e dinheiro). Vazio = sem saldo. */
+	private static function saldo_do_form( $p, $tipo ) {
+		$txt = trim( (string) ( $p['saldo'] ?? '' ) );
+		if ( 'cartao' === $tipo || '' === $txt ) {
+			return array();
+		}
+		$data = (string) ( $p['saldo_data'] ?? '' );
+		$dt   = DateTime::createFromFormat( '!Y-m-d', $data );
+		return array(
+			'saldo_inicial_centavos' => Carteiraok_Util::para_centavos( $txt ),
+			'saldo_inicial_data'     => $dt && $dt->format( 'Y-m-d' ) === $data ? $data : Carteiraok_Util::agora( 'Y-m-d' ),
+		);
 	}
 
 	/* ---------------- Ações ---------------- */
@@ -890,7 +928,17 @@ class Carteiraok_Painel {
 					'titular_id'     => Carteiraok_Carteira::da_carteira( 'titulares', $p['titular_id'] ?? 0, $cid ),
 					'dia_fechamento' => 'cartao' === $tipo ? $fech : null,
 					'dia_vencimento' => 'cartao' === $tipo ? $venc : null,
-				) );
+				) + self::saldo_do_form( $p, $tipo ) );
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'acertar_saldo':
+				$id = Carteiraok_Carteira::da_carteira( 'meios', $p['id'] ?? 0, $cid );
+				$s  = self::saldo_do_form( $p, 'banco' );
+				if ( ! $id || ! $s ) {
+					self::voltar_erro( 'cadastros', 'Informe o saldo e a data.' );
+				}
+				$wpdb->update( Carteiraok_DB::tabela( 'meios' ), $s, array( 'id' => (int) $id, 'carteira_id' => $cid ) );
 				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
 				break;
 

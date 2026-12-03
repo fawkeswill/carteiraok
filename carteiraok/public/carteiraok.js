@@ -102,6 +102,10 @@
 			if ( cad && m ) {
 				cad.hidden = m.value !== 'cartao';
 			}
+			var banco = form.querySelector( '.cok-so-banco-cad' );
+			if ( banco && m ) {
+				banco.hidden = m.value === 'cartao';
+			}
 		}
 
 		form.querySelectorAll( 'input[name="tipo"]' ).forEach( function ( r ) {

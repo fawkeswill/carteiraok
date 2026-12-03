@@ -189,3 +189,10 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-num strong { font-size: clamp(1.05rem, 5.2vw, 1.35rem); white-space: nowrap; }
 .cok-sobrou, .cok-faltou { grid-column: 1 / -1; }
 @media (min-width: 720px) { .cok-sobrou, .cok-faltou { grid-column: auto; } }
+
+/* Saldos dos bancos */
+.cok-saldo-total { font-weight: 700; }
+.cok-acerto { width: 100%; }
+.cok-acerto summary { display: inline-block; list-style: none; margin-top: .3rem; }
+.cok-acerto summary::-webkit-details-marker { display: none; }
+.cok-acerto .cok-form-linha { margin-top: .5rem; align-items: end; }
