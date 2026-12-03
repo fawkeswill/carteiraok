@@ -91,3 +91,8 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 - DNS apontado para a Hostinger em 01/12/2026 (propagação em andamento).
 - Termos de Uso e Política de Privacidade do Carteiraok (o cadastro só pede o aceite quando as duas páginas estiverem publicadas e configuradas).
 - Número de WhatsApp próprio para o Carteiraok.
+
+## Para o final (pedidos do dono, fazer antes de abrir para clientes)
+
+- **Trilha de aprendizado no primeiro acesso** (dono, 03/12/2026): todo usuário novo passa por ela ao entrar pela primeira vez (cadastrar cartão/banco, mandar a primeira fatura, conferir, ver o mês). Inspiração: tour do primeiro acesso e "Primeiros passos que se marcam sozinhos" do Visaolance (`Arremate_Ajuda`, 0.53.0). Vale também para quem entra por convite.
+- **Redesenho do visual** (dono, 03/12/2026): "algo melhor, mas nada muito cheio de coisa". Ideias já discutidas: número principal grande (Sobrou) no topo do mês, navegação embaixo no celular, lista de lançamentos mais leve (tocar no item para editar).
