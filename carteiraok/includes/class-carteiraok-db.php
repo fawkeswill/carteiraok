@@ -131,6 +131,7 @@ class Carteiraok_DB {
 			limite_centavos BIGINT NULL,
 			saldo_inicial_centavos BIGINT NULL,
 			saldo_inicial_data DATE NULL,
+			logo VARCHAR(120) NULL,
 			ativo TINYINT(1) NOT NULL DEFAULT 1,
 			PRIMARY KEY  (id),
 			KEY carteira_id (carteira_id)

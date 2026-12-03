@@ -100,8 +100,8 @@ class Carteiraok_Painel {
 		return esc_html( number_format( round( $centavos / 100 ), 0, ',', '.' ) );
 	}
 
-	private static function form_inicio( $faz, $classe = 'cok-form' ) {
-		return '<form class="' . esc_attr( $classe ) . '" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">'
+	private static function form_inicio( $faz, $classe = 'cok-form', $com_arquivo = false ) {
+		return '<form class="' . esc_attr( $classe ) . '" method="post"' . ( $com_arquivo ? ' enctype="multipart/form-data"' : '' ) . ' action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">'
 			. '<input type="hidden" name="action" value="carteiraok_acao"><input type="hidden" name="faz" value="' . esc_attr( $faz ) . '">'
 			. wp_nonce_field( 'carteiraok_' . $faz, '_cok', true, false );
 	}
@@ -149,6 +149,42 @@ class Carteiraok_Painel {
 			$h .= '<option value="' . (int) $m->id . '" data-tipo="' . esc_attr( $m->tipo ) . '"' . selected( $atual, $m->id, false ) . '>' . esc_html( self::nome_meio( $m ) ) . '</option>';
 		}
 		return $h . '</select>';
+	}
+
+	/** Banco reconhecido do meio (arquivo da logo) ou ''. */
+	public static function banco_do_meio( $m ) {
+		return Carteiraok_Logos::banco( $m );
+	}
+
+	/** Logo do banco (ou o ícone do tipo) para pôr antes do nome. */
+	private static function icone_meio( $m, $px = 22 ) {
+		$u = Carteiraok_Logos::url( $m );
+		if ( $u ) {
+			return '<img class="cok-logo-banco" src="' . esc_url( $u ) . '" width="' . (int) $px . '" height="' . (int) $px . '" alt="" loading="lazy">';
+		}
+		$icone = array( 'cartao' => '💳', 'banco' => '🏦', 'dinheiro' => '💵' );
+		return '<span class="cok-emoji-meio" aria-hidden="true">' . ( $icone[ $m->tipo ] ?? '' ) . '</span>';
+	}
+
+	/** Escolha do banco com as logos + logo própria. $m = meio sendo editado (ou null no cadastro). */
+	private static function escolher_banco( $m = null ) {
+		$atual = $m ? ( isset( Carteiraok_Logos::BANCOS[ (string) $m->instituicao ] ) || 'outro' === $m->instituicao ? (string) $m->instituicao : Carteiraok_Logos::banco( $m ) ) : '';
+		$h = '<div class="cok-so-instituicao"' . ( $m && 'dinheiro' === $m->tipo ? ' hidden' : '' ) . '><span class="cok-rotulo">Banco</span><div class="cok-bancos-lista">';
+		foreach ( Carteiraok_Logos::BANCOS as $arq => $nome ) {
+			$h .= '<label class="cok-banco-op"><input type="radio" name="instituicao" value="' . esc_attr( $arq ) . '" data-nome="' . esc_attr( $nome ) . '"' . checked( $atual, $arq, false ) . '><img src="' . esc_url( Carteiraok_Logos::url_banco( $arq ) ) . '" width="36" height="36" alt="" loading="lazy"><span>' . esc_html( $nome ) . '</span></label>';
+		}
+		$h .= '<label class="cok-banco-op"><input type="radio" name="instituicao" value="outro"' . checked( $atual, 'outro', false ) . '><span class="cok-banco-outro" aria-hidden="true">🏦</span><span>Outro</span></label></div>';
+		$h .= '<label>Logo própria (opcional) <input type="file" name="logo" accept="image/png,image/jpeg,image/webp"></label>';
+		if ( $m && ! empty( $m->logo ) ) {
+			$h .= '<label class="cok-check"><input type="checkbox" name="tirar_logo" value="1"> Tirar a logo que enviei</label>';
+		}
+		$h .= '<p class="cok-nota">Não achou o seu? Escolha "Outro" e envie a logo (PNG ou JPG, até 2 MB). A logo enviada vale só para a sua carteira.</p></div>';
+		return $h;
+	}
+
+	/** Nome com a logo, para listas em HTML (não usar dentro de <option>). */
+	private static function nome_meio_html( $m ) {
+		return '<span class="cok-nome-meio">' . self::icone_meio( $m ) . esc_html( $m->apelido . ( $m->final4 ? ' •' . $m->final4 : '' ) ) . '</span>';
 	}
 
 	private static function nome_meio( $m ) {
@@ -285,7 +321,7 @@ class Carteiraok_Painel {
 				continue;
 			}
 			$pago = $pg[ $id ][ $mes ] ?? 0;
-			$li  .= '<li><span>' . esc_html( self::nome_meio( $c['meio'] ) ) . ( $c['meio']->dia_vencimento ? ' · vence dia ' . (int) $c['meio']->dia_vencimento : '' ) . ' · <strong>' . self::m( $v ) . '</strong></span>'
+			$li  .= '<li><span>' . self::nome_meio_html( $c['meio'] ) . ( $c['meio']->dia_vencimento ? ' · vence dia ' . (int) $c['meio']->dia_vencimento : '' ) . ' · <strong>' . self::m( $v ) . '</strong></span>'
 				. ( $pago >= $v ? '<span class="cok-tag cok-tag-paga">paga ✓</span>' : '<a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $id, 'mes' => substr( $mes, 0, 7 ) ) ) ) . '">' . ( $pago ? 'Falta ' . self::m( $v - $pago ) : 'Paguei' ) . '</a>' ) . '</li>';
 		}
 		if ( $li ) {
@@ -297,7 +333,7 @@ class Carteiraok_Painel {
 			$h    .= '<h3>Nos bancos hoje</h3><ul class="cok-itens cok-saldos">';
 			foreach ( $saldos as $s ) {
 				$total += $s[1];
-				$h     .= '<li><span>' . esc_html( self::nome_meio( $s[0] ) ) . '</span><strong class="' . ( $s[1] < 0 ? 'cok-neg' : '' ) . '">' . self::m( $s[1] ) . '</strong></li>';
+				$h     .= '<li><span>' . self::nome_meio_html( $s[0] ) . '</span><strong class="' . ( $s[1] < 0 ? 'cok-neg' : '' ) . '">' . self::m( $s[1] ) . '</strong></li>';
 			}
 			if ( count( $saldos ) > 1 ) {
 				$h .= '<li class="cok-saldo-total"><span>Total</span><strong class="' . ( $total < 0 ? 'cok-neg' : '' ) . '">' . self::m( $total ) . '</strong></li>';
@@ -724,8 +760,9 @@ class Carteiraok_Painel {
 			$h .= '<div class="cok-cards-meios">' . $cards . '</div>';
 		}
 		$h .= $meios ? '<details class="cok-det cok-novo-meio"><summary>+ Adicionar banco, cartão ou dinheiro</summary>' : '<h3>Seus bancos, cartões e dinheiro</h3><p class="cok-nota">Comece pelos bancos, com o saldo de hoje. Depois os cartões.</p>';
-		$h .= self::form_inicio( 'salvar_meio' );
+		$h .= self::form_inicio( 'salvar_meio', 'cok-form', true );
 		$h .= '<div class="cok-tipos"><label><input type="radio" name="tipo" value="banco" checked> <span>🏦 Banco</span></label><label><input type="radio" name="tipo" value="cartao"> <span>💳 Cartão</span></label><label><input type="radio" name="tipo" value="dinheiro"> <span>💵 Dinheiro</span></label></div>';
+		$h .= self::escolher_banco();
 		$h .= '<label>Apelido <input type="text" name="apelido" required maxlength="60" placeholder="ex.: Itaú Personnalité, Nubank da empresa"></label>';
 		$h .= '<label>Últimos 4 números (opcional) <input type="text" name="final4" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="4443"></label>';
 		$h .= '<div class="cok-so-banco-cad"><label>Saldo hoje (opcional) <input type="text" name="saldo" inputmode="decimal" placeholder="ex.: 3.250,00 (negativo: -500,00)"></label>'
@@ -801,7 +838,6 @@ class Carteiraok_Painel {
 	private static function card_meio( $cid, $m, $nomes_t, &$saldo ) {
 		$cartao = 'cartao' === $m->tipo;
 		$saldo  = $cartao ? null : Carteiraok_Carteira::saldo_meio( $cid, $m );
-		$icone  = array( 'cartao' => '💳', 'banco' => '🏦', 'dinheiro' => '💵' );
 		$sub    = array();
 		if ( $m->final4 ) {
 			$sub[] = '•' . $m->final4;
@@ -810,7 +846,7 @@ class Carteiraok_Painel {
 			$sub[] = $nomes_t[ (int) $m->titular_id ];
 		}
 		$h  = '<div class="cok-card-meio">';
-		$h .= '<div class="cok-card-topo"><span class="cok-card-icone" aria-hidden="true">' . ( $icone[ $m->tipo ] ?? '' ) . '</span><div><strong class="cok-card-nome">' . esc_html( $m->apelido ) . '</strong>' . ( $sub ? '<span class="cok-card-sub">' . esc_html( implode( ' · ', $sub ) ) . '</span>' : '' ) . '</div></div>';
+		$h .= '<div class="cok-card-topo"><span class="cok-card-icone' . ( Carteiraok_Logos::url( $m ) ? ' cok-com-logo' : '' ) . '" aria-hidden="true">' . self::icone_meio( $m, 38 ) . '</span><div><strong class="cok-card-nome">' . esc_html( $m->apelido ) . '</strong>' . ( $sub ? '<span class="cok-card-sub">' . esc_html( implode( ' · ', $sub ) ) . '</span>' : '' ) . '</div></div>';
 		if ( $cartao ) {
 			$h .= '<div class="cok-card-valor cok-card-dias">Fecha dia <strong>' . (int) $m->dia_fechamento . '</strong> · vence dia <strong>' . (int) $m->dia_vencimento . '</strong></div>';
 		} elseif ( null !== $saldo ) {
@@ -819,8 +855,9 @@ class Carteiraok_Painel {
 			$h .= '<div class="cok-card-valor cok-card-sem">sem saldo informado</div>';
 		}
 		$h .= '<div class="cok-card-acoes">';
-		$h .= '<details><summary>Editar</summary>' . self::form_inicio( 'editar_meio', 'cok-form' )
+		$h .= '<details><summary>Editar</summary>' . self::form_inicio( 'editar_meio', 'cok-form', true )
 			. '<input type="hidden" name="id" value="' . (int) $m->id . '">'
+			. ( $cartao || 'banco' === $m->tipo ? self::escolher_banco( $m ) : '' )
 			. '<label>Apelido <input type="text" name="apelido" required maxlength="60" value="' . esc_attr( $m->apelido ) . '"></label>'
 			. '<label>Últimos 4 números (opcional) <input type="text" name="final4" inputmode="numeric" maxlength="4" pattern="\\d{4}" value="' . esc_attr( (string) $m->final4 ) . '"></label>'
 			. ( $cartao ? '<label>Dia em que a fatura fecha <input type="number" name="dia_fechamento" min="1" max="31" required value="' . (int) $m->dia_fechamento . '"></label><label>Dia do vencimento <input type="number" name="dia_vencimento" min="1" max="31" required value="' . (int) $m->dia_vencimento . '"></label><p class="cok-nota">Mudar os dias vale para as próximas compras.</p>' : '' )
@@ -834,6 +871,12 @@ class Carteiraok_Painel {
 		}
 		$h .= self::form_inicio( 'apagar_meio', 'cok-card-apagar' ) . '<input type="hidden" name="id" value="' . (int) $m->id . '"><button data-confirma="Apagar ' . esc_attr( $m->apelido ) . '? Só é possível se ainda não houver lançamentos nele.">Apagar</button></form>';
 		return $h . '</div></div>';
+	}
+
+	/** Banco escolhido no formulário: um da lista, 'outro' ou null (reconhece pelo apelido). */
+	private static function instituicao_do_form( $p ) {
+		$i = sanitize_key( $p['instituicao'] ?? '' );
+		return isset( Carteiraok_Logos::BANCOS[ $i ] ) || 'outro' === $i ? $i : null;
 	}
 
 	/** <select> só com bancos e dinheiro (de onde sai o pagamento da fatura). */
@@ -1035,9 +1078,15 @@ class Carteiraok_Painel {
 				if ( 'cartao' === $tipo && ( $fech < 1 || $fech > 31 || $venc < 1 || $venc > 31 ) ) {
 					self::voltar_erro( 'cadastros', 'Para cartão, informe o dia em que a fatura fecha e o dia do vencimento. Sem isso não dá para saber em qual fatura cai cada compra.' );
 				}
+				$logo = 'dinheiro' === $tipo ? '' : Carteiraok_Logos::receber( $cid );
+				if ( is_wp_error( $logo ) ) {
+					self::voltar_erro( 'cadastros', $logo->get_error_message() );
+				}
 				$wpdb->insert( Carteiraok_DB::tabela( 'meios' ), array(
 					'carteira_id'    => $cid,
 					'tipo'           => $tipo,
+					'instituicao'    => 'dinheiro' === $tipo ? null : self::instituicao_do_form( $p ),
+					'logo'           => $logo ? $logo : null,
 					'apelido'        => $ap,
 					'final4'         => Carteiraok_Util::final4( $p['final4'] ?? '' ) ?: null,
 					'titular_id'     => Carteiraok_Carteira::da_carteira( 'titulares', $p['titular_id'] ?? 0, $cid ),
@@ -1073,6 +1122,17 @@ class Carteiraok_Painel {
 					'final4'     => Carteiraok_Util::final4( $p['final4'] ?? '' ) ?: null,
 					'titular_id' => Carteiraok_Carteira::da_carteira( 'titulares', $p['titular_id'] ?? 0, $cid ),
 				);
+				if ( 'dinheiro' !== $m->tipo ) {
+					$logo = Carteiraok_Logos::receber( $cid );
+					if ( is_wp_error( $logo ) ) {
+						self::voltar_erro( 'cadastros', $logo->get_error_message() );
+					}
+					$dados['instituicao'] = self::instituicao_do_form( $p );
+					if ( $logo || ! empty( $p['tirar_logo'] ) ) {
+						Carteiraok_Logos::apagar( (string) $m->logo );
+						$dados['logo'] = $logo ? $logo : null;
+					}
+				}
 				if ( 'cartao' === $m->tipo ) {
 					$fech = (int) ( $p['dia_fechamento'] ?? 0 );
 					$venc = (int) ( $p['dia_vencimento'] ?? 0 );
@@ -1099,6 +1159,7 @@ class Carteiraok_Painel {
 					$wpdb->update( Carteiraok_DB::tabela( 'meios' ), array( 'ativo' => 0 ), array( 'id' => (int) $id, 'carteira_id' => $cid ) );
 					self::voltar_erro( 'cadastros', 'Este tem ' . $usos . ' lançamento(s) ou pagamento(s), então não foi apagado: foi escondido. Ele some das listas, e o histórico continua certo.' );
 				}
+				Carteiraok_Logos::apagar( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT logo FROM ' . Carteiraok_DB::tabela( 'meios' ) . ' WHERE id = %d', $id ) ) );
 				$wpdb->delete( Carteiraok_DB::tabela( 'meios' ), array( 'id' => (int) $id, 'carteira_id' => $cid ) );
 				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'apagado' ) );
 				break;

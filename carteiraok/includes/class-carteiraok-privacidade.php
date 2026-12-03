@@ -98,6 +98,7 @@ class Carteiraok_Privacidade {
 				$wpdb->delete( Carteiraok_DB::tabela( $t ), array( 'carteira_id' => $cid ) );
 			}
 			$wpdb->delete( Carteiraok_DB::tabela( 'carteiras' ), array( 'id' => $cid ) );
+			Carteiraok_Logos::apagar_da_carteira( $cid );
 			delete_transient( 'carteiraok_link_' . $cid );
 			delete_option( 'carteiraok_convite_de_' . $cid );
 			Carteiraok_Log::info( 'Carteira ' . $cid . ' excluída pelo dono (LGPD).' );

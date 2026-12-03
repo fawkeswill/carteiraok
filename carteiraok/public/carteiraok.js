@@ -102,6 +102,10 @@
 			if ( cad && m ) {
 				cad.hidden = m.value !== 'cartao';
 			}
+			var inst = form.querySelector( '.cok-so-instituicao' );
+			if ( inst && m ) {
+				inst.hidden = m.value === 'dinheiro';
+			}
 			var banco = form.querySelector( '.cok-so-banco-cad' );
 			if ( banco && m ) {
 				banco.hidden = m.value === 'cartao';
@@ -120,5 +124,17 @@
 		filtrarGrupos();
 		verCartao();
 		verCad();
+	} );
+
+	// Escolher o banco na lista preenche o apelido, se ainda estiver vazio.
+	document.querySelectorAll( '.cok-bancos-lista input[type="radio"]' ).forEach( function ( r ) {
+		r.addEventListener( 'change', function () {
+			var f = r.form;
+			var ap = f && f.querySelector( 'input[name="apelido"]' );
+			if ( ap && ! ap.value && r.dataset.nome ) {
+				ap.value = r.dataset.nome + ' ';
+				ap.focus();
+			}
+		} );
 	} );
 } )();

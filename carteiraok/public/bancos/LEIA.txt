@@ -1,0 +1,4 @@
+Logos de bancos (PNG 256x256) baixadas em 03/12/2026 de https://github.com/rzmt/logos-bancos-br
+(licença MIT do repositório, Copyright (c) 2026 Rafael Matos). As marcas pertencem aos respectivos bancos;
+usadas só para o cliente identificar as próprias contas dentro do app, nunca em propaganda.
+Arquivo = apelido curto (bradesco.png etc.); o código ISPB de cada um está em Carteiraok_Painel::banco_do_meio().

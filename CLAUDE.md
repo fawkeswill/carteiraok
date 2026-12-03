@@ -72,6 +72,12 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 
 - **0.7.0**: tabela `pagamentos` (DB 6) = pagamento de fatura (cartão + mês + banco + data + valor). Fica fora de `lancamentos` de propósito: nunca entra em entrou/saiu/grade do ano; só desconta no `Carteira::saldo_meio`. Está em `Privacidade::TABELAS`.
 
+## Logos dos bancos (0.8.0)
+
+- `Carteiraok_Logos`: lista de 20 bancos (`BANCOS`, arquivos em `public/bancos/`, origem e ISPB no `LEIA.txt` de lá), reconhecimento pelo apelido (`pelo_apelido`), logo própria em `uploads/carteiraok-logos/<carteira>/<aleatório>.png` (128×128, conferida com getimagesize + editor do WP).
+- `meios.instituicao` = banco escolhido ('bradesco'… ou 'outro'); vazio = reconhece pelo apelido. `meios.logo` = logo própria (ganha da lista).
+- As marcas são dos bancos: usar só para o cliente identificar as próprias contas, nunca em propaganda do Carteiraok.
+
 ## Como trabalhar neste projeto
 
 1. A cada mudança: subir `CARTEIRAOK_VERSION` (e `CARTEIRAOK_DB_VERSION` se mudar tabela, com migração em `Carteiraok_DB::verificar_atualizacao`), atualizar o `LEIA-ME.md`, rodar `php -l` (não há PHP no Mac: `ssh hostinger /opt/alt/php83/usr/bin/php -l < arquivo.php`).
