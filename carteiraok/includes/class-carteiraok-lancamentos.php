@@ -327,10 +327,14 @@ class Carteiraok_Lancamentos {
 		) );
 	}
 
-	/** Gera os previstos das contas fixas até MESES_A_FRENTE meses adiante. Barato: só gera o que falta. */
-	public static function gerar_fixas( $carteira_id ) {
+	/** Gera os previstos das fixas até MESES_A_FRENTE meses adiante (ou até $ate, o mês aberto na tela). Barato: só gera o que falta. */
+	public static function gerar_fixas( $carteira_id, $ate = null ) {
 		global $wpdb;
 		$limite = Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), self::MESES_A_FRENTE );
+		// Mês ou ano mais à frente aberto na tela: gera até lá, para a fixa aparecer sem buraco (até 10 anos).
+		if ( $ate && preg_match( '/^\d{4}-\d{2}-01$/', $ate ) && $ate > $limite ) {
+			$limite = min( $ate, Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), 120 ) );
+		}
 		foreach ( self::fixas( $carteira_id ) as $f ) {
 			$mes = $f->gerado_ate ? Carteiraok_Util::somar_meses( $f->gerado_ate, 1 ) : $f->inicio;
 			// Nunca gera mais de 3 meses para trás (conta cadastrada com início antigo).

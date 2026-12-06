@@ -454,3 +454,103 @@
 		}
 	} );
 } )();
+
+/*
+ * Campos só com o que cabe neles: valor/saldo = números, vírgula, ponto e "-" no começo;
+ * dia, parcelas e final do cartão = só números; WhatsApp = números, ( ) + - e espaço;
+ * nome de pessoa = letras (empresa pode ter números). Colar "R$ 1.234,56" vira "1.234,56".
+ */
+( function () {
+	'use strict';
+	function regra( c ) {
+		if ( c.inputMode === 'decimal' ) {
+			return function ( v ) {
+				var neg = /^\s*-/.test( v );
+				return ( neg ? '-' : '' ) + v.replace( /[^\d.,]/g, '' );
+			};
+		}
+		if ( c.inputMode === 'numeric' ) {
+			return function ( v ) {
+				return v.replace( /\D/g, '' );
+			};
+		}
+		if ( c.inputMode === 'tel' ) {
+			return function ( v ) {
+				return v.replace( /[^\d()+\s-]/g, '' );
+			};
+		}
+		if ( c.getAttribute( 'data-so' ) === 'nome' ) {
+			var tipo = c.form && c.form.querySelector( 'select[name="tipo"]' );
+			if ( ! tipo || tipo.value === 'pessoa' ) {
+				return function ( v ) {
+					return v.replace( /[^A-Za-zÀ-ÖØ-öø-ÿ\s'.-]/g, '' ).replace( /\s{2,}/g, ' ' );
+				};
+			}
+		}
+		return null;
+	}
+	document.addEventListener( 'input', function ( ev ) {
+		var c = ev.target;
+		if ( ! c || c.tagName !== 'INPUT' || c.type !== 'text' ) {
+			return;
+		}
+		var f = regra( c );
+		if ( ! f ) {
+			return;
+		}
+		var antes = c.value;
+		var novo = f( antes );
+		if ( novo !== antes ) {
+			var pos = ( c.selectionStart || 0 ) - ( antes.length - novo.length );
+			c.value = novo;
+			try {
+				c.setSelectionRange( Math.max( 0, pos ), Math.max( 0, pos ) );
+			} catch ( e ) {}
+		}
+	} );
+	// Antes de entrar: digitado ou colado, só passa o que cabe (e o limite de letras vale para o já limpo).
+	document.addEventListener( 'beforeinput', function ( ev ) {
+		var c = ev.target;
+		if ( ! c || c.tagName !== 'INPUT' || ev.data === null || ev.data === undefined ) {
+			return;
+		}
+		if ( c.type === 'number' ) {
+			// dia, parcelas: o navegador aceitaria "e", "+", "-", "," e "."
+			if ( /\D/.test( ev.data ) ) {
+				ev.preventDefault();
+				var so = ev.data.replace( /\D/g, '' );
+				if ( so ) {
+					c.value = c.value + so; // campo de número não tem cursor: completa no fim
+					c.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+				}
+			}
+			return;
+		}
+		if ( c.type !== 'text' ) {
+			return;
+		}
+		var f = regra( c );
+		if ( ! f ) {
+			return;
+		}
+		var ini = c.selectionStart || 0;
+		var fim = c.selectionEnd || 0;
+		var bruto = c.value.slice( 0, ini ) + ev.data + c.value.slice( fim );
+		var limpo = f( bruto );
+		var cabe = c.maxLength > 0 ? limpo.slice( 0, c.maxLength ) : limpo;
+		if ( cabe === bruto ) {
+			return; // nada a limpar
+		}
+		ev.preventDefault();
+		var pos = Math.min( cabe.length, ini + f( ev.data ).length );
+		c.value = cabe;
+		try {
+			c.setSelectionRange( pos, pos );
+		} catch ( e ) {}
+		c.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+	} );
+	// Dia, parcelas e final do cartão também abrem o teclado de números no celular.
+	document.querySelectorAll( 'input[type="number"]' ).forEach( function ( c ) {
+		c.setAttribute( 'inputmode', 'numeric' );
+	} );
+} )();

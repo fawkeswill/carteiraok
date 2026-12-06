@@ -209,11 +209,15 @@ class Carteiraok_Painel {
 		if ( ! $cid ) {
 			$cid = Carteiraok_Carteira::criar( $uid ); // administrador testando, ou conta antiga sem carteira
 		}
-		Carteiraok_Lancamentos::gerar_fixas( $cid );
-
 		$g   = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
 		$aba = isset( $g['aba'] ) && ( isset( self::ABAS[ $g['aba'] ] ) || in_array( $g['aba'], array( 'conferir', 'editar' ), true ) ) ? $g['aba'] : 'mes';
 		$mes = ( isset( $g['mes'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $g['mes'] ) ) ? $g['mes'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' );
+		// Fixas: gera até o mês (ou dezembro do ano) aberto, para aparecerem em qualquer mês/ano futuro.
+		$ate = $mes;
+		if ( 'ano' === $aba && isset( $g['ano'] ) ) {
+			$ate = max( 2000, min( 2100, (int) $g['ano'] ) ) . '-12-01';
+		}
+		Carteiraok_Lancamentos::gerar_fixas( $cid, $ate );
 
 		$h = '<div class="cok cok-painel">';
 		$h .= '<header class="cok-topo">' . Carteiraok_Tela::logo() . '<a class="cok-sair" href="' . esc_url( wp_logout_url( Carteiraok_Conta::url() ) ) . '">Sair</a></header>';
@@ -902,7 +906,7 @@ class Carteiraok_Painel {
 			$h .= '<li><span>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' <span class="cok-tag">empresa</span>' : '' ) . '</span>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="titulares"><input type="hidden" name="id" value="' . (int) $t->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este nome? Os lançamentos antigos continuam.">Esconder</button></form></li>';
 		}
 		$h .= '</ul>' . self::form_inicio( 'salvar_titular', 'cok-form cok-form-linha' );
-		$h .= '<input type="text" name="nome" required maxlength="80" placeholder="Nome (ex.: Fawkes, Pamila)"><select name="tipo"><option value="pessoa">Pessoa</option><option value="empresa">Empresa</option></select><button class="cok-botao">Adicionar</button></form>';
+		$h .= '<input type="text" name="nome" required maxlength="80" data-so="nome" placeholder="Nome (ex.: Fawkes, Pamila)"><select name="tipo"><option value="pessoa">Pessoa</option><option value="empresa">Empresa</option></select><button class="cok-botao">Adicionar</button></form>';
 
 		$h .= '<h3>Grupos e subgrupos</h3><p class="cok-nota">Já vêm prontos. Crie os seus ou esconda os que não usa.</p>';
 		$nomes_tipo = array( 'entrada' => 'Entradas', 'saida' => 'Saídas', 'investimento' => 'Investimentos' );
