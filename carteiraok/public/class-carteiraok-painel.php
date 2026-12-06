@@ -550,20 +550,27 @@ class Carteiraok_Painel {
 			$h .= '<input type="hidden" name="tipo" value="' . esc_attr( $l->tipo ) . '">';
 		}
 		$valor_txt = number_format( $l->valor_centavos / 100, 2, ',', '.' );
-		$h .= '<label>Valor' . ( $l->parcelas ? ' desta parcela' : '' ) . ' <input type="text" name="valor" inputmode="decimal" required value="' . esc_attr( $valor_txt ) . '" data-original="' . esc_attr( $valor_txt ) . '"></label>';
-		if ( Carteiraok_Lancamentos::de_fixa_ativa( $cid, $l ) ) {
-			$h .= '<fieldset class="cok-escolha cok-alcance" hidden><legend>Esta é uma fixa. O valor novo vale para:</legend>'
+		$fixa = Carteiraok_Lancamentos::de_fixa_ativa( $cid, $l );
+		$pct  = $fixa && Carteiraok_Lancamentos::percentual_da_fixa( $cid, $l ) > 0;
+		// Numa fixa, mudar valor, nome, grupo, de quem é ou meio pergunta: só este mês ou daqui pra frente.
+		// No dízimo (fixa em %) o valor é calculado: mudar o valor vale só para o mês.
+		$orig = function ( $html, $valor ) use ( $fixa ) {
+			return $fixa ? preg_replace( '/^<(select|input) /', '<$1 data-original="' . esc_attr( (string) $valor ) . '" ', $html, 1 ) : $html;
+		};
+		$h .= '<label>Valor' . ( $l->parcelas ? ' desta parcela' : '' ) . ' <input type="text" name="valor" inputmode="decimal" required value="' . esc_attr( $valor_txt ) . '"' . ( $fixa && ! $pct ? ' data-original="' . esc_attr( $valor_txt ) . '"' : '' ) . '></label>';
+		if ( $fixa ) {
+			$h .= '<fieldset class="cok-escolha cok-alcance" hidden><legend>Esta é uma fixa. A mudança vale para:</legend>'
 				. '<label class="cok-check"><input type="radio" name="alcance" value="este" checked> <span><strong>Só este mês</strong></span></label>'
-				. '<label class="cok-check"><input type="radio" name="alcance" value="diante"> <span><strong>Deste mês em diante</strong> — muda a fixa e os próximos meses</span></label></fieldset>';
+				. '<label class="cok-check"><input type="radio" name="alcance" value="diante"> <span><strong>Deste mês em diante</strong> — muda a fixa e os próximos meses' . ( $pct ? ' (o valor continua sendo o % das entradas)' : '' ) . '</span></label></fieldset>';
 		}
-		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" value="' . esc_attr( $l->descricao ) . '"></label>';
+		$h .= '<label>Descrição ' . $orig( '<input type="text" name="descricao" maxlength="160" value="' . esc_attr( $l->descricao ) . '">', $l->descricao ) . '</label>';
 		if ( ! $l->compra_id ) {
 			$h .= '<label>Data <input type="date" name="data" required value="' . esc_attr( $l->data ) . '"></label>';
 		}
-		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', (int) $l->grupo_id ) . '</label>';
-		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id', (int) $l->titular_id ) . '</label>';
+		$h .= '<label>Grupo ' . $orig( self::select_grupos( $cid, 'grupo_id', (int) $l->grupo_id ), $l->grupo_id ? (int) $l->grupo_id : '' ) . '</label>';
+		$h .= '<label>De quem é ' . $orig( self::select_titulares( $cid, 'titular_id', (int) $l->titular_id ), $l->titular_id ? (int) $l->titular_id : '' ) . '</label>';
 		if ( ! $l->compra_id ) {
-			$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id', (int) $l->meio_id ) . '</label>';
+			$h .= '<label>' . ( 'entrada' === $l->tipo ? 'Caiu em' : 'Pago com' ) . ' ' . $orig( self::select_meios( $cid, 'meio_id', (int) $l->meio_id ), $l->meio_id ? (int) $l->meio_id : '' ) . '</label>';
 		}
 		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"' . checked( (int) $l->reembolsavel, 1, false ) . '> Vou receber esse valor de volta</label>';
 		if ( $l->compra_id ) {
@@ -1250,7 +1257,7 @@ class Carteiraok_Painel {
 					self::voltar_erro( 'mes', $r->get_error_message() );
 				}
 				if ( 'diante' === ( $p['alcance'] ?? '' ) ) {
-					Carteiraok_Lancamentos::valor_em_diante( $cid, (int) ( $p['id'] ?? 0 ), (string) ( $p['valor'] ?? '' ) );
+					Carteiraok_Lancamentos::em_diante( $cid, (int) ( $p['id'] ?? 0 ) );
 				}
 				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'salvo' ) );
 				break;

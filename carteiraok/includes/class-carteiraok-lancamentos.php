@@ -343,8 +343,49 @@ class Carteiraok_Lancamentos {
 	/** O lançamento veio de uma fixa que ainda está valendo? */
 	public static function de_fixa_ativa( $carteira_id, $l ) {
 		global $wpdb;
-		// Fixa em % (dízimo) não tem "valor da fixa" para mudar daqui pra frente.
-		return $l && $l->recorrente_id && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT ativo FROM ' . self::t( 'recorrentes' ) . ' WHERE id = %d AND carteira_id = %d AND ( percentual IS NULL OR percentual = 0 )', $l->recorrente_id, $carteira_id ) );
+		return $l && $l->recorrente_id && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT ativo FROM ' . self::t( 'recorrentes' ) . ' WHERE id = %d AND carteira_id = %d', $l->recorrente_id, $carteira_id ) );
+	}
+
+	/**
+	 * Editar de uma fixa "deste mês em diante": leva nome, grupo, de quem é e meio (e o valor, se a fixa
+	 * não é em %) para a fixa e para os meses seguintes. Nome, grupo e de quem é mudam em todos os meses
+	 * seguintes (é só a etiqueta); meio e valor só nos ainda previstos. Chamar depois de editar() deste mês.
+	 */
+	public static function em_diante( $carteira_id, $lancamento_id ) {
+		global $wpdb;
+		$l = self::um( $carteira_id, $lancamento_id );
+		if ( ! $l || ! self::de_fixa_ativa( $carteira_id, $l ) ) {
+			return false;
+		}
+		$pct      = self::percentual_da_fixa( $carteira_id, $l ) > 0;
+		$etiqueta = array(
+			'descricao'  => $l->descricao,
+			'grupo_id'   => $l->grupo_id,
+			'titular_id' => $l->titular_id,
+		);
+		$fixa = $etiqueta + array( 'meio_id' => $l->meio_id );
+		if ( ! $pct ) {
+			$fixa['valor_centavos'] = (int) $l->valor_centavos;
+		}
+		$fixa['descricao'] = mb_substr( (string) $fixa['descricao'], 0, 120 );
+		$wpdb->update( self::t( 'recorrentes' ), $fixa, array( 'id' => (int) $l->recorrente_id, 'carteira_id' => (int) $carteira_id ) );
+		$onde = array( 'carteira_id' => (int) $carteira_id, 'recorrente_id' => (int) $l->recorrente_id );
+		$depois = $wpdb->get_results( $wpdb->prepare(
+			'SELECT id, status FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND competencia > %s',
+			$carteira_id, $l->recorrente_id, $l->competencia
+		) );
+		$agora = Carteiraok_Util::agora();
+		foreach ( $depois as $d ) {
+			$dados = $etiqueta + array( 'atualizado_em' => $agora );
+			if ( 'previsto' === $d->status ) {
+				$dados['meio_id'] = $l->meio_id;
+				if ( ! $pct ) {
+					$dados['valor_centavos'] = (int) $l->valor_centavos;
+				}
+			}
+			$wpdb->update( self::t( 'lancamentos' ), $dados, array( 'id' => (int) $d->id ) + $onde );
+		}
+		return true;
 	}
 
 	public static function desligar_fixa( $carteira_id, $id ) {

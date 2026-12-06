@@ -605,11 +605,28 @@
 		if ( ! escolha || ! valor ) {
 			return;
 		}
-		var original = valor.getAttribute( 'data-original' ) || '';
+		// Editar: mostra quando algum campo marcado com data-original mudou (valor, nome, grupo, de quem é, meio).
+		// "Pago ✓" do mês: o campo começa vazio, mostra quando digita um valor.
+		var campos = form.querySelectorAll( '[data-original]' );
+		// Ponto de partida = o que a tela mostrou ao abrir (um select sem escolha pode vir com a 1ª opção marcada).
+		campos.forEach( function ( c ) {
+			c.setAttribute( 'data-original', c.value.trim() );
+		} );
 		function ver() {
-			escolha.hidden = valor.value.trim() === '' || valor.value.trim() === original;
+			if ( ! campos.length ) {
+				escolha.hidden = valor.value.trim() === '';
+				return;
+			}
+			var mudou = false;
+			campos.forEach( function ( c ) {
+				if ( c.value.trim() !== ( c.getAttribute( 'data-original' ) || '' ) ) {
+					mudou = true;
+				}
+			} );
+			escolha.hidden = ! mudou;
 		}
-		valor.addEventListener( 'input', ver );
+		form.addEventListener( 'input', ver );
+		form.addEventListener( 'change', ver );
 		ver();
 	} );
 } )();
