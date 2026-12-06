@@ -499,10 +499,16 @@ class Carteiraok_Painel {
 
 		$h .= self::form_inicio( 'gravar_leitura', 'cok-conferir' );
 		$h .= '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><input type="hidden" name="meio" value="' . (int) $conf['meio_id'] . '"><input type="hidden" name="comp" value="' . esc_attr( $conf['competencia'] ? substr( $conf['competencia'], 0, 7 ) : '' ) . '">';
+		$h .= self::de_quem_todos( $cid, $conf['cartoes'] );
+		$varios = count( $conf['cartoes'] ) > 1;
 		$h .= '<ul class="cok-lista cok-lista-conferir">';
 		foreach ( $conf['linhas'] as $n => $l ) {
 			$pfx = 'l[' . (int) $n . ']';
 			$tags = '';
+			$cartao = (string) ( $l['cartao'] ?? '' );
+			if ( $varios && '' !== $cartao ) {
+				$tags .= ' <span class="cok-tag">•' . esc_html( $cartao ) . ( '' !== $conf['cartoes'][ $cartao ]['portador'] ? ' ' . esc_html( $conf['cartoes'][ $cartao ]['portador'] ) : '' ) . '</span>';
+			}
 			if ( $l['parcelas'] ) {
 				$tags .= ' <span class="cok-tag">' . (int) $l['parcela'] . '/' . (int) $l['parcelas'] . '</span>';
 			}
@@ -515,7 +521,7 @@ class Carteiraok_Painel {
 			if ( $l['aprendido'] ) {
 				$tags .= ' <span class="cok-tag">como da última vez</span>';
 			}
-			$h .= '<li class="cok-conf-item' . ( $l['marcar'] ? '' : ' cok-desmarcado' ) . '">';
+			$h .= '<li class="cok-conf-item' . ( $l['marcar'] ? '' : ' cok-desmarcado' ) . '" data-cartao="' . esc_attr( $cartao ) . '">';
 			$h .= '<label class="cok-check cok-conf-incluir"><input type="checkbox" name="' . esc_attr( $pfx ) . '[incluir]" value="1"' . checked( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ), true, false ) . '> <span>' . esc_html( gmdate( 'd/m', strtotime( $l['data'] ) ) ) . $tags . '</span></label>';
 			$h .= '<div class="cok-conf-campos">';
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[descricao]" value="' . esc_attr( $l['descricao'] ) . '" maxlength="160" aria-label="Descrição">';
@@ -528,6 +534,28 @@ class Carteiraok_Painel {
 		$h .= '</ul><p class="cok-acoes-conferir"><button class="cok-botao">Gravar os marcados</button></p></form>';
 		$h .= self::form_inicio( 'descartar', 'cok-inline' ) . '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><button class="cok-mini cok-perigo" data-confirma="Descartar esta leitura? Nada será lançado.">Descartar leitura</button></form>';
 		return $h;
+	}
+
+	/**
+	 * "De quem é" para vários itens de uma vez (a tela troca os campos de cada item; dá para ajustar um a um depois).
+	 * Fatura com cartão adicional: uma escolha por cartão; senão, uma para todos.
+	 */
+	private static function de_quem_todos( $cid, array $cartoes ) {
+		$lista = Carteiraok_Carteira::titulares( $cid );
+		if ( count( $lista ) < 2 ) {
+			return '';
+		}
+		$grupos = count( $cartoes ) > 1 ? $cartoes : array( '*' => array( 'portador' => '', 'titular_id' => 0 ) );
+		$h      = '<div class="cok-de-quem"><p class="cok-nota"><strong>De quem é:</strong> troque aqui para todos de uma vez; depois ajuste item por item, se precisar.</p>';
+		foreach ( $grupos as $f => $c ) {
+			$rot = '*' === $f ? 'Todos os itens' : 'Cartão •' . $f . ( '' !== $c['portador'] ? ' (' . $c['portador'] . ')' : '' );
+			$h  .= '<label>' . esc_html( $rot ) . ' <select class="cok-de-quem-todos" data-cartao="' . esc_attr( (string) $f ) . '"><option value="">— escolher —</option>';
+			foreach ( $lista as $t ) {
+				$h .= '<option value="' . (int) $t->id . '"' . selected( (int) $c['titular_id'], (int) $t->id, false ) . '>' . esc_html( $t->nome ) . '</option>';
+			}
+			$h .= '</select></label>';
+		}
+		return $h . '</div>';
 	}
 
 	/* ---------------- Editar lançamento ---------------- */

@@ -314,3 +314,6 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-janela-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .cok-janela-lancar { display: block; text-align: center; }
 .cok-janela-valor button.cok-mini { background: var(--cok-azul); color: #fff; border-color: var(--cok-azul); font-weight: 600; }
+.cok-de-quem { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; margin: .4rem 0 .6rem; padding: .6rem .8rem; border: 1px solid var(--cok-linha); border-radius: 14px; }
+.cok-de-quem .cok-nota { flex-basis: 100%; margin: 0; }
+.cok-de-quem label { display: flex; gap: .4rem; align-items: center; font-size: .9rem; }

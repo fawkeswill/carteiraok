@@ -50,6 +50,8 @@ class Carteiraok_Leitura {
 							'parcela'   => array( 'type' => 'INTEGER', 'description' => 'Número desta parcela (ex.: 3 em "03/10"), ou 0.' ),
 							'parcelas'  => array( 'type' => 'INTEGER', 'description' => 'Total de parcelas (ex.: 10 em "03/10"), ou 0.' ),
 							'grupo_id'  => array( 'type' => 'INTEGER', 'description' => 'id do grupo da lista que melhor descreve o gasto, ou 0.' ),
+							'cartao'    => array( 'type' => 'STRING', 'description' => 'Fatura com mais de um cartão: 4 últimos dígitos do cartão em cuja parte da fatura este item aparece; senão vazio.' ),
+							'portador'  => array( 'type' => 'STRING', 'description' => 'Fatura com mais de um cartão: só o PRIMEIRO nome impresso na parte deste cartão; senão vazio.' ),
 						),
 						'required'   => array( 'data', 'descricao', 'valor', 'tipo' ),
 					),
@@ -82,7 +84,7 @@ class Carteiraok_Leitura {
 			. "Identifique o tipo do documento e extraia os lançamentos.\n\n"
 			. "Regras:\n"
 			. "- FATURA DE CARTÃO: um item por linha de compra, com a data da compra. Parcelado (\"PARC 03/10\", \"3/10\", \"03 DE 10\"): valor da PARCELA, parcela=3, parcelas=10, e tire o texto da parcela da descrição. "
-			. "\"Pagamento efetuado\"/\"pagamento recebido\" = pagamento_fatura. Estorno/crédito/devolução = estorno. Juros, multa, IOF, anuidade, encargos = encargo. Se a fatura tiver vários cartões (titular e adicionais), é UMA fatura só: traga os itens de todos e use em final_cartao o final do cartão principal (o primeiro que aparece, do titular). Não traga o resumo nem o \"total da fatura anterior\".\n"
+			. "\"Pagamento efetuado\"/\"pagamento recebido\" = pagamento_fatura. Estorno/crédito/devolução = estorno. Juros, multa, IOF, anuidade, encargos = encargo. Se a fatura tiver vários cartões (titular e adicionais), é UMA fatura só: traga os itens de todos e use em final_cartao o final do cartão principal (o primeiro que aparece, do titular) e, em cada item, cartao (final do cartão daquela parte) e portador (só o primeiro nome impresso naquela parte). Não traga o resumo nem o \"total da fatura anterior\".\n"
 			. "- NOTA FISCAL OU CUPOM: UM item só com o total pago e o nome do estabelecimento (não liste produto a produto).\n"
 			. "- COMPROVANTE (Pix, boleto, transferência, recibo): um item. Recebido = entrada; pago = saida.\n"
 			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia. Ignore linhas de saldo.\n"
@@ -256,6 +258,8 @@ class Carteiraok_Leitura {
 				'parcela'   => $parcela,
 				'parcelas'  => $parcelas,
 				'grupo_id'  => max( 0, (int) ( $i['grupo_id'] ?? 0 ) ),
+				'cartao'    => Carteiraok_Util::final4( $i['cartao'] ?? '' ),
+				'portador'  => mb_substr( (string) strtok( sanitize_text_field( (string) ( $i['portador'] ?? '' ) ) . ' ', ' ' ), 0, 30 ),
 			);
 		}
 		return $out;
@@ -359,11 +363,17 @@ class Carteiraok_Leitura {
 			}
 		}
 		$mem    = self::memoria( $carteira_id );
+		$cartoes = self::cartoes_da_fatura( $carteira_id, $dados );
 		$linhas = array();
 		foreach ( $dados['itens'] as $n => $i ) {
 			$k       = self::chave_desc( $i['descricao'] );
 			$grupo   = isset( $mem[ $k ] ) ? $mem[ $k ][0] : ( isset( $grupos_validos[ $i['grupo_id'] ] ) ? $i['grupo_id'] : 0 );
+			$cartao  = (string) ( $i['cartao'] ?? '' );
 			$titular = isset( $mem[ $k ] ) && $mem[ $k ][1] ? $mem[ $k ][1] : ( $meio && $meio->titular_id ? (int) $meio->titular_id : 0 );
+			// Fatura com cartão adicional: o dono do cartão daquela parte vale mais que a memória.
+			if ( count( $cartoes ) > 1 && '' !== $cartao && ! empty( $cartoes[ $cartao ]['titular_id'] ) ) {
+				$titular = $cartoes[ $cartao ]['titular_id'];
+			}
 			$comp    = $competencia ? $competencia : ( $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento ? Carteiraok_Util::mes_fatura( $i['data'], $meio->dia_fechamento, $meio->dia_vencimento ) : Carteiraok_Util::mes( $i['data'] ) );
 			$existe  = self::ja_existe( $carteira_id, $i, $meio_id, $comp );
 			$linhas[ $n ] = $i + array(
@@ -375,7 +385,43 @@ class Carteiraok_Leitura {
 				'marcar'           => ! $existe['id'] && ! in_array( $i['tipo'], self::IGNORAR, true ),
 			);
 		}
-		return array( 'meio_id' => $meio_id, 'competencia' => $competencia, 'linhas' => $linhas );
+		return array( 'meio_id' => $meio_id, 'competencia' => $competencia, 'linhas' => $linhas, 'cartoes' => $cartoes );
+	}
+
+	/**
+	 * Cartões que aparecem nos itens (titular e adicionais): final => [ 'portador', 'titular_id' ].
+	 * O dono vem do cartão cadastrado com esse final; se não houver, do nome impresso igual ao de um "de quem é".
+	 */
+	public static function cartoes_da_fatura( $carteira_id, array $dados ) {
+		$out = array();
+		foreach ( (array) ( $dados['itens'] ?? array() ) as $i ) {
+			$f = (string) ( $i['cartao'] ?? '' );
+			if ( '' !== $f && ! isset( $out[ $f ] ) ) {
+				$out[ $f ] = array( 'portador' => (string) ( $i['portador'] ?? '' ), 'titular_id' => 0 );
+			}
+		}
+		if ( ! $out ) {
+			return $out;
+		}
+		foreach ( Carteiraok_Carteira::meios( $carteira_id, false ) as $m ) {
+			if ( isset( $out[ $m->final4 ] ) && $m->titular_id && ! $out[ $m->final4 ]['titular_id'] ) {
+				$out[ $m->final4 ]['titular_id'] = (int) $m->titular_id;
+			}
+		}
+		$titulares = Carteiraok_Carteira::titulares( $carteira_id );
+		foreach ( $out as $f => $c ) {
+			if ( $c['titular_id'] || '' === $c['portador'] ) {
+				continue;
+			}
+			$p = self::norm( $c['portador'] );
+			foreach ( $titulares as $t ) {
+				if ( 'pessoa' === $t->tipo && self::norm( strtok( $t->nome, ' ' ) ) === $p ) {
+					$out[ $f ]['titular_id'] = (int) $t->id;
+					break;
+				}
+			}
+		}
+		return $out;
 	}
 
 	private static function meio( $carteira_id, $id ) {

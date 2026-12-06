@@ -781,3 +781,21 @@
 		}
 	} );
 } )();
+
+// Conferência: "De quem é" de uma vez (todos os itens ou os de um cartão adicional).
+document.addEventListener( 'change', function ( ev ) {
+	var sel = ev.target;
+	if ( ! sel.classList || ! sel.classList.contains( 'cok-de-quem-todos' ) || ! sel.value ) {
+		return;
+	}
+	var cartao = sel.getAttribute( 'data-cartao' );
+	document.querySelectorAll( '.cok-conf-item' ).forEach( function ( li ) {
+		if ( cartao !== '*' && li.getAttribute( 'data-cartao' ) !== cartao ) {
+			return;
+		}
+		var s = li.querySelector( 'select[name$="[titular_id]"]' );
+		if ( s ) {
+			s.value = sel.value;
+		}
+	} );
+} );
