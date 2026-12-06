@@ -403,7 +403,7 @@ class Carteiraok_Painel {
 			$h .= '<div class="cok-l-valor">' . esc_html( $sinal ) . ' ' . self::m( $l->valor_centavos ) . '</div>';
 			$h .= '<div class="cok-l-acoes">';
 			if ( 'previsto' === $l->status ) {
-				$h .= self::form_inicio( 'confirmar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><input type="text" name="valor" inputmode="decimal" placeholder="valor certo" size="8">' . ( $l->recorrente_id ? '<span class="cok-alcance cok-alcance-mini" hidden><label><input type="radio" name="alcance" value="este" checked> só este mês</label><label><input type="radio" name="alcance" value="diante"> daqui pra frente</label></span>' : '' ) . '<button class="cok-mini">Pago ✓</button></form>';
+				$h .= self::form_inicio( 'confirmar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><input type="text" name="valor" inputmode="decimal" placeholder="valor certo" size="8">' . ( $l->recorrente_id && ! ( (float) $l->fixa_pct > 0 ) ? '<span class="cok-alcance cok-alcance-mini" hidden><label><input type="radio" name="alcance" value="este" checked> só este mês</label><label><input type="radio" name="alcance" value="diante"> daqui pra frente</label></span>' : '' ) . '<button class="cok-mini">Pago ✓</button></form>';
 			}
 			$h .= '<a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) ) . '">Editar</a>';
 			$h .= self::form_inicio( 'apagar', 'cok-inline cok-apagar' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '">';
@@ -577,17 +577,26 @@ class Carteiraok_Painel {
 	/* ---------------- Aba Lançar ---------------- */
 
 	private static function aba_lancar( $cid ) {
+		// Vindo da aba Ano ("Lançar aqui"): já chega com tipo, grupo e mês.
+		$g     = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
+		$tipo  = isset( $g['tipo'] ) && in_array( $g['tipo'], Carteiraok_Lancamentos::TIPOS, true ) ? $g['tipo'] : 'saida';
+		$grupo = isset( $g['grupo'] ) ? (int) Carteiraok_Carteira::da_carteira( 'grupos', (int) $g['grupo'], $cid ) : 0;
+		$data  = Carteiraok_Util::agora( 'Y-m-d' );
+		if ( isset( $g['data'] ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $g['data'] ) ) {
+			$data = $g['data'];
+		}
 		$h = self::caixa_envio( $cid );
 		$h .= '<h3>Ou lance à mão</h3>';
 		$h .= self::form_inicio( 'lancar', 'cok-form cok-form-lancar' );
-		$h .= '<div class="cok-tipos">'
-			. '<label><input type="radio" name="tipo" value="saida" checked> <span>Saída</span></label>'
-			. '<label><input type="radio" name="tipo" value="entrada"> <span>Entrada</span></label>'
-			. '<label><input type="radio" name="tipo" value="investimento"> <span>Investimento</span></label></div>';
+		$h .= '<div class="cok-tipos">';
+		foreach ( array( 'saida' => 'Saída', 'entrada' => 'Entrada', 'investimento' => 'Investimento' ) as $k => $r ) {
+			$h .= '<label><input type="radio" name="tipo" value="' . $k . '"' . checked( $tipo, $k, false ) . '> <span>' . $r . '</span></label>';
+		}
+		$h .= '</div>';
 		$h .= '<label>Valor <input type="text" name="valor" inputmode="decimal" required placeholder="0,00" autofocus></label>';
 		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" placeholder="ex.: Posto Shell, Feira, Pró-labore"></label>';
-		$h .= '<label>Data <input type="date" name="data" value="' . esc_attr( Carteiraok_Util::agora( 'Y-m-d' ) ) . '" required></label>';
-		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id' ) . '</label>';
+		$h .= '<label>Data <input type="date" name="data" value="' . esc_attr( $data ) . '" required></label>';
+		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', $grupo ) . '</label>';
 		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
 		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
 		$h .= '<div class="cok-so-cartao"><label>Parcelas <input type="number" name="parcelas" min="1" max="48" value="1"></label><p class="cok-nota">Informe o valor total da compra; dividimos nas próximas faturas.</p></div>';
@@ -605,7 +614,7 @@ class Carteiraok_Painel {
 	private static function aba_ano( $cid, $ano ) {
 		$gr = Carteiraok_Lancamentos::grade_ano( $cid, $ano );
 		$h  = '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano - 1 ) ) ) . '">‹</a><strong>' . (int) $ano . '</strong><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano + 1 ) ) ) . '">›</a></div>';
-		$h .= '<p class="cok-nota">Toque num grupo para abrir os subgrupos. Valores em reais, sem centavos.</p>';
+		$h .= '<p class="cok-nota">Toque no nome de um grupo para abrir os subgrupos. Toque num valor para mudar ou apagar o que está nele. Valores em reais, sem centavos.</p>';
 		$h .= '<div class="cok-grade-rolagem"><table class="cok-grade"><thead><tr><th></th>';
 		foreach ( $gr['meses'] as $m ) {
 			$h .= '<th>' . esc_html( self::rotulo_mes( $m, false ) ) . '</th>';
@@ -623,13 +632,13 @@ class Carteiraok_Painel {
 				$tem = ! empty( $g['filhos'] );
 				$h  .= '<tr class="cok-g-grupo' . ( $tem ? ' cok-abre' : '' ) . '" data-grupo="' . esc_attr( $tipo . $gid ) . '"><th>' . ( $tem ? '<span class="cok-seta">▸</span> ' : '' ) . esc_html( $g['nome'] ) . '</th>';
 				foreach ( $gr['meses'] as $m ) {
-					$h .= '<td>' . self::curto( $g['meses'][ $m ] ) . '</td>';
+					$h .= self::celula( $tipo, $gid, $m, $g['meses'][ $m ], $g['nome'] );
 				}
 				$h .= '<td>' . self::curto( array_sum( $g['meses'] ) ) . '</td></tr>';
-				foreach ( $g['filhos'] as $f ) {
+				foreach ( $g['filhos'] as $fid => $f ) {
 					$h .= '<tr class="cok-g-sub" data-pai="' . esc_attr( $tipo . $gid ) . '" hidden><th>' . esc_html( $f['nome'] ) . '</th>';
 					foreach ( $gr['meses'] as $m ) {
-						$h .= '<td>' . self::curto( $f['meses'][ $m ] ) . '</td>';
+						$h .= self::celula( $tipo, $fid, $m, $f['meses'][ $m ], $f['nome'] );
 					}
 					$h .= '<td>' . self::curto( array_sum( $f['meses'] ) ) . '</td></tr>';
 				}
@@ -661,7 +670,42 @@ class Carteiraok_Painel {
 			$h   .= '<td class="' . ( $acc < 0 ? 'cok-neg' : '' ) . '">' . self::curto( $acc ) . '</td>';
 		}
 		$h .= '<td></td></tr>';
-		return $h . '</tbody></table></div>';
+		return $h . '</tbody></table></div>' . self::janela_ano( $cid, $ano, $gr['itens'] );
+	}
+
+	/** Célula da grade que abre a janela de mudar/apagar. */
+	private static function celula( $tipo, $gid, $mes, $centavos, $nome ) {
+		return '<td class="cok-cel" tabindex="0" role="button" data-c="' . esc_attr( $tipo . '|' . (int) $gid . '|' . $mes ) . '" data-g="' . (int) $gid . '" data-nome="' . esc_attr( $nome . ' · ' . self::nome_mes_longo( $mes ) ) . '">' . self::curto( $centavos ) . '</td>';
+	}
+
+	/**
+	 * Janela (dialog) da aba Ano: a lista de lançamentos da célula tocada, cada um com valor para mudar e Apagar.
+	 * Os dados vão num JSON da própria página (só desta carteira); os formulários usam as ações "valor" e "apagar".
+	 */
+	private static function janela_ano( $cid, $ano, $itens ) {
+		$dados = array();
+		foreach ( $itens as $k => $ls ) {
+			foreach ( $ls as $l ) {
+				$dados[ $k ][] = array(
+					'id'  => (int) $l->id,
+					'd'   => $l->descricao ? $l->descricao : 'Lançamento',
+					'dt'  => gmdate( 'd/m', strtotime( $l->data ) ),
+					'v'   => number_format( $l->valor_centavos / 100, 2, ',', '.' ),
+					'p'   => 'previsto' === $l->status ? 1 : 0,
+					'pc'  => $l->parcelas ? (int) $l->parcela . '/' . (int) $l->parcelas : '',
+					'cp'  => $l->compra_id ? 1 : 0,
+					'fx'  => ( $l->recorrente_id && (int) $l->fixa_ativa && ! ( (float) $l->fixa_pct > 0 ) ) ? 1 : 0,
+					'pct' => ( (float) $l->fixa_pct > 0 && 'fixa' === $l->origem ) ? rtrim( rtrim( number_format( (float) $l->fixa_pct, 2, ',', '' ), '0' ), ',' ) : '',
+				);
+			}
+		}
+		$h  = '<script type="application/json" id="cok-ano-itens">' . wp_json_encode( $dados, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE ) . '</script>';
+		$h .= '<dialog class="cok-janela" id="cok-janela-ano" data-acao="' . esc_url( admin_url( 'admin-post.php' ) ) . '" data-ano="' . (int) $ano . '"'
+			. ' data-n-valor="' . esc_attr( wp_create_nonce( 'carteiraok_valor' ) ) . '" data-n-apagar="' . esc_attr( wp_create_nonce( 'carteiraok_apagar' ) ) . '"'
+			. ' data-editar="' . esc_url( self::url( array( 'aba' => 'editar' ) ) ) . '" data-lancar="' . esc_url( self::url( array( 'aba' => 'lancar' ) ) ) . '">'
+			. '<div class="cok-janela-topo"><strong class="cok-janela-titulo"></strong><button type="button" class="cok-janela-fechar" aria-label="Fechar">×</button></div>'
+			. '<div class="cok-janela-corpo"></div></dialog>';
+		return $h;
 	}
 
 	/* ---------------- Aba Cartões ---------------- */
@@ -805,7 +849,11 @@ class Carteiraok_Painel {
 		$sub     = 'Dia ' . (int) $f->dia . ' · ' . self::texto_frequencia( $f ) . ( $meio ? ' · ' . ( $entrada ? 'cai no ' : '' ) . $meio->apelido : '' );
 		$h  = '<div class="cok-card-meio">';
 		$h .= '<div class="cok-card-topo"><span class="cok-card-icone' . ( $meio && Carteiraok_Logos::url( $meio ) ? ' cok-com-logo' : '' ) . '" aria-hidden="true">' . $icone . '</span><div><strong class="cok-card-nome">' . esc_html( $f->descricao ) . '</strong><span class="cok-card-sub">' . esc_html( $sub ) . '</span></div></div>';
-		$h .= '<div class="cok-card-valor' . ( $entrada ? ' cok-pos' : '' ) . '">' . ( $f->valor_variavel ? '<small>~</small>' : '' ) . self::m( $f->valor_centavos ) . '</div>';
+		if ( (float) $f->percentual > 0 ) {
+			$h .= '<div class="cok-card-valor">' . esc_html( rtrim( rtrim( number_format( (float) $f->percentual, 2, ',', '' ), '0' ), ',' ) ) . '% <small>das entradas</small></div>';
+		} else {
+			$h .= '<div class="cok-card-valor' . ( $entrada ? ' cok-pos' : '' ) . '">' . ( $f->valor_variavel ? '<small>~</small>' : '' ) . self::m( $f->valor_centavos ) . '</div>';
+		}
 		$tags = '<span class="cok-card-tags">' . ( $f->automatico ? '<span class="cok-tag cok-tag-auto">entra sozinho</span>' : '<span class="cok-tag">eu confirmo</span>' ) . ( $f->valor_variavel ? ' <span class="cok-tag">valor varia</span>' : '' ) . ( $f->fim ? ' <span class="cok-tag">até ' . esc_html( gmdate( 'm/Y', strtotime( $f->fim ) ) ) . '</span>' : '' ) . '</span>';
 		$h .= '<div class="cok-card-acoes">' . $tags . '<details><summary>Editar</summary>' . self::form_fixa( $cid, $f, $f->tipo ) . '</details>';
 		$h .= self::form_inicio( 'desligar_fixa', 'cok-card-apagar' ) . '<input type="hidden" name="id" value="' . (int) $f->id . '"><button data-confirma="Parar de repetir ' . esc_attr( $f->descricao ) . '? O que já entrou ou foi pago continua.">Parar</button></form>';
@@ -846,10 +894,21 @@ class Carteiraok_Painel {
 				$h .= '<button type="button" class="cok-chip" data-nome="' . esc_attr( $a[0] ) . '" data-freq="' . esc_attr( $a[1] ) . '" data-mes="' . esc_attr( $a[2] ) . '">' . esc_html( $a[0] ) . '</button>';
 			}
 			$h .= '</div>';
+			$h .= '<div class="cok-atalhos" data-so-tipo="saida"><span class="cok-rotulo">Atalhos</span>';
+			foreach ( array( array( 'Dízimo', 'mensal', '', '10' ), array( 'Aluguel', 'mensal', '', '' ), array( 'Energia', 'mensal', '', '' ), array( 'Água', 'mensal', '', '' ), array( 'Internet', 'mensal', '', '' ), array( 'Escola', 'mensal', '', '' ), array( 'IPVA', 'anual', '', '' ) ) as $a ) {
+				$h .= '<button type="button" class="cok-chip" data-nome="' . esc_attr( $a[0] ) . '" data-freq="' . esc_attr( $a[1] ) . '" data-mes="' . esc_attr( $a[2] ) . '" data-pct="' . esc_attr( $a[3] ) . '">' . esc_html( $a[0] ) . ( $a[3] ? ' (' . esc_html( $a[3] ) . '%)' : '' ) . '</button>';
+			}
+			$h .= '</div>';
 		}
+		$pct = $f && (float) $f->percentual > 0 ? (float) $f->percentual : 0;
 		$h .= '<label>Nome <input type="text" name="descricao" required maxlength="120" value="' . esc_attr( $v( 'descricao' ) ) . '" placeholder="ex.: Salário Roni, Energia"></label>';
-		$h .= '<label>Valor <input type="text" name="valor" inputmode="decimal" required value="' . ( $f ? esc_attr( number_format( $f->valor_centavos / 100, 2, ',', '.' ) ) : '' ) . '" placeholder="0,00"></label>';
-		$h .= '<label class="cok-check"><input type="checkbox" name="valor_variavel" value="1"' . checked( (int) $v( 'valor_variavel', 0 ), 1, false ) . '> O valor muda (o valor acima é uma estimativa)</label>';
+		$h .= '<fieldset class="cok-escolha cok-modo" data-so-tipo="saida investimento"><legend>Como é o valor</legend>'
+			. '<label class="cok-check"><input type="radio" name="modo" value="fixo"' . checked( $pct > 0, false, false ) . '> <span><strong>Valor em reais</strong></span></label>'
+			. '<label class="cok-check"><input type="radio" name="modo" value="percentual"' . checked( $pct > 0, true, false ) . '> <span><strong>% de tudo que entrou no mês</strong> — ex.: dízimo, 10%</span></label></fieldset>';
+		$h .= '<label class="cok-so-pct">% das entradas do mês <input type="text" name="percentual" inputmode="decimal" maxlength="6" value="' . ( $pct ? esc_attr( rtrim( rtrim( number_format( $pct, 2, ',', '' ), '0' ), ',' ) ) : '' ) . '" placeholder="10"></label>';
+		$h .= '<p class="cok-nota cok-so-pct">Todo mês o valor é calculado sobre as entradas daquele mês (as recebidas e as previstas) e acompanha quando elas mudam, até você marcar como pago.</p>';
+		$h .= '<label class="cok-so-fixo">Valor <input type="text" name="valor" inputmode="decimal" required value="' . ( $f && ! $pct ? esc_attr( number_format( $f->valor_centavos / 100, 2, ',', '.' ) ) : '' ) . '" placeholder="0,00"></label>';
+		$h .= '<label class="cok-check cok-so-fixo"><input type="checkbox" name="valor_variavel" value="1"' . checked( (int) $v( 'valor_variavel', 0 ), 1, false ) . '> O valor muda (o valor acima é uma estimativa)</label>';
 		$h .= '<label>Repete ' . self::select_frequencia( $v( 'frequencia', 'mensal' ) ) . '</label>';
 		$h .= '<label><span data-so-tipo="entrada">Dia que cai na conta</span><span data-so-tipo="saida investimento">Dia do vencimento</span> <input type="number" name="dia" min="1" max="31" required value="' . (int) $v( 'dia', 5 ) . '"></label>';
 		$h .= '<label><span data-so-tipo="entrada">Primeiro mês (no anual, o mês em que cai)</span><span data-so-tipo="saida investimento">A partir de</span> <input type="month" name="inicio" value="' . esc_attr( $f ? substr( $f->inicio, 0, 7 ) : Carteiraok_Util::agora( 'Y-m' ) ) . '"></label>';
@@ -1074,6 +1133,15 @@ class Carteiraok_Painel {
 
 	/* ---------------- Ações ---------------- */
 
+	/** Para onde voltar: aba Ano (quando veio de lá) ou o mês. */
+	private static function destino( $p, $volta ) {
+		$ano = isset( $p['volta_ano'] ) ? (int) $p['volta_ano'] : 0;
+		if ( $ano >= 2000 && $ano <= 2100 ) {
+			return array( 'aba' => 'ano', 'ano' => $ano );
+		}
+		return array( 'aba' => 'mes', 'mes' => $volta );
+	}
+
 	private static function voltar( $args ) {
 		wp_safe_redirect( self::url( $args ) );
 		exit;
@@ -1189,7 +1257,20 @@ class Carteiraok_Painel {
 
 			case 'apagar':
 				Carteiraok_Lancamentos::apagar( $cid, (int) ( $p['id'] ?? 0 ), ! empty( $p['todas'] ) );
-				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'apagado' ) );
+				self::voltar( self::destino( $p, $volta ) + array( 'ok' => 'apagado' ) );
+				break;
+
+			case 'valor': // aba Ano: muda só o valor
+				$r = Carteiraok_Lancamentos::mudar_valor( $cid, (int) ( $p['id'] ?? 0 ), (string) ( $p['valor'] ?? '' ) );
+				if ( is_wp_error( $r ) ) {
+					$c = strtolower( wp_generate_password( 10, false, false ) );
+					set_transient( 'carteiraok_msg_' . $c, $r->get_error_message(), 5 * MINUTE_IN_SECONDS );
+					self::voltar( self::destino( $p, $volta ) + array( 'erro' => $c ) );
+				}
+				if ( 'diante' === ( $p['alcance'] ?? '' ) ) {
+					Carteiraok_Lancamentos::valor_em_diante( $cid, (int) ( $p['id'] ?? 0 ), (string) ( $p['valor'] ?? '' ) );
+				}
+				self::voltar( self::destino( $p, $volta ) + array( 'ok' => 'salvo' ) );
 				break;
 
 			case 'confirmar':

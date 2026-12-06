@@ -295,3 +295,22 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-alcance-mini { display: inline-flex; flex-wrap: wrap; gap: .2rem .6rem; font-size: .8rem; color: var(--cok-suave); margin: 0 .3rem; }
 .cok-alcance-mini label { display: inline-flex; gap: .25rem; align-items: center; }
 .cok-alcance-mini[hidden] { display: none; }
+
+/* Aba Ano: tocar num valor abre a janela de mudar/apagar (0.14.0). */
+.cok-grade td.cok-cel { cursor: pointer; }
+.cok-grade td.cok-cel:hover, .cok-grade td.cok-cel:focus-visible { background: var(--cok-azul-claro); color: var(--cok-azul); outline: none; }
+.cok-janela { border: 0; border-radius: 18px; padding: 0; width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 48px); box-shadow: 0 20px 60px rgba(15, 23, 42, .25); color: var(--cok-tinta); }
+.cok-janela::backdrop { background: rgba(15, 23, 42, .45); }
+.cok-janela-topo { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .9rem 1rem; border-bottom: 1px solid var(--cok-linha); position: sticky; top: 0; background: #fff; }
+.cok-janela-fechar { border: 0; background: none; font-size: 1.6rem; line-height: 1; cursor: pointer; color: var(--cok-suave); padding: 0 .25rem; }
+.cok-janela-corpo { padding: .8rem 1rem 1rem; }
+.cok-janela-lista { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; gap: .6rem; }
+.cok-janela-item { border: 1px solid var(--cok-linha); border-radius: 14px; padding: .7rem .8rem; display: grid; gap: .5rem; }
+.cok-janela-item.cok-previsto { border-style: dashed; }
+.cok-janela-desc strong { display: block; }
+.cok-janela-desc small { color: var(--cok-suave); }
+.cok-janela-valor { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.cok-janela-valor input[name="valor"] { width: 9rem; font-size: 1rem; padding: .45rem .6rem; border: 1px solid var(--cok-linha); border-radius: 10px; }
+.cok-janela-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.cok-janela-lancar { display: block; text-align: center; }
+.cok-janela-valor button.cok-mini { background: var(--cok-azul); color: #fff; border-color: var(--cok-azul); font-weight: 600; }

@@ -15,8 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CARTEIRAOK_VERSION', '0.13.0' );
-define( 'CARTEIRAOK_DB_VERSION', '8' );
+define( 'CARTEIRAOK_VERSION', '0.14.0' );
+define( 'CARTEIRAOK_DB_VERSION', '9' );
 define( 'CARTEIRAOK_FILE', __FILE__ );
 define( 'CARTEIRAOK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CARTEIRAOK_URL', plugin_dir_url( __FILE__ ) );

@@ -83,6 +83,8 @@ Controle financeiro **do dono de pequeno negócio** (empreendedor, MEI, comercia
 - `recorrentes.frequencia` (mensal, bimestral, trimestral, semestral, anual; o mês de `inicio` é a primeira vez) e `recorrentes.automatico` (1 = no dia entra confirmado sozinho).
 - `Lancamentos::gerar_fixas()` roda ao abrir o painel e termina com `confirmar_automaticas()`, que confirma as previstas automáticas cujo dia chegou. Não há cron: se ninguém abrir o painel, a confirmação acontece na próxima abertura (o saldo só aparece no painel).
 - 13º = duas entradas anuais (nov e dez), atalhos na tela.
+- Fixa em % das entradas (0.14.0, dízimo): `recorrentes.percentual` (DB 9). Não passa pelo laço normal de `gerar_fixas`; `recalcular_percentuais()` cria/muda/apaga a previsão de cada mês conforme a soma das entradas do mês (recebidas + previstas). Só mexe em linha `previsto` com `origem = 'fixa'`: pagar ou mudar o valor à mão (vira `origem = 'manual'`) congela. Fixa em % não oferece "deste mês em diante" (`de_fixa_ativa` devolve falso).
+- Aba Ano (0.14.0): cada célula de grupo/subgrupo abre um `<dialog>` com os lançamentos dela (JSON `#cok-ano-itens` montado por `grade_ano()['itens']`, chave `tipo|grupo|mês`); ações `valor` (só o valor, com alcance) e `apagar`, que voltam para o Ano por `volta_ano`. "+ Lançar aqui" abre Lançar com `tipo`, `grupo` e `data` na URL.
 
 ## Como trabalhar neste projeto
 

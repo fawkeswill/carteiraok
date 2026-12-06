@@ -165,6 +165,9 @@ class Carteiraok_Lancamentos {
 			$wpdb->update( self::t( 'lancamentos' ), array( 'valor_centavos' => $valor ), array( 'id' => (int) $id ) );
 			return true;
 		}
+		if ( $valor !== (int) $l->valor_centavos && self::percentual_da_fixa( $carteira_id, $l ) > 0 ) {
+			$comum['origem'] = 'manual'; // dízimo com valor à mão: para de acompanhar as entradas
+		}
 		$data = self::data_valida( $d['data'] ?? '' ) ? $d['data'] : $l->data;
 		$tipo = in_array( $d['tipo'] ?? '', self::TIPOS, true ) ? $d['tipo'] : $l->tipo;
 		$meio_id = Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'] ?? 0, $carteira_id );
@@ -208,11 +211,23 @@ class Carteiraok_Lancamentos {
 		if ( '' === $desc ) {
 			return new WP_Error( 'descricao', 'Dê um nome (ex.: Salário, Energia).' );
 		}
+		$tipo = in_array( $d['tipo'] ?? '', self::TIPOS, true ) ? $d['tipo'] : 'saida';
+		// Dízimo e parecidos: a conta é um % de tudo que entrou no mês (só saída e investimento).
+		$pct = null;
+		if ( 'percentual' === ( $d['modo'] ?? '' ) && 'entrada' !== $tipo ) {
+			$pct = (float) str_replace( ',', '.', preg_replace( '/[^0-9,.]/', '', (string) ( $d['percentual'] ?? '' ) ) );
+			if ( $pct <= 0 || $pct > 100 ) {
+				return new WP_Error( 'percentual', 'Informe o % das entradas (ex.: 10 para o dízimo).' );
+			}
+			$pct   = round( $pct, 2 );
+			$valor = 0;
+		}
 		$linha = array(
 			'carteira_id'    => (int) $carteira_id,
 			'descricao'      => $desc,
-			'tipo'           => in_array( $d['tipo'] ?? '', self::TIPOS, true ) ? $d['tipo'] : 'saida',
+			'tipo'           => $tipo,
 			'valor_centavos' => $valor,
+			'percentual'     => $pct,
 			'valor_variavel' => ! empty( $d['valor_variavel'] ) ? 1 : 0,
 			'dia'            => max( 1, min( 31, (int) ( $d['dia'] ?? 10 ) ) ),
 			'frequencia'     => isset( self::FREQUENCIAS[ $d['frequencia'] ?? '' ] ) ? $d['frequencia'] : 'mensal',
@@ -328,7 +343,8 @@ class Carteiraok_Lancamentos {
 	/** O lançamento veio de uma fixa que ainda está valendo? */
 	public static function de_fixa_ativa( $carteira_id, $l ) {
 		global $wpdb;
-		return $l && $l->recorrente_id && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT ativo FROM ' . self::t( 'recorrentes' ) . ' WHERE id = %d AND carteira_id = %d', $l->recorrente_id, $carteira_id ) );
+		// Fixa em % (dízimo) não tem "valor da fixa" para mudar daqui pra frente.
+		return $l && $l->recorrente_id && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT ativo FROM ' . self::t( 'recorrentes' ) . ' WHERE id = %d AND carteira_id = %d AND ( percentual IS NULL OR percentual = 0 )', $l->recorrente_id, $carteira_id ) );
 	}
 
 	public static function desligar_fixa( $carteira_id, $id ) {
@@ -365,6 +381,9 @@ class Carteiraok_Lancamentos {
 			$limite = min( $ate, Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), 120 ) );
 		}
 		foreach ( self::fixas( $carteira_id ) as $f ) {
+			if ( (float) $f->percentual > 0 ) {
+				continue; // calculada sobre as entradas: ver recalcular_percentuais()
+			}
 			$mes = $f->gerado_ate ? Carteiraok_Util::somar_meses( $f->gerado_ate, 1 ) : $f->inicio;
 			// Nunca gera mais de 3 meses para trás (conta cadastrada com início antigo).
 			$min = Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), -3 );
@@ -409,7 +428,115 @@ class Carteiraok_Lancamentos {
 				$wpdb->update( self::t( 'recorrentes' ), array( 'gerado_ate' => $ultimo ), array( 'id' => (int) $f->id ) );
 			}
 		}
+		self::recalcular_percentuais( $carteira_id, $limite );
 		self::confirmar_automaticas( $carteira_id );
+	}
+
+	/**
+	 * Fixas em % das entradas (dízimo): em cada mês, valor = % de todas as entradas daquele mês
+	 * (recebidas e previstas). Enquanto o mês está previsto, acompanha as entradas: cria quando
+	 * aparece entrada, muda quando ela muda e some se não sobrar entrada. Pago (confirmado) ou
+	 * valor mudado à mão (origem 'manual') não mexe mais.
+	 */
+	public static function recalcular_percentuais( $carteira_id, $limite ) {
+		global $wpdb;
+		$min = Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), -3 );
+		foreach ( self::fixas( $carteira_id ) as $f ) {
+			$pct = (float) $f->percentual;
+			if ( $pct <= 0 ) {
+				continue;
+			}
+			$de  = max( $f->inicio, $min );
+			$ate = $f->fim ? min( $f->fim, $limite ) : $limite;
+			if ( $de > $ate ) {
+				continue;
+			}
+			$entradas = array();
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare(
+				'SELECT competencia, SUM(valor_centavos) AS total FROM ' . self::t( 'lancamentos' ) . " WHERE carteira_id = %d AND tipo = 'entrada' AND competencia BETWEEN %s AND %s GROUP BY competencia",
+				$carteira_id, $de, $ate
+			) ) as $e ) {
+				$entradas[ $e->competencia ] = (int) $e->total;
+			}
+			$tem = array();
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare(
+				'SELECT id, competencia, status, origem, valor_centavos FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND competencia BETWEEN %s AND %s',
+				$carteira_id, $f->id, $de, $ate
+			) ) as $l ) {
+				$tem[ $l->competencia ] = $l;
+			}
+			$passo = self::FREQUENCIAS[ $f->frequencia ?? 'mensal' ] ?? 1;
+			for ( $mes = $de; $mes <= $ate; $mes = Carteiraok_Util::somar_meses( $mes, 1 ) ) {
+				if ( $passo > 1 && 0 !== self::meses_entre( $f->inicio, $mes ) % $passo ) {
+					continue;
+				}
+				$v = (int) round( ( $entradas[ $mes ] ?? 0 ) * $pct / 100 );
+				$l = $tem[ $mes ] ?? null;
+				if ( $l ) {
+					if ( 'previsto' !== $l->status || 'fixa' !== $l->origem ) {
+						continue;
+					}
+					if ( $v <= 0 ) {
+						$wpdb->delete( self::t( 'lancamentos' ), array( 'id' => (int) $l->id, 'carteira_id' => (int) $carteira_id ) );
+					} elseif ( $v !== (int) $l->valor_centavos ) {
+						$wpdb->update( self::t( 'lancamentos' ), array( 'valor_centavos' => $v, 'atualizado_em' => Carteiraok_Util::agora() ), array( 'id' => (int) $l->id ) );
+					}
+					continue;
+				}
+				if ( $v <= 0 ) {
+					continue;
+				}
+				$dias = (int) gmdate( 't', strtotime( $mes ) );
+				$data = substr( $mes, 0, 8 ) . str_pad( (string) min( (int) $f->dia, $dias ), 2, '0', STR_PAD_LEFT );
+				self::gravar( $carteira_id, array(
+					'tipo'              => $f->tipo,
+					'data'              => $data,
+					'competencia'       => $mes,
+					'valor'             => $v,
+					'valor_em_centavos' => true,
+					'descricao'         => $f->descricao,
+					'grupo_id'          => $f->grupo_id,
+					'titular_id'        => $f->titular_id,
+					'meio_id'           => $f->meio_id,
+					'recorrente_id'     => $f->id,
+					'origem'            => 'fixa',
+					'status'            => ! empty( $f->automatico ) && $data <= Carteiraok_Util::agora( 'Y-m-d' ) ? 'confirmado' : 'previsto',
+				) );
+			}
+		}
+	}
+
+	/** % da fixa de um lançamento (0 se não for fixa em %). */
+	public static function percentual_da_fixa( $carteira_id, $l ) {
+		global $wpdb;
+		if ( ! $l || ! $l->recorrente_id ) {
+			return 0.0;
+		}
+		return (float) $wpdb->get_var( $wpdb->prepare( 'SELECT percentual FROM ' . self::t( 'recorrentes' ) . ' WHERE id = %d AND carteira_id = %d', $l->recorrente_id, $carteira_id ) );
+	}
+
+	/**
+	 * Só o valor de um lançamento (aba Ano). Numa fixa em %, valor mudado à mão para de acompanhar as entradas.
+	 */
+	public static function mudar_valor( $carteira_id, $id, $valor ) {
+		global $wpdb;
+		$l = self::um( $carteira_id, $id );
+		$c = abs( Carteiraok_Util::para_centavos( $valor ) );
+		if ( ! $l ) {
+			return new WP_Error( 'id', 'Lançamento não encontrado.' );
+		}
+		if ( $c <= 0 ) {
+			return new WP_Error( 'valor', 'Informe o valor. Para tirar, use Apagar.' );
+		}
+		if ( $c === (int) $l->valor_centavos ) {
+			return true;
+		}
+		$dados = array( 'valor_centavos' => $c, 'atualizado_em' => Carteiraok_Util::agora() );
+		if ( self::percentual_da_fixa( $carteira_id, $l ) > 0 ) {
+			$dados['origem'] = 'manual';
+		}
+		$wpdb->update( self::t( 'lancamentos' ), $dados, array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+		return true;
 	}
 
 	/** Fixas automáticas: confirma as previstas cujo dia já chegou (roda ao abrir o painel). */
@@ -436,8 +563,9 @@ class Carteiraok_Lancamentos {
 	public static function do_mes( $carteira_id, $mes ) {
 		global $wpdb;
 		return $wpdb->get_results( $wpdb->prepare(
-			'SELECT l.*, g.nome AS grupo, gp.nome AS grupo_pai, t.nome AS titular, t.tipo AS titular_tipo, m.apelido AS meio, m.tipo AS meio_tipo
+			'SELECT l.*, g.nome AS grupo, gp.nome AS grupo_pai, t.nome AS titular, t.tipo AS titular_tipo, m.apelido AS meio, m.tipo AS meio_tipo, r.percentual AS fixa_pct
 			 FROM ' . self::t( 'lancamentos' ) . ' l
+			 LEFT JOIN ' . self::t( 'recorrentes' ) . ' r ON r.id = l.recorrente_id
 			 LEFT JOIN ' . self::t( 'grupos' ) . ' g ON g.id = l.grupo_id
 			 LEFT JOIN ' . self::t( 'grupos' ) . ' gp ON gp.id = g.pai_id
 			 LEFT JOIN ' . self::t( 'titulares' ) . ' t ON t.id = l.titular_id
@@ -548,7 +676,33 @@ class Carteiraok_Lancamentos {
 				}
 			}
 		}
-		return array( 'meses' => $meses, 'linhas' => $linhas, 'totais' => $totais );
+		// Lançamentos de cada célula (para tocar e mudar o valor ou apagar na própria grade).
+		// Chave "tipo|grupo|mês"; quem está num subgrupo aparece também na linha do grupo pai.
+		$itens = array();
+		$todos = $wpdb->get_results( $wpdb->prepare(
+			'SELECT l.id, l.tipo, l.grupo_id, l.competencia, l.data, l.descricao, l.valor_centavos, l.status, l.compra_id, l.parcela, l.parcelas, l.recorrente_id, l.origem, r.ativo AS fixa_ativa, r.percentual AS fixa_pct
+			 FROM ' . self::t( 'lancamentos' ) . ' l LEFT JOIN ' . self::t( 'recorrentes' ) . ' r ON r.id = l.recorrente_id
+			 WHERE l.carteira_id = %d AND l.competencia BETWEEN %s AND %s ORDER BY l.data, l.id',
+			$carteira_id,
+			$meses[0],
+			$meses[11]
+		) );
+		foreach ( $todos as $l ) {
+			$gid = (int) $l->grupo_id;
+			$chaves = array();
+			if ( isset( $filho_de[ $gid ] ) && isset( $linhas[ $l->tipo ][ $filho_de[ $gid ] ] ) ) {
+				$chaves[] = $l->tipo . '|' . $filho_de[ $gid ] . '|' . $l->competencia;
+				$chaves[] = $l->tipo . '|' . $gid . '|' . $l->competencia;
+			} elseif ( isset( $linhas[ $l->tipo ][ $gid ] ) ) {
+				$chaves[] = $l->tipo . '|' . $gid . '|' . $l->competencia;
+			} else {
+				$chaves[] = $l->tipo . '|0|' . $l->competencia;
+			}
+			foreach ( $chaves as $k ) {
+				$itens[ $k ][] = $l;
+			}
+		}
+		return array( 'meses' => $meses, 'linhas' => $linhas, 'totais' => $totais, 'itens' => $itens );
 	}
 
 	/**

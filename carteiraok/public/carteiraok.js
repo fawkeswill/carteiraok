@@ -144,6 +144,18 @@
 				form.querySelectorAll( '.cok-chip' ).forEach( function ( x ) {
 					x.classList.toggle( 'cok-chip-on', x === b );
 				} );
+				// Dízimo: valor em % das entradas.
+				var pct = b.getAttribute( 'data-pct' );
+				var radio = form.querySelector( 'input[name="modo"][value="' + ( pct ? 'percentual' : 'fixo' ) + '"]' );
+				if ( radio ) {
+					radio.checked = true;
+					radio.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+				}
+				var campoPct = form.querySelector( 'input[name="percentual"]' );
+				if ( pct && campoPct ) {
+					campoPct.value = pct;
+					return;
+				}
 				var valor = form.querySelector( 'input[name="valor"]' );
 				if ( valor ) {
 					valor.focus();
@@ -162,11 +174,39 @@
 			verRepete();
 		}
 
+		// Fixa: valor em reais ou % das entradas do mês (dízimo). Entrada é sempre em reais.
+		function verModo() {
+			var escolhido = form.querySelector( 'input[name="modo"]:checked' );
+			if ( ! escolhido ) {
+				return;
+			}
+			var tipo = form.querySelector( 'input[name="tipo"]:checked' );
+			var pct = escolhido.value === 'percentual' && ! ( tipo && tipo.value === 'entrada' );
+			form.querySelectorAll( '.cok-so-pct' ).forEach( function ( el ) {
+				el.hidden = ! pct;
+			} );
+			form.querySelectorAll( '.cok-so-fixo' ).forEach( function ( el ) {
+				el.hidden = pct;
+			} );
+			var v = form.querySelector( 'input[name="valor"]' );
+			var p = form.querySelector( 'input[name="percentual"]' );
+			if ( v ) {
+				v.required = ! pct;
+			}
+			if ( p ) {
+				p.required = pct;
+			}
+		}
+		form.querySelectorAll( 'input[name="modo"]' ).forEach( function ( r ) {
+			r.addEventListener( 'change', verModo );
+		} );
+
 		form.querySelectorAll( 'input[name="tipo"]' ).forEach( function ( r ) {
 			r.addEventListener( 'change', function () {
 				verTipo();
 				filtrarGrupos();
 				verCad();
+				verModo();
 			} );
 		} );
 		if ( meios ) {
@@ -176,6 +216,7 @@
 		verCartao();
 		verCad();
 		verTipo();
+		verModo();
 	} );
 
 	// Escolher o banco na lista preenche o apelido, se ainda estiver vazio.
@@ -570,5 +611,156 @@
 		}
 		valor.addEventListener( 'input', ver );
 		ver();
+	} );
+} )();
+
+/* Aba Ano: tocar num valor abre a lista do que está nele, para mudar o valor ou apagar. */
+( function () {
+	'use strict';
+	var janela = document.getElementById( 'cok-janela-ano' );
+	var fonte = document.getElementById( 'cok-ano-itens' );
+	if ( ! janela || ! fonte ) {
+		return;
+	}
+	var itens = {};
+	try {
+		itens = JSON.parse( fonte.textContent ) || {};
+	} catch ( e ) {}
+	var corpo = janela.querySelector( '.cok-janela-corpo' );
+	var titulo = janela.querySelector( '.cok-janela-titulo' );
+
+	function el( tag, attrs, texto ) {
+		var e = document.createElement( tag );
+		Object.keys( attrs || {} ).forEach( function ( k ) {
+			e.setAttribute( k, attrs[ k ] );
+		} );
+		if ( texto ) {
+			e.textContent = texto;
+		}
+		return e;
+	}
+	function formulario( faz, id ) {
+		var f = el( 'form', { method: 'post', action: janela.getAttribute( 'data-acao' ), 'class': 'cok-inline' } );
+		f.appendChild( el( 'input', { type: 'hidden', name: 'action', value: 'carteiraok_acao' } ) );
+		f.appendChild( el( 'input', { type: 'hidden', name: 'faz', value: faz } ) );
+		f.appendChild( el( 'input', { type: 'hidden', name: '_cok', value: janela.getAttribute( 'data-n-' + faz ) } ) );
+		f.appendChild( el( 'input', { type: 'hidden', name: 'id', value: String( id ) } ) );
+		f.appendChild( el( 'input', { type: 'hidden', name: 'volta_ano', value: janela.getAttribute( 'data-ano' ) } ) );
+		return f;
+	}
+	function linha( l ) {
+		var li = el( 'li', { 'class': 'cok-janela-item' + ( l.p ? ' cok-previsto' : '' ) } );
+		var topo = el( 'div', { 'class': 'cok-janela-desc' } );
+		topo.appendChild( el( 'strong', {}, l.d ) );
+		var det = [ l.dt ];
+		if ( l.pc ) {
+			det.push( 'parcela ' + l.pc );
+		}
+		if ( l.p ) {
+			det.push( 'previsto' );
+		}
+		if ( l.pct ) {
+			det.push( l.pct + '% das entradas' );
+		}
+		topo.appendChild( el( 'small', {}, det.join( ' · ' ) ) );
+		li.appendChild( topo );
+
+		var fv = formulario( 'valor', l.id );
+		fv.classList.add( 'cok-janela-valor' );
+		var campo = el( 'input', { type: 'text', name: 'valor', inputmode: 'decimal', value: l.v, 'aria-label': 'Valor de ' + l.d, required: 'required' } );
+		fv.appendChild( campo );
+		var alc = null;
+		if ( l.fx ) {
+			alc = el( 'span', { 'class': 'cok-alcance-mini' } );
+			alc.hidden = true;
+			[ [ 'este', 'só este mês' ], [ 'diante', 'daqui pra frente' ] ].forEach( function ( o, i ) {
+				var lb = el( 'label' );
+				var r = el( 'input', { type: 'radio', name: 'alcance', value: o[ 0 ] } );
+				r.checked = i === 0;
+				lb.appendChild( r );
+				lb.appendChild( document.createTextNode( ' ' + o[ 1 ] ) );
+				alc.appendChild( lb );
+			} );
+		}
+		var salvar = el( 'button', { 'class': 'cok-mini' }, 'Salvar' );
+		salvar.hidden = true;
+		campo.addEventListener( 'input', function () {
+			var mudou = campo.value.trim() !== '' && campo.value.trim() !== l.v;
+			salvar.hidden = ! mudou;
+			if ( alc ) {
+				alc.hidden = ! mudou;
+			}
+		} );
+		if ( alc ) {
+			fv.appendChild( alc );
+		}
+		fv.appendChild( salvar );
+		li.appendChild( fv );
+
+		var acoes = el( 'div', { 'class': 'cok-janela-acoes' } );
+		var fa = formulario( 'apagar', l.id );
+		if ( l.cp ) {
+			var lt = el( 'label', { 'class': 'cok-check-mini' } );
+			lt.appendChild( el( 'input', { type: 'checkbox', name: 'todas', value: '1' } ) );
+			lt.appendChild( document.createTextNode( ' todas as parcelas' ) );
+			fa.appendChild( lt );
+		}
+		fa.appendChild( el( 'button', { 'class': 'cok-mini cok-perigo', 'data-confirma': 'Apagar ' + l.d + '?' }, 'Apagar' ) );
+		acoes.appendChild( fa );
+		var ed = janela.getAttribute( 'data-editar' );
+		acoes.appendChild( el( 'a', { 'class': 'cok-mini', href: ed + ( ed.indexOf( '?' ) < 0 ? '?' : '&' ) + 'id=' + l.id }, 'Editar tudo' ) );
+		li.appendChild( acoes );
+		return li;
+	}
+	function abrir( td ) {
+		var chave = td.getAttribute( 'data-c' );
+		var partes = chave.split( '|' );
+		var lista = itens[ chave ] || [];
+		titulo.textContent = td.getAttribute( 'data-nome' );
+		corpo.innerHTML = '';
+		if ( lista.length ) {
+			var ul = el( 'ul', { 'class': 'cok-janela-lista' } );
+			lista.forEach( function ( l ) {
+				ul.appendChild( linha( l ) );
+			} );
+			corpo.appendChild( ul );
+		} else {
+			corpo.appendChild( el( 'p', { 'class': 'cok-nota' }, 'Nada lançado aqui.' ) );
+		}
+		// Lançar mais neste grupo e mês (dia 1, ou hoje se for o mês atual).
+		var hoje = new Date();
+		var mesAtual = hoje.getFullYear() + '-' + ( hoje.getMonth() < 9 ? '0' : '' ) + ( hoje.getMonth() + 1 );
+		var data = partes[ 2 ].slice( 0, 7 ) === mesAtual ? mesAtual + '-' + ( hoje.getDate() < 10 ? '0' : '' ) + hoje.getDate() : partes[ 2 ];
+		var la = janela.getAttribute( 'data-lancar' );
+		corpo.appendChild( el( 'a', {
+			'class': 'cok-botao cok-claro cok-janela-lancar',
+			href: la + ( la.indexOf( '?' ) < 0 ? '?' : '&' ) + 'tipo=' + partes[ 0 ] + '&grupo=' + partes[ 1 ] + '&data=' + data
+		}, '+ Lançar aqui' ) );
+		if ( janela.showModal ) {
+			janela.showModal();
+		} else {
+			janela.setAttribute( 'open', '' );
+		}
+	}
+	document.addEventListener( 'click', function ( ev ) {
+		var td = ev.target.closest( 'td.cok-cel' );
+		if ( td ) {
+			abrir( td );
+		}
+	} );
+	document.addEventListener( 'keydown', function ( ev ) {
+		if ( ( ev.key === 'Enter' || ev.key === ' ' ) && ev.target.classList && ev.target.classList.contains( 'cok-cel' ) ) {
+			ev.preventDefault();
+			abrir( ev.target );
+		}
+	} );
+	janela.querySelector( '.cok-janela-fechar' ).addEventListener( 'click', function () {
+		janela.close ? janela.close() : janela.removeAttribute( 'open' );
+	} );
+	// Tocar fora da janela fecha.
+	janela.addEventListener( 'click', function ( ev ) {
+		if ( ev.target === janela && janela.close ) {
+			janela.close();
+		}
 	} );
 } )();

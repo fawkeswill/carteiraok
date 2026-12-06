@@ -149,6 +149,7 @@ class Carteiraok_DB {
 			dia TINYINT UNSIGNED NOT NULL DEFAULT 10,
 			frequencia VARCHAR(10) NOT NULL DEFAULT 'mensal',
 			automatico TINYINT(1) NOT NULL DEFAULT 0,
+			percentual DECIMAL(5,2) NULL,
 			grupo_id BIGINT UNSIGNED NULL,
 			titular_id BIGINT UNSIGNED NULL,
 			meio_id BIGINT UNSIGNED NULL,
