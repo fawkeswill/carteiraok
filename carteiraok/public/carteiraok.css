@@ -290,3 +290,8 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 /* Grupo / "de quem é" escolhidos pelo que a pessoa escreveu */
 @keyframes cok-sugerido { from { box-shadow: 0 0 0 3px rgba(10, 60, 240, .35); } to { box-shadow: 0 0 0 3px rgba(10, 60, 240, 0); } }
 .cok-sugerido { animation: cok-sugerido 1.6s ease-out; border-color: var(--cok-azul) !important; }
+
+/* "Só este mês / daqui pra frente" no Pago ✓ */
+.cok-alcance-mini { display: inline-flex; flex-wrap: wrap; gap: .2rem .6rem; font-size: .8rem; color: var(--cok-suave); margin: 0 .3rem; }
+.cok-alcance-mini label { display: inline-flex; gap: .25rem; align-items: center; }
+.cok-alcance-mini[hidden] { display: none; }

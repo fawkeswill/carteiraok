@@ -554,3 +554,21 @@
 		c.setAttribute( 'inputmode', 'numeric' );
 	} );
 } )();
+
+/* Fixa com valor novo: mostra "só este mês / deste mês em diante" quando o valor muda. */
+( function () {
+	'use strict';
+	document.querySelectorAll( 'form' ).forEach( function ( form ) {
+		var escolha = form.querySelector( '.cok-alcance' );
+		var valor = form.querySelector( 'input[name="valor"]' );
+		if ( ! escolha || ! valor ) {
+			return;
+		}
+		var original = valor.getAttribute( 'data-original' ) || '';
+		function ver() {
+			escolha.hidden = valor.value.trim() === '' || valor.value.trim() === original;
+		}
+		valor.addEventListener( 'input', ver );
+		ver();
+	} );
+} )();

@@ -403,7 +403,7 @@ class Carteiraok_Painel {
 			$h .= '<div class="cok-l-valor">' . esc_html( $sinal ) . ' ' . self::m( $l->valor_centavos ) . '</div>';
 			$h .= '<div class="cok-l-acoes">';
 			if ( 'previsto' === $l->status ) {
-				$h .= self::form_inicio( 'confirmar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><input type="text" name="valor" inputmode="decimal" placeholder="valor certo" size="8"><button class="cok-mini">Pago ✓</button></form>';
+				$h .= self::form_inicio( 'confirmar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><input type="text" name="valor" inputmode="decimal" placeholder="valor certo" size="8">' . ( $l->recorrente_id ? '<span class="cok-alcance cok-alcance-mini" hidden><label><input type="radio" name="alcance" value="este" checked> só este mês</label><label><input type="radio" name="alcance" value="diante"> daqui pra frente</label></span>' : '' ) . '<button class="cok-mini">Pago ✓</button></form>';
 			}
 			$h .= '<a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) ) . '">Editar</a>';
 			$h .= self::form_inicio( 'apagar', 'cok-inline cok-apagar' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '">';
@@ -549,7 +549,13 @@ class Carteiraok_Painel {
 		} else {
 			$h .= '<input type="hidden" name="tipo" value="' . esc_attr( $l->tipo ) . '">';
 		}
-		$h .= '<label>Valor' . ( $l->parcelas ? ' desta parcela' : '' ) . ' <input type="text" name="valor" inputmode="decimal" required value="' . esc_attr( number_format( $l->valor_centavos / 100, 2, ',', '.' ) ) . '"></label>';
+		$valor_txt = number_format( $l->valor_centavos / 100, 2, ',', '.' );
+		$h .= '<label>Valor' . ( $l->parcelas ? ' desta parcela' : '' ) . ' <input type="text" name="valor" inputmode="decimal" required value="' . esc_attr( $valor_txt ) . '" data-original="' . esc_attr( $valor_txt ) . '"></label>';
+		if ( Carteiraok_Lancamentos::de_fixa_ativa( $cid, $l ) ) {
+			$h .= '<fieldset class="cok-escolha cok-alcance" hidden><legend>Esta é uma fixa. O valor novo vale para:</legend>'
+				. '<label class="cok-check"><input type="radio" name="alcance" value="este" checked> <span><strong>Só este mês</strong></span></label>'
+				. '<label class="cok-check"><input type="radio" name="alcance" value="diante"> <span><strong>Deste mês em diante</strong> — muda a fixa e os próximos meses</span></label></fieldset>';
+		}
 		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" value="' . esc_attr( $l->descricao ) . '"></label>';
 		if ( ! $l->compra_id ) {
 			$h .= '<label>Data <input type="date" name="data" required value="' . esc_attr( $l->data ) . '"></label>';
@@ -1175,6 +1181,9 @@ class Carteiraok_Painel {
 				if ( is_wp_error( $r ) ) {
 					self::voltar_erro( 'mes', $r->get_error_message() );
 				}
+				if ( 'diante' === ( $p['alcance'] ?? '' ) ) {
+					Carteiraok_Lancamentos::valor_em_diante( $cid, (int) ( $p['id'] ?? 0 ), (string) ( $p['valor'] ?? '' ) );
+				}
 				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'salvo' ) );
 				break;
 
@@ -1185,6 +1194,9 @@ class Carteiraok_Painel {
 
 			case 'confirmar':
 				Carteiraok_Lancamentos::confirmar( $cid, (int) ( $p['id'] ?? 0 ), $p['valor'] ?? null );
+				if ( 'diante' === ( $p['alcance'] ?? '' ) && '' !== trim( (string) ( $p['valor'] ?? '' ) ) ) {
+					Carteiraok_Lancamentos::valor_em_diante( $cid, (int) ( $p['id'] ?? 0 ), (string) $p['valor'] );
+				}
 				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'confirmado' ) );
 				break;
 

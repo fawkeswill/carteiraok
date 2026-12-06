@@ -302,6 +302,35 @@ class Carteiraok_Lancamentos {
 		return $id;
 	}
 
+	/**
+	 * Mudou o valor de um mês de uma fixa "deste mês em diante": grava o valor novo na fixa
+	 * e nos meses seguintes ainda previstos (os já confirmados não mudam).
+	 */
+	public static function valor_em_diante( $carteira_id, $lancamento_id, $valor ) {
+		global $wpdb;
+		$l = self::um( $carteira_id, $lancamento_id );
+		$c = abs( Carteiraok_Util::para_centavos( $valor ) );
+		if ( ! $l || ! $l->recorrente_id || $c <= 0 ) {
+			return false;
+		}
+		$wpdb->update( self::t( 'recorrentes' ), array( 'valor_centavos' => $c ), array( 'id' => (int) $l->recorrente_id, 'carteira_id' => (int) $carteira_id ) );
+		$wpdb->query( $wpdb->prepare(
+			'UPDATE ' . self::t( 'lancamentos' ) . " SET valor_centavos = %d, atualizado_em = %s WHERE carteira_id = %d AND recorrente_id = %d AND status = 'previsto' AND competencia > %s",
+			$c,
+			Carteiraok_Util::agora(),
+			$carteira_id,
+			$l->recorrente_id,
+			$l->competencia
+		) );
+		return true;
+	}
+
+	/** O lançamento veio de uma fixa que ainda está valendo? */
+	public static function de_fixa_ativa( $carteira_id, $l ) {
+		global $wpdb;
+		return $l && $l->recorrente_id && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT ativo FROM ' . self::t( 'recorrentes' ) . ' WHERE id = %d AND carteira_id = %d', $l->recorrente_id, $carteira_id ) );
+	}
+
 	public static function desligar_fixa( $carteira_id, $id ) {
 		global $wpdb;
 		$wpdb->update( self::t( 'recorrentes' ), array( 'ativo' => 0 ), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
