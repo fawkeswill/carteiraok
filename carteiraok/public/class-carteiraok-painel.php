@@ -470,7 +470,7 @@ class Carteiraok_Painel {
 		$comp = preg_match( '/^\d{4}-\d{2}$/', $comp ) ? $comp . '-01' : null;
 		$conf = Carteiraok_Leitura::linhas_conferencia( $cid, $doc, $meio, $comp );
 		$nomes = array( 'fatura_cartao' => 'Fatura de cartão', 'nota_fiscal' => 'Nota fiscal', 'comprovante' => 'Comprovante', 'extrato_bancario' => 'Extrato bancário', 'outro' => 'Documento' );
-		$rot_tipo = array( 'pagamento_fatura' => 'pagamento de fatura (não é gasto)', 'transferencia' => 'transferência entre contas (não é gasto)', 'estorno' => 'estorno', 'encargo' => 'juros/tarifa', 'entrada' => 'entrada' );
+		$rot_tipo = array( 'pagamento_fatura' => 'pagamento de fatura (não é gasto)', 'transferencia' => 'transferência entre contas (não é gasto)', 'estorno' => 'estorno: desconta do gasto', 'encargo' => 'juros/tarifa', 'entrada' => 'entrada' );
 
 		$h  = '<h3>' . esc_html( ( $nomes[ $d['tipo_documento'] ] ?? 'Documento' ) . ( $d['emissor'] ? ' · ' . $d['emissor'] : '' ) . ( $d['final_cartao'] ? ' •' . $d['final_cartao'] : '' ) ) . '</h3>';
 		$soma = 0; // gastos menos estornos: é o que forma o total da fatura
@@ -525,11 +525,11 @@ class Carteiraok_Painel {
 			$h .= '<label class="cok-check cok-conf-incluir"><input type="checkbox" name="' . esc_attr( $pfx ) . '[incluir]" value="1"' . checked( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ), true, false ) . '> <span>' . esc_html( gmdate( 'd/m', strtotime( $l['data'] ) ) ) . $tags . '</span></label>';
 			$h .= '<div class="cok-conf-campos">';
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[descricao]" value="' . esc_attr( $l['descricao'] ) . '" maxlength="160" aria-label="Descrição">';
-			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[valor]" value="' . esc_attr( number_format( $l['valor'] / 100, 2, ',', '.' ) ) . '" inputmode="decimal" class="cok-conf-valor" aria-label="Valor">';
+			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[valor]" value="' . esc_attr( ( 'estorno' === $l['tipo'] ? '-' : '' ) . number_format( $l['valor'] / 100, 2, ',', '.' ) ) . '" inputmode="decimal" class="cok-conf-valor" aria-label="Valor">';
 			$h .= self::select_grupos( $cid, $pfx . '[grupo_id]', (int) $l['grupo_sugerido'] );
 			$h .= self::select_titulares( $cid, $pfx . '[titular_id]', (int) $l['titular_sugerido'] );
 			$h .= '<div class="cok-conf-extras">';
-			if ( $l['parcelas'] && $l['parcela'] < $l['parcelas'] && ! $l['existe']['id'] ) {
+			if ( $l['parcelas'] && $l['parcela'] < $l['parcelas'] && ! $l['existe']['id'] && 'estorno' !== $l['tipo'] ) {
 				$falta = (int) $l['parcelas'] - (int) $l['parcela'];
 				$prox  = ( (int) $l['parcela'] + 1 ) . '/' . (int) $l['parcelas'] . ( $falta > 1 ? ' a ' . (int) $l['parcelas'] . '/' . (int) $l['parcelas'] : '' );
 				$h    .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[futuras]" value="1" checked> lançar também ' . ( 1 === $falta ? 'a próxima parcela' : 'as próximas ' . $falta . ' parcelas' ) . ' (' . esc_html( $prox ) . ') nos meses seguintes</label>';

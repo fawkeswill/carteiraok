@@ -30,6 +30,7 @@ class Carteiraok_Lancamentos {
 	 * $d: tipo, data (AAAA-MM-DD), valor (texto ou centavos com valor_em_centavos), descricao, grupo_id,
 	 *     titular_id, meio_id, parcelas (1..48), valor_eh_parcela (bool), parcela_inicial (para faturas
 	 *     que chegam no meio do parcelamento, ex.: 3 de 10), so_esta (não cria as próximas parcelas),
+	 *     negativo (estorno: grava saída com valor negativo),
 	 *     reembolsavel, origem, status, documento_id.
 	 * Devolve array de ids ou WP_Error.
 	 */
@@ -45,6 +46,12 @@ class Carteiraok_Lancamentos {
 		$valor = abs( $valor );
 		if ( $valor <= 0 ) {
 			return new WP_Error( 'valor', 'Informe o valor.' );
+		}
+		// Estorno no cartão: gasto negativo (desconta do grupo e da fatura; não é entrada nem conta no dízimo).
+		if ( ! empty( $d['negativo'] ) ) {
+			$valor        = -$valor;
+			$tipo         = 'saida';
+			$d['so_esta'] = true;
 		}
 		$grupo   = Carteiraok_Carteira::da_carteira( 'grupos', $d['grupo_id'] ?? 0, $carteira_id );
 		$titular = Carteiraok_Carteira::da_carteira( 'titulares', $d['titular_id'] ?? 0, $carteira_id );
@@ -155,9 +162,12 @@ class Carteiraok_Lancamentos {
 			'reembolsavel'  => array_key_exists( 'reembolsavel', $d ) ? ( ! empty( $d['reembolsavel'] ) ? 1 : 0 ) : (int) $l->reembolsavel,
 			'atualizado_em' => Carteiraok_Util::agora(),
 		);
-		$valor = isset( $d['valor'] ) && '' !== $d['valor'] ? abs( Carteiraok_Util::para_centavos( $d['valor'] ) ) : (int) $l->valor_centavos;
+		$valor = isset( $d['valor'] ) && '' !== $d['valor'] ? abs( Carteiraok_Util::para_centavos( $d['valor'] ) ) : abs( (int) $l->valor_centavos );
 		if ( $valor <= 0 ) {
 			return new WP_Error( 'valor', 'Informe o valor.' );
+		}
+		if ( (int) $l->valor_centavos < 0 ) {
+			$valor = -$valor; // estorno continua estorno
 		}
 		if ( $l->compra_id ) {
 			if ( $todas ) {
@@ -571,6 +581,9 @@ class Carteiraok_Lancamentos {
 		}
 		if ( $c <= 0 ) {
 			return new WP_Error( 'valor', 'Informe o valor. Para tirar, use Apagar.' );
+		}
+		if ( (int) $l->valor_centavos < 0 ) {
+			$c = -$c; // estorno continua estorno
 		}
 		if ( $c === (int) $l->valor_centavos ) {
 			return true;

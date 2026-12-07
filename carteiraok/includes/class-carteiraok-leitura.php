@@ -26,7 +26,7 @@ class Carteiraok_Leitura {
 	);
 
 	/** Tipos de item que não viram lançamento por padrão. */
-	const IGNORAR = array( 'pagamento_fatura', 'transferencia', 'estorno' );
+	const IGNORAR = array( 'pagamento_fatura', 'transferencia' );
 
 	public static function esquema() {
 		return array(
@@ -436,6 +436,9 @@ class Carteiraok_Leitura {
 	 */
 	public static function ja_existe( $carteira_id, array $i, $meio_id, $competencia ) {
 		global $wpdb;
+		if ( 'estorno' === ( $i['tipo'] ?? '' ) ) {
+			$i['valor'] = -abs( (int) $i['valor'] ); // gravado como gasto negativo
+		}
 		$t = Carteiraok_DB::tabela( 'lancamentos' );
 		if ( ! $competencia ) {
 			return array( 'id' => 0, 'previsto' => false );
@@ -493,7 +496,7 @@ class Carteiraok_Leitura {
 				$confirmados++;
 				continue;
 			}
-			$tipo = 'entrada' === $base['tipo'] || 'estorno' === $base['tipo'] ? 'entrada' : 'saida';
+			$tipo = 'entrada' === $base['tipo'] ? 'entrada' : 'saida';
 			$r    = Carteiraok_Lancamentos::gravar( $carteira_id, array(
 				'tipo'              => $tipo,
 				'data'              => $base['data'],
@@ -508,6 +511,7 @@ class Carteiraok_Leitura {
 				'parcela_inicial'   => $base['parcela'] ? $base['parcela'] : 1,
 				'valor_eh_parcela'  => true,
 				'so_esta'           => $base['parcelas'] && empty( $f['futuras'] ),
+				'negativo'          => 'estorno' === $base['tipo'],
 				'reembolsavel'      => ! empty( $f['reembolsavel'] ),
 				'origem'            => $origem,
 				'documento_id'      => (int) $doc_id,
