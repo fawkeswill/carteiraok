@@ -331,13 +331,14 @@ class Carteiraok_WhatsApp {
 		$soma     = 0;
 		$ja       = 0;
 		foreach ( $conf['linhas'] as $l ) {
-			if ( $l['marcar'] ) {
+			if ( $l['incluir'] && ! $l['existe']['id'] ) {
 				$marcados++;
-				$soma += $l['valor'];
-			} elseif ( $l['existe']['id'] ) {
+				$soma += Carteiraok_Leitura::sinal( $l['tipo'] ) * $l['valor'];
+			} elseif ( $l['existe']['id'] && '' === $l['suspeito'] ) {
 				$ja++;
 			}
 		}
+		$s = $conf['somas'];
 		$meio = '';
 		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
 			if ( (int) $m->id === (int) $conf['meio_id'] ) {
@@ -349,7 +350,8 @@ class Carteiraok_WhatsApp {
 			. '• ' . $marcados . ' lançamento' . ( 1 === $marcados ? '' : 's' ) . ' novo' . ( 1 === $marcados ? '' : 's' ) . ': ' . Carteiraok_Util::moeda( $soma ) . "\n"
 			. ( $ja ? '• ' . $ja . ' já estava' . ( 1 === $ja ? '' : 'm' ) . " lançado(s) ou previsto(s)\n" : '' )
 			. ( $meio ? '• Cartão/conta: ' . $meio . "\n" : '' )
-			. ( $d['total'] && 'fatura_cartao' === $d['tipo_documento'] ? '• Total da fatura: ' . Carteiraok_Util::moeda( $d['total'] ) . "\n" : '' )
+			. ( $s['confere'] ? '• Total do PDF: ' . Carteiraok_Util::moeda( $s['total'] ) . ( abs( $s['diferenca'] ) <= 1 ? ' ✓ bateu com a soma' : ' ⚠️ a soma deu ' . Carteiraok_Util::moeda( $s['total'] - $s['diferenca'] ) . ' (diferença de ' . Carteiraok_Util::moeda( abs( $s['diferenca'] ) ) . ')' ) . "\n" : '' )
+			. ( $s['repetidos'] ? '• Deixei de fora ' . $s['repetidos'] . ( 1 === $s['repetidos'] ? ' item que parece repetido' : ' itens que parecem repetidos' ) . ' (seção de parcelados); dá para incluir pelo link' . "\n" : '' )
 			. "\nConferir item por item: " . $link;
 		$precisa_meio = in_array( $d['tipo_documento'], array( 'fatura_cartao', 'extrato_bancario' ), true ) && ! $conf['meio_id'];
 		if ( $precisa_meio ) {
@@ -370,7 +372,7 @@ class Carteiraok_WhatsApp {
 			$conf   = Carteiraok_Leitura::linhas_conferencia( $cid, $doc );
 			$linhas = array();
 			foreach ( $conf['linhas'] as $n => $l ) {
-				if ( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ) ) {
+				if ( $l['incluir'] ) {
 					$linhas[ $n ] = array( 'incluir' => 1 );
 				}
 			}

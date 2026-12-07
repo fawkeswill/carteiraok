@@ -151,6 +151,20 @@ body.cok-corpo { margin: 0; background: #fff; }
 .cok-form-linha label { display: inline-grid; gap: .2rem; font-size: .85rem; color: var(--cok-suave); }
 .cok-lista-conferir li { display: block; }
 .cok-conf-item.cok-desmarcado { opacity: .5; }
+.cok-conf-item.cok-conf-repetido.cok-desmarcado { opacity: .7; }
+.cok-tag-repetido { color: var(--cok-ambar); border-color: #ecd3a8; background: #fdf6ea; white-space: normal; }
+
+/* Conferência com o total do PDF */
+.cok-conferencia { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; align-items: baseline; background: var(--cok-fundo); border-radius: 14px; padding: .8rem 1rem; margin: .8rem 0; }
+.cok-conferencia > div { display: flex; flex-direction: column; }
+.cok-conferencia > div span { font-size: .75rem; color: var(--cok-suave); }
+.cok-conferencia > div strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.cok-conferencia-msg { flex-basis: 100%; margin: .2rem 0 0; font-size: .88rem; }
+.cok-conferencia.cok-bateu { background: var(--cok-verde-claro); }
+.cok-conferencia.cok-bateu [data-soma="dif"], .cok-conferencia.cok-bateu [data-soma="msg"] { color: var(--cok-verde); }
+.cok-conferencia.cok-nao-bateu { background: var(--cok-vermelho-claro); }
+.cok-conferencia.cok-nao-bateu [data-soma="dif"], .cok-conferencia.cok-nao-bateu [data-soma="msg"] { color: var(--cok-vermelho); }
+.cok-conferencia-curta { position: sticky; bottom: .5rem; box-shadow: 0 2px 10px rgba(11,18,32,.08); }
 .cok-conf-incluir { font-weight: 600; margin-bottom: .35rem; }
 .cok-conf-campos { display: grid; grid-template-columns: 1fr 7.5em; gap: .35rem; }
 .cok-conf-campos input[type=text], .cok-conf-campos select { width: 100%; padding: .45rem .5rem; border: 1px solid #cfd8de; border-radius: 6px; font-size: .92rem; background: #fff; }

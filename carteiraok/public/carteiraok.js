@@ -817,3 +817,76 @@ document.addEventListener( 'change', function ( ev ) {
 		r.checked = op.getAttribute( 'data-reembolsa' ) === '1' && ( ! tipo || tipo === 'saida' );
 	}
 } );
+
+// Conferência com o PDF: soma só os marcados (e os já lançados antes) e mostra a diferença para o total da fatura, na hora.
+( function () {
+	var caixas = document.querySelectorAll( '.cok-conferencia' );
+	if ( ! caixas.length ) {
+		return;
+	}
+	function centavos( txt ) {
+		var t = String( txt || '' ).replace( /[^0-9,.-]/g, '' );
+		if ( t.indexOf( ',' ) >= 0 ) {
+			t = t.replace( /\./g, '' ).replace( ',', '.' );
+		}
+		var v = Math.round( Math.abs( parseFloat( t ) || 0 ) * 100 );
+		return v;
+	}
+	function moeda( c ) {
+		var neg = c < 0;
+		c = Math.abs( c );
+		var reais = Math.floor( c / 100 ).toString().replace( /\B(?=(\d{3})+(?!\d))/g, '.' );
+		return ( neg ? '-' : '' ) + 'R$ ' + reais + ',' + String( c % 100 ).padStart( 2, '0' );
+	}
+	function somar() {
+		var marcados = 0;
+		var ja = 0;
+		document.querySelectorAll( '.cok-conf-item' ).forEach( function ( li ) {
+			var sinal = parseInt( li.getAttribute( 'data-sinal' ), 10 ) || 0;
+			var cx    = li.querySelector( '.cok-conf-incluir input' );
+			var valor = li.querySelector( '.cok-conf-valor' );
+			var v     = sinal * centavos( valor && valor.value );
+			if ( cx && cx.checked ) {
+				marcados += v;
+			} else if ( li.getAttribute( 'data-ja' ) === '1' ) {
+				ja += v;
+			}
+		} );
+		caixas.forEach( function ( cx ) {
+			var total = parseInt( cx.getAttribute( 'data-total' ), 10 ) || 0;
+			var dif   = total - marcados - ja;
+			var ok    = Math.abs( dif ) <= 1;
+			var put   = function ( k, t ) {
+				var el = cx.querySelector( '[data-soma="' + k + '"]' );
+				if ( el ) {
+					el.textContent = t;
+				}
+			};
+			put( 'marcados', moeda( marcados ) );
+			put( 'ja', moeda( ja ) );
+			var jaEl = cx.querySelector( '[data-soma="ja"]' );
+			if ( jaEl ) {
+				jaEl.parentNode.hidden = ! ja;
+			}
+			if ( cx.getAttribute( 'data-confere' ) === '1' ) {
+				put( 'dif', moeda( dif ) );
+				put( 'msg', ok ? '✓ Bateu com o total da fatura.' : ( dif > 0
+					? 'Faltam ' + moeda( dif ) + ' para chegar ao total: veja se ficou de fora alguma linha (ou um item desmarcado que é de verdade).'
+					: 'Passou ' + moeda( -dif ) + ' do total: veja se há algum item repetido marcado.' ) );
+				cx.classList.toggle( 'cok-bateu', ok );
+				cx.classList.toggle( 'cok-nao-bateu', ! ok );
+			}
+		} );
+	}
+	document.addEventListener( 'change', function ( ev ) {
+		if ( ev.target.closest && ev.target.closest( '.cok-conf-item' ) ) {
+			somar();
+		}
+	} );
+	document.addEventListener( 'input', function ( ev ) {
+		if ( ev.target.classList && ev.target.classList.contains( 'cok-conf-valor' ) ) {
+			somar();
+		}
+	} );
+	somar();
+} )();

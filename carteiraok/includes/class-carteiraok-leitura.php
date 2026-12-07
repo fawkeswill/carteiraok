@@ -52,6 +52,7 @@ class Carteiraok_Leitura {
 							'grupo_id'  => array( 'type' => 'INTEGER', 'description' => 'id do grupo da lista que melhor descreve o gasto, ou 0.' ),
 							'cartao'    => array( 'type' => 'STRING', 'description' => 'Fatura com mais de um cartão: 4 últimos dígitos do cartão em cuja parte da fatura este item aparece; senão vazio.' ),
 							'portador'  => array( 'type' => 'STRING', 'description' => 'Fatura com mais de um cartão: só o PRIMEIRO nome impresso na parte deste cartão; senão vazio.' ),
+							'secao'     => array( 'type' => 'STRING', 'enum' => array( 'lancamentos', 'parcelados', 'proximas_faturas' ), 'description' => 'Fatura: seção onde a linha aparece. proximas_faturas = lista de parcelas que vencem nas PRÓXIMAS faturas; parcelados = seção à parte de compras parceladas desta fatura; lancamentos = o resto.' ),
 						),
 						'required'   => array( 'data', 'descricao', 'valor', 'tipo' ),
 					),
@@ -84,7 +85,9 @@ class Carteiraok_Leitura {
 			. "Identifique o tipo do documento e extraia os lançamentos.\n\n"
 			. "Regras:\n"
 			. "- FATURA DE CARTÃO: um item por linha de compra, com a data da compra. Parcelado (\"PARC 03/10\", \"3/10\", \"03 DE 10\"): valor da PARCELA, parcela=3, parcelas=10, e tire o texto da parcela da descrição. "
-			. "\"Pagamento efetuado\"/\"pagamento recebido\" = pagamento_fatura. Estorno/crédito/devolução = estorno. Juros, multa, IOF, anuidade, encargos = encargo. Se a fatura tiver vários cartões (titular e adicionais), é UMA fatura só: traga os itens de todos e use em final_cartao o final do cartão principal (o primeiro que aparece, do titular) e, em cada item, cartao (final do cartão daquela parte) e portador (só o primeiro nome impresso naquela parte). Não traga o resumo nem o \"total da fatura anterior\".\n"
+			. "\"Pagamento efetuado\"/\"pagamento recebido\" = pagamento_fatura. Estorno/crédito/devolução = estorno. Juros, multa, IOF, anuidade, encargos = encargo. Se a fatura tiver vários cartões (titular e adicionais), é UMA fatura só: traga os itens de todos e use em final_cartao o final do cartão principal (o primeiro que aparece, do titular) e, em cada item, cartao (final do cartão daquela parte) e portador (só o primeiro nome impresso naquela parte). Não traga o resumo nem o \"total da fatura anterior\". "
+			. "total = \"total desta fatura\" (o valor a pagar desta fatura, não o mínimo nem o total financiado). "
+			. "Traga TODAS as linhas de compra como aparecem, mesmo quando a mesma compra se repete em outra seção (o app confere os repetidos com o cliente), e diga a seção em secao: lista de parcelas das próximas faturas (\"compras parceladas - próximas faturas\", \"lançamentos futuros\") = proximas_faturas; seção à parte de compras parceladas desta fatura = parcelados; o resto = lancamentos. Não traga as linhas de subtotal (\"próxima fatura\", \"demais faturas\", \"total para próximas faturas\").\n"
 			. "- NOTA FISCAL OU CUPOM: UM item só com o total pago e o nome do estabelecimento (não liste produto a produto).\n"
 			. "- COMPROVANTE (Pix, boleto, transferência, recibo): um item. Recebido = entrada; pago = saida.\n"
 			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia. Ignore linhas de saldo.\n"
@@ -260,6 +263,7 @@ class Carteiraok_Leitura {
 				'grupo_id'  => max( 0, (int) ( $i['grupo_id'] ?? 0 ) ),
 				'cartao'    => Carteiraok_Util::final4( $i['cartao'] ?? '' ),
 				'portador'  => mb_substr( (string) strtok( sanitize_text_field( (string) ( $i['portador'] ?? '' ) ) . ' ', ' ' ), 0, 30 ),
+				'secao'     => in_array( $i['secao'] ?? '', array( 'parcelados', 'proximas_faturas' ), true ) ? $i['secao'] : 'lancamentos',
 			);
 		}
 		return $out;
@@ -390,9 +394,129 @@ class Carteiraok_Leitura {
 				'existe'           => $existe,
 				'aprendido'        => isset( $mem[ $k ] ),
 				'marcar'           => ! $existe['id'] && ! in_array( $i['tipo'], self::IGNORAR, true ),
+				'suspeito'         => '',
 			);
 		}
-		return array( 'meio_id' => $meio_id, 'competencia' => $competencia, 'linhas' => $linhas, 'cartoes' => $cartoes );
+		$linhas = self::marcar_repetidos( $linhas, (int) ( $dados['total'] ?? 0 ) );
+		foreach ( $linhas as $n => $l ) {
+			// Vem marcado para gravar: o que é novo, ou a parcela prevista que só será confirmada; nunca o suspeito de repetido.
+			$linhas[ $n ]['incluir'] = '' === $l['suspeito'] && ( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ) );
+		}
+		$conf = array( 'meio_id' => $meio_id, 'competencia' => $competencia, 'linhas' => $linhas, 'cartoes' => $cartoes );
+		return $conf + array( 'somas' => self::somas( $conf['linhas'], $dados ) );
+	}
+
+	/** Quanto o item pesa no total da fatura: gasto e juros somam, estorno e crédito descontam, pagamento e transferência ficam fora. */
+	public static function sinal( $tipo ) {
+		if ( in_array( $tipo, self::IGNORAR, true ) ) {
+			return 0;
+		}
+		return in_array( $tipo, array( 'estorno', 'entrada' ), true ) ? -1 : 1;
+	}
+
+	/**
+	 * Faturas que repetem lançamentos (a seção de parcelados lista de novo as compras, ou traz as parcelas da próxima
+	 * fatura): o item continua na tela, mas vem desmarcado com o motivo. Três casos:
+	 * 1) linha da lista "próximas faturas"; 2) mesma data, descrição, valor e parcela de outro item;
+	 * 3) mesma compra (data, descrição, total de parcelas) com a parcela seguinte à de outro item (é a da próxima fatura).
+	 * Se, com os casos 2 e 3 de volta, a soma bate exatamente com o total do PDF, eram compras de verdade: ficam marcadas.
+	 */
+	public static function marcar_repetidos( array $linhas, $total ) {
+		$chave = function ( $l ) {
+			return $l['data'] . '|' . self::chave_desc( $l['descricao'] );
+		};
+		foreach ( $linhas as $n => $l ) {
+			if ( 'proximas_faturas' === ( $l['secao'] ?? '' ) ) {
+				$linhas[ $n ]['suspeito'] = 'está na lista das próximas faturas: não é cobrança desta';
+			}
+		}
+		$vistos = array();
+		foreach ( $linhas as $n => $l ) {
+			if ( '' !== $l['suspeito'] || ! self::sinal( $l['tipo'] ) ) {
+				continue;
+			}
+			$k = $chave( $l ) . '|' . $l['valor'] . '|' . $l['parcela'] . '/' . $l['parcelas'] . '|' . $l['tipo'];
+			if ( isset( $vistos[ $k ] ) ) {
+				$linhas[ $n ]['suspeito'] = 'parcelados' === ( $l['secao'] ?? '' )
+					? 'parece repetido da seção de parcelados (mesma data, descrição e valor)'
+					: 'parece repetido: mesma data, descrição e valor de outro item';
+				$linhas[ $n ]['repetido_de'] = $vistos[ $k ];
+			} else {
+				$vistos[ $k ] = $n;
+			}
+		}
+		$parcelas = array();
+		foreach ( $linhas as $n => $l ) {
+			if ( '' === $l['suspeito'] && $l['parcelas'] ) {
+				$parcelas[ $chave( $l ) . '|' . $l['parcelas'] . '|' . $l['parcela'] ] = $n;
+			}
+		}
+		foreach ( $linhas as $n => $l ) {
+			if ( '' !== $l['suspeito'] || ! $l['parcelas'] || $l['parcela'] < 2 ) {
+				continue;
+			}
+			$k = $chave( $l ) . '|' . $l['parcelas'] . '|' . ( $l['parcela'] - 1 );
+			if ( isset( $parcelas[ $k ] ) && '' === $linhas[ $parcelas[ $k ] ]['suspeito'] ) {
+				$linhas[ $n ]['suspeito']    = 'parece a parcela da próxima fatura (seção de parcelados): a ' . ( $l['parcela'] - 1 ) . '/' . $l['parcelas'] . ' desta compra já está na lista';
+				$linhas[ $n ]['repetido_de'] = $parcelas[ $k ];
+			}
+		}
+		// Conferência com o total: se tirar os suspeitos estraga a conta e deixá-los acerta em cheio, eram de verdade.
+		if ( $total > 0 ) {
+			$sem = 0;
+			$com = 0;
+			foreach ( $linhas as $l ) {
+				$v = self::sinal( $l['tipo'] ) * $l['valor'];
+				if ( '' === $l['suspeito'] ) {
+					$sem += $v;
+					$com += $v;
+				} elseif ( isset( $l['repetido_de'] ) ) {
+					$com += $v;
+				}
+			}
+			if ( $com !== $sem && abs( $com - $total ) <= 1 && abs( $sem - $total ) > 1 ) {
+				foreach ( $linhas as $n => $l ) {
+					if ( isset( $l['repetido_de'] ) ) {
+						$linhas[ $n ]['suspeito'] = '';
+						unset( $linhas[ $n ]['repetido_de'] );
+					}
+				}
+			}
+		}
+		return $linhas;
+	}
+
+	/**
+	 * Conferência com o PDF: total do documento × soma do que vai ser gravado (marcados) e do que já estava lançado.
+	 * Só faz sentido em fatura, nota e comprovante (o extrato não tem um "total" que feche).
+	 */
+	public static function somas( array $linhas, array $dados ) {
+		$marcados = 0;
+		$ja       = 0;
+		$fora     = 0;
+		$qtd_fora = 0;
+		foreach ( $linhas as $l ) {
+			$v = self::sinal( $l['tipo'] ) * $l['valor'];
+			if ( $l['incluir'] ) {
+				$marcados += $v;
+			} elseif ( $l['existe']['id'] && '' === $l['suspeito'] ) {
+				$ja += $v; // já lançado antes: faz parte da fatura, só não é gravado de novo
+			} elseif ( '' !== $l['suspeito'] ) {
+				$fora += $v;
+				$qtd_fora++;
+			}
+		}
+		$total = (int) ( $dados['total'] ?? 0 );
+		$confere = $total > 0 && 'extrato_bancario' !== ( $dados['tipo_documento'] ?? '' );
+		return array(
+			'confere'   => $confere,
+			'total'     => $total,
+			'marcados'  => $marcados,
+			'ja'        => $ja,
+			'diferenca' => $confere ? $total - $marcados - $ja : 0,
+			'repetidos' => $qtd_fora,
+			'fora'      => $fora,
+		);
 	}
 
 	/**

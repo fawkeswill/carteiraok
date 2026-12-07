@@ -484,15 +484,8 @@ class Carteiraok_Painel {
 		$rot_tipo = array( 'pagamento_fatura' => 'pagamento de fatura (não é gasto)', 'transferencia' => 'transferência entre contas (não é gasto)', 'estorno' => 'estorno: desconta do gasto', 'encargo' => 'juros/tarifa', 'entrada' => 'entrada' );
 
 		$h  = '<h3>' . esc_html( ( $nomes[ $d['tipo_documento'] ] ?? 'Documento' ) . ( $d['emissor'] ? ' · ' . $d['emissor'] : '' ) . ( $d['final_cartao'] ? ' •' . $d['final_cartao'] : '' ) ) . '</h3>';
-		$soma = 0; // gastos menos estornos: é o que forma o total da fatura
-		foreach ( $conf['linhas'] as $l ) {
-			if ( 'estorno' === $l['tipo'] ) {
-				$soma -= $l['valor'];
-			} elseif ( ! in_array( $l['tipo'], array( 'entrada', 'pagamento_fatura', 'transferencia' ), true ) ) {
-				$soma += $l['valor'];
-			}
-		}
-		$h .= '<p class="cok-nota">A IA achou ' . count( $conf['linhas'] ) . ' itens' . ( $d['total'] ? '. Total do documento: <strong>' . self::m( $d['total'] ) . '</strong>; gastos lidos menos estornos: <strong>' . self::m( $soma ) . '</strong>' . ( abs( $soma - $d['total'] ) > 100 && 'fatura_cartao' === $d['tipo_documento'] ? ' — <span class="cok-neg">não bateu; confira se faltou alguma linha ou se há estornos</span>' : '' ) : '' ) . '.</p>';
+		$h .= '<p class="cok-nota">A IA achou ' . count( $conf['linhas'] ) . ' itens. Confira e grave só os marcados.</p>';
+		$h .= self::caixa_conferencia( $conf['somas'] );
 		if ( $d['aviso'] ) {
 			$h .= '<div class="cok-caixa cok-erro"><p>' . esc_html( $d['aviso'] ) . '</p></div>';
 		}
@@ -532,8 +525,12 @@ class Carteiraok_Painel {
 			if ( $l['aprendido'] ) {
 				$tags .= ' <span class="cok-tag">como da última vez</span>';
 			}
-			$h .= '<li class="cok-conf-item' . ( $l['marcar'] ? '' : ' cok-desmarcado' ) . '" data-cartao="' . esc_attr( $cartao ) . '" data-tipo="' . esc_attr( $l['tipo'] ) . '">';
-			$h .= '<label class="cok-check cok-conf-incluir"><input type="checkbox" name="' . esc_attr( $pfx ) . '[incluir]" value="1"' . checked( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ), true, false ) . '> <span>' . esc_html( gmdate( 'd/m', strtotime( $l['data'] ) ) ) . $tags . '</span></label>';
+			if ( '' !== $l['suspeito'] ) {
+				$tags .= ' <span class="cok-tag cok-tag-repetido">⚠ ' . esc_html( $l['suspeito'] ) . '</span>';
+			}
+			$ja_lancado = $l['existe']['id'] && ! $l['existe']['previsto'] && '' === $l['suspeito'];
+			$h .= '<li class="cok-conf-item' . ( $l['incluir'] ? '' : ' cok-desmarcado' ) . ( '' !== $l['suspeito'] ? ' cok-conf-repetido' : '' ) . '" data-cartao="' . esc_attr( $cartao ) . '" data-tipo="' . esc_attr( $l['tipo'] ) . '" data-sinal="' . (int) Carteiraok_Leitura::sinal( $l['tipo'] ) . '" data-ja="' . ( $ja_lancado ? '1' : '0' ) . '">';
+			$h .= '<label class="cok-check cok-conf-incluir"><input type="checkbox" name="' . esc_attr( $pfx ) . '[incluir]" value="1"' . checked( $l['incluir'], true, false ) . '> <span>' . esc_html( gmdate( 'd/m', strtotime( $l['data'] ) ) ) . $tags . '</span></label>';
 			$h .= '<div class="cok-conf-campos">';
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[descricao]" value="' . esc_attr( $l['descricao'] ) . '" maxlength="160" aria-label="Descrição">';
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[valor]" value="' . esc_attr( ( 'estorno' === $l['tipo'] ? '-' : '' ) . number_format( $l['valor'] / 100, 2, ',', '.' ) ) . '" inputmode="decimal" class="cok-conf-valor" aria-label="Valor">';
@@ -548,9 +545,42 @@ class Carteiraok_Painel {
 			$h .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[reembolsavel]" value="1"' . checked( ! empty( $l['reembolsa'] ), true, false ) . '> vou receber de volta</label>';
 			$h .= '</div></div></li>';
 		}
-		$h .= '</ul><p class="cok-acoes-conferir"><button class="cok-botao">Gravar os marcados</button></p></form>';
+		$h .= '</ul>' . self::caixa_conferencia( $conf['somas'], true ) . '<p class="cok-acoes-conferir"><button class="cok-botao">Gravar os marcados</button></p></form>';
 		$h .= self::form_inicio( 'descartar', 'cok-inline' ) . '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><button class="cok-mini cok-perigo" data-confirma="Descartar esta leitura? Nada será lançado.">Descartar leitura</button></form>';
 		return $h;
+	}
+
+	/**
+	 * Conferência com o PDF: total do documento, soma dos marcados (muda na hora ao marcar/desmarcar, pelo JS) e a diferença.
+	 * $curta: versão de uma linha, repetida em cima do botão Gravar.
+	 */
+	private static function caixa_conferencia( array $s, $curta = false ) {
+		$dif = (int) $s['diferenca'];
+		$ok  = abs( $dif ) <= 1;
+		$h   = '<div class="cok-conferencia' . ( $curta ? ' cok-conferencia-curta' : '' ) . ( $s['confere'] ? ( $ok ? ' cok-bateu' : ' cok-nao-bateu' ) : '' ) . '" data-total="' . (int) $s['total'] . '" data-confere="' . ( $s['confere'] ? '1' : '0' ) . '">';
+		if ( $s['confere'] ) {
+			$h .= '<div><span>Total da fatura (PDF)</span><strong>' . self::m( $s['total'] ) . '</strong></div>';
+		}
+		$h .= '<div><span>Soma dos marcados</span><strong data-soma="marcados">' . self::m( $s['marcados'] ) . '</strong></div>';
+		$h .= '<div' . ( $s['ja'] ? '' : ' hidden' ) . '><span>Já lançados antes</span><strong data-soma="ja">' . self::m( $s['ja'] ) . '</strong></div>';
+		if ( $s['confere'] ) {
+			$h .= '<div><span>Diferença</span><strong data-soma="dif">' . self::m( $dif ) . '</strong></div>';
+			$h .= '<p class="cok-conferencia-msg" data-soma="msg">' . esc_html( self::msg_conferencia( $dif ) ) . '</p>';
+		}
+		if ( ! $curta && $s['repetidos'] ) {
+			$h .= '<p class="cok-conferencia-msg">' . (int) $s['repetidos'] . ( 1 === (int) $s['repetidos'] ? ' item parece repetido e veio desmarcado' : ' itens parecem repetidos e vieram desmarcados' ) . ' (marcados com ⚠ na lista). Se for compra de verdade, é só marcar.</p>';
+		}
+		return $h . '</div>';
+	}
+
+	/** Mesmo texto que o JS mostra (carteiraok.js, conferência). */
+	private static function msg_conferencia( $dif ) {
+		if ( abs( $dif ) <= 1 ) {
+			return '✓ Bateu com o total da fatura.';
+		}
+		return $dif > 0
+			? 'Faltam ' . Carteiraok_Util::moeda( $dif ) . ' para chegar ao total: veja se ficou de fora alguma linha (ou um item desmarcado que é de verdade).'
+			: 'Passou ' . Carteiraok_Util::moeda( -$dif ) . ' do total: veja se há algum item repetido marcado.';
 	}
 
 	/**
