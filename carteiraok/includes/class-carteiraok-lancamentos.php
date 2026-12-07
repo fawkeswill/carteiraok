@@ -763,6 +763,134 @@ class Carteiraok_Lancamentos {
 	}
 
 	/**
+	 * Saídas de um conjunto de meses organizadas por onde saiu o dinheiro (cartão, banco, dinheiro, sem meio),
+	 * cada uma com os grupos (pai) dentro, e o que vai voltar ("vou receber de volta") por pessoa/empresa.
+	 * Chaves dos itens (para a janela da aba Ano): "saida|m<meio>|mês", "saida|m<meio>g<grupo>|mês",
+	 * "receber|t<titular>|mês" e "receber|todos|mês". Meio 0 = sem cartão nem banco; grupo 0 = sem grupo.
+	 */
+	public static function saidas_por_meio( $carteira_id, array $meses ) {
+		global $wpdb;
+		$vazio = array_fill_keys( $meses, 0 );
+		$ls    = $wpdb->get_results( $wpdb->prepare(
+			'SELECT l.id, l.tipo, l.grupo_id, l.meio_id, l.titular_id, l.reembolsavel, l.competencia, l.data, l.descricao, l.valor_centavos, l.status, l.compra_id, l.parcela, l.parcelas, l.recorrente_id, l.origem,
+			        r.ativo AS fixa_ativa, r.percentual AS fixa_pct, COALESCE(NULLIF(g.pai_id, 0), g.id, 0) AS grupo_pai_id, COALESCE(gp.nome, g.nome) AS grupo_pai, t.nome AS titular
+			 FROM ' . self::t( 'lancamentos' ) . ' l
+			 LEFT JOIN ' . self::t( 'recorrentes' ) . ' r ON r.id = l.recorrente_id
+			 LEFT JOIN ' . self::t( 'grupos' ) . ' g ON g.id = l.grupo_id
+			 LEFT JOIN ' . self::t( 'grupos' ) . ' gp ON gp.id = g.pai_id
+			 LEFT JOIN ' . self::t( 'titulares' ) . " t ON t.id = l.titular_id
+			 WHERE l.carteira_id = %d AND l.tipo = 'saida' AND l.competencia BETWEEN %s AND %s ORDER BY l.data, l.id",
+			$carteira_id,
+			reset( $meses ),
+			end( $meses )
+		) );
+		$ordem = array( 'cartao' => 0, 'banco' => 1, 'dinheiro' => 2 );
+		$meios = array();
+		foreach ( Carteiraok_Carteira::meios( $carteira_id, false ) as $m ) {
+			$meios[ (int) $m->id ] = $m;
+		}
+		$out     = array();
+		$receber = array();
+		$rec_tot = $vazio;
+		$itens   = array();
+		foreach ( $ls as $l ) {
+			$mid = (int) $l->meio_id && isset( $meios[ (int) $l->meio_id ] ) ? (int) $l->meio_id : 0;
+			$gid = (int) $l->grupo_pai_id;
+			$v   = (int) $l->valor_centavos;
+			$c   = $l->competencia;
+			if ( ! isset( $out[ $mid ] ) ) {
+				$out[ $mid ] = array( 'meio' => $mid ? $meios[ $mid ] : null, 'meses' => $vazio, 'filhos' => array() );
+			}
+			if ( ! isset( $out[ $mid ]['filhos'][ $gid ] ) ) {
+				$out[ $mid ]['filhos'][ $gid ] = array( 'nome' => $gid && $l->grupo_pai ? $l->grupo_pai : 'Sem grupo', 'meses' => $vazio );
+			}
+			$out[ $mid ]['meses'][ $c ]                   += $v;
+			$out[ $mid ]['filhos'][ $gid ]['meses'][ $c ] += $v;
+			$itens[ 'saida|m' . $mid . '|' . $c ][]          = $l;
+			$itens[ 'saida|m' . $mid . 'g' . $gid . '|' . $c ][] = $l;
+			if ( $l->reembolsavel ) {
+				$tid = (int) $l->titular_id;
+				if ( ! isset( $receber[ $tid ] ) ) {
+					$receber[ $tid ] = array( 'nome' => $l->titular ? $l->titular : 'Sem dono', 'meses' => $vazio );
+				}
+				$receber[ $tid ]['meses'][ $c ] += $v;
+				$rec_tot[ $c ]                  += $v;
+				$itens[ 'receber|t' . $tid . '|' . $c ][] = $l;
+				$itens[ 'receber|todos|' . $c ][]         = $l;
+			}
+		}
+		uksort( $out, function ( $a, $b ) use ( $out, $ordem ) {
+			$ma = $out[ $a ]['meio'];
+			$mb = $out[ $b ]['meio'];
+			$oa = $ma ? ( $ordem[ $ma->tipo ] ?? 3 ) : 9;
+			$ob = $mb ? ( $ordem[ $mb->tipo ] ?? 3 ) : 9;
+			return $oa === $ob ? strcasecmp( $ma ? $ma->apelido : '', $mb ? $mb->apelido : '' ) : $oa - $ob;
+		} );
+		foreach ( $out as $mid => $o ) {
+			uasort( $out[ $mid ]['filhos'], function ( $a, $b ) {
+				return array_sum( $b['meses'] ) - array_sum( $a['meses'] );
+			} );
+		}
+		uasort( $receber, function ( $a, $b ) {
+			return array_sum( $b['meses'] ) - array_sum( $a['meses'] );
+		} );
+		return array( 'meios' => $out, 'receber' => $receber, 'receber_total' => $rec_tot, 'itens' => $itens );
+	}
+
+	/**
+	 * Para onde vai o dinheiro num período (aba "Para onde vai"): saídas e investimentos por grupo e subgrupo.
+	 * Devolve [ tipo => [ 'total' => c, 'grupos' => [ gid => [ nome, total, filhos => [ gid => [ nome, total ] ] ] ] ] ].
+	 */
+	public static function destino( $carteira_id, $de, $ate ) {
+		global $wpdb;
+		$ls  = $wpdb->get_results( $wpdb->prepare(
+			'SELECT l.tipo, l.grupo_id, SUM(l.valor_centavos) AS total, g.nome, g.pai_id, gp.nome AS pai_nome
+			 FROM ' . self::t( 'lancamentos' ) . ' l
+			 LEFT JOIN ' . self::t( 'grupos' ) . ' g ON g.id = l.grupo_id
+			 LEFT JOIN ' . self::t( 'grupos' ) . " gp ON gp.id = g.pai_id
+			 WHERE l.carteira_id = %d AND l.tipo IN ('saida','investimento') AND l.competencia BETWEEN %s AND %s
+			 GROUP BY l.tipo, l.grupo_id",
+			$carteira_id,
+			$de,
+			$ate
+		) );
+		$out = array(
+			'saida'        => array( 'total' => 0, 'grupos' => array() ),
+			'investimento' => array( 'total' => 0, 'grupos' => array() ),
+		);
+		foreach ( $ls as $l ) {
+			$v   = (int) $l->total;
+			$pai = $l->pai_id ? (int) $l->pai_id : (int) $l->grupo_id;
+			$nom = $l->pai_id ? (string) $l->pai_nome : ( $l->nome ? (string) $l->nome : 'Sem grupo' );
+			if ( ! $l->nome ) {
+				$pai = 0;
+				$nom = 'Sem grupo';
+			}
+			$t = &$out[ $l->tipo ];
+			$t['total'] += $v;
+			if ( ! isset( $t['grupos'][ $pai ] ) ) {
+				$t['grupos'][ $pai ] = array( 'nome' => $nom, 'total' => 0, 'filhos' => array() );
+			}
+			$t['grupos'][ $pai ]['total'] += $v;
+			if ( $l->pai_id ) {
+				$t['grupos'][ $pai ]['filhos'][ (int) $l->grupo_id ] = array( 'nome' => (string) $l->nome, 'total' => $v );
+			}
+			unset( $t );
+		}
+		foreach ( $out as $tipo => $t ) {
+			uasort( $out[ $tipo ]['grupos'], function ( $a, $b ) {
+				return $b['total'] - $a['total'];
+			} );
+			foreach ( $out[ $tipo ]['grupos'] as $gid => $g ) {
+				uasort( $out[ $tipo ]['grupos'][ $gid ]['filhos'], function ( $a, $b ) {
+					return $b['total'] - $a['total'];
+				} );
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Cartões: total de cada fatura nos próximos meses (o "comprometido"), como a 1ª linha das abas de cartão.
 	 * Devolve [ meio_id => [ 'meio' => obj, 'meses' => [mes => centavos] ] ].
 	 */

@@ -15,6 +15,7 @@ class Carteiraok_Painel {
 		'mes'       => 'Mês',
 		'lancar'    => '+ Lançar',
 		'ano'       => 'Ano',
+		'destino'   => 'Para onde vai',
 		'cartoes'   => 'Cartões',
 		'fixas'     => 'Fixas',
 		'cadastros' => 'Cadastros',
@@ -251,6 +252,9 @@ class Carteiraok_Painel {
 				$ano = isset( $g['ano'] ) ? max( 2000, min( 2100, (int) $g['ano'] ) ) : (int) Carteiraok_Util::agora( 'Y' );
 				$h  .= self::aba_ano( $cid, $ano );
 				break;
+			case 'destino':
+				$h .= self::aba_destino( $cid, (string) ( $g['de'] ?? '' ), (string) ( $g['ate'] ?? '' ) );
+				break;
 			case 'cartoes':
 				$h .= self::aba_cartoes( $cid, $mes, isset( $g['cartao'] ) ? (int) $g['cartao'] : 0 );
 				break;
@@ -319,21 +323,24 @@ class Carteiraok_Painel {
 		}
 		$h .= '<div class="cok-num cok-comprometido"><span>Já comprometido nos cartões (próximos 6 meses)</span><strong>' . self::m( $comprometido ) . '</strong></div>';
 		$h .= '</div>';
-		// Faturas que vencem neste mês, com o que falta pagar.
-		$fm = Carteiraok_Lancamentos::faturas( $cid, $mes, 1 );
+		// Saídas do mês por cartão e banco: o total de cada um abre a lista de lançamentos. Cartão mostra vencimento e Paguei.
+		$sm = Carteiraok_Lancamentos::saidas_por_meio( $cid, array( $mes ) );
 		$pg = Carteiraok_Lancamentos::pagos( $cid, $mes, $mes );
-		$li = '';
-		foreach ( $fm as $id => $c ) {
-			$v = (int) $c['meses'][ $mes ];
-			if ( ! $v ) {
-				continue;
+		if ( $sm['meios'] ) {
+			$h .= '<h3>Saídas por cartão e banco</h3><div class="cok-meios-mes">';
+			foreach ( $sm['meios'] as $mid => $o ) {
+				$v    = (int) $o['meses'][ $mes ];
+				$meio = $o['meio'];
+				$sub  = '';
+				if ( $meio && 'cartao' === $meio->tipo ) {
+					$pago = $pg[ $mid ][ $mes ] ?? 0;
+					$sub  = ( $meio->dia_vencimento ? 'vence dia ' . (int) $meio->dia_vencimento : 'fatura' )
+						. ( $v > 0 && $pago >= $v ? ' · <span class="cok-tag cok-tag-paga">paga ✓</span>' : ( $v > 0 ? ' · <a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $mid, 'mes' => substr( $mes, 0, 7 ) ) ) ) . '">' . ( $pago ? 'Falta ' . self::m( $v - $pago ) : 'Paguei' ) . '</a>' : '' ) );
+				}
+				$h .= '<details class="cok-det cok-meio-mes"><summary><span class="cok-meio-nome">' . ( $meio ? self::nome_meio_html( $meio ) : 'Sem cartão nem banco' ) . ( $sub ? ' <small>' . $sub . '</small>' : '' ) . '</span><strong>' . self::m( $v ) . '</strong></summary>';
+				$h .= self::lista_curta( $sm['itens'][ 'saida|m' . $mid . '|' . $mes ] ?? array(), $mes, true ) . '</details>';
 			}
-			$pago = $pg[ $id ][ $mes ] ?? 0;
-			$li  .= '<li><span>' . self::nome_meio_html( $c['meio'] ) . ( $c['meio']->dia_vencimento ? ' · vence dia ' . (int) $c['meio']->dia_vencimento : '' ) . ' · <strong>' . self::m( $v ) . '</strong></span>'
-				. ( $pago >= $v ? '<span class="cok-tag cok-tag-paga">paga ✓</span>' : '<a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $id, 'mes' => substr( $mes, 0, 7 ) ) ) ) . '">' . ( $pago ? 'Falta ' . self::m( $v - $pago ) : 'Paguei' ) . '</a>' ) . '</li>';
-		}
-		if ( $li ) {
-			$h .= '<h3>Faturas deste mês</h3><ul class="cok-itens">' . $li . '</ul>';
+			$h .= '</div>';
 		}
 		$saldos = Carteiraok_Carteira::saldos( $cid );
 		if ( $saldos ) {
@@ -354,7 +361,7 @@ class Carteiraok_Painel {
 
 		if ( $r['por_grupo'] ) {
 			$max = max( $r['por_grupo'] );
-			$h  .= '<h3>Para onde foi o dinheiro</h3><div class="cok-barras">';
+			$h  .= '<h3>Para onde foi o dinheiro <a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'destino', 'de' => substr( $mes, 0, 7 ), 'ate' => substr( $mes, 0, 7 ) ) ) ) . '">ver detalhes e outros períodos</a></h3><div class="cok-barras">';
 			foreach ( $r['por_grupo'] as $nome => $v ) {
 				$h .= '<div class="cok-barra"><span class="cok-barra-nome">' . esc_html( $nome ) . '</span><span class="cok-barra-trilho"><i style="width:' . esc_attr( (string) max( 2, round( 100 * $v / $max ) ) ) . '%"></i></span><span class="cok-barra-valor">' . self::m( $v ) . '</span></div>';
 			}
@@ -368,13 +375,14 @@ class Carteiraok_Painel {
 			}
 			$h .= '</div>';
 		}
-		if ( $r['a_receber'] ) {
-			$h .= '<div class="cok-caixa"><p><strong>A receber de volta neste mês:</strong> ';
-			$partes = array();
-			foreach ( $r['a_receber'] as $nome => $v ) {
-				$partes[] = esc_html( $nome ) . ' ' . self::m( $v );
+		if ( $sm['receber'] ) {
+			$h .= '<h3>A receber de volta</h3><p class="cok-nota">Gastos marcados "vou receber de volta" (já contados no que saiu). Toque para ver.</p><div class="cok-meios-mes">';
+			$h .= '<details class="cok-det cok-meio-mes cok-receber"><summary><span class="cok-meio-nome"><strong>Total a receber</strong></span><strong>' . self::m( $sm['receber_total'][ $mes ] ) . '</strong></summary><div class="cok-meios-mes">';
+			foreach ( $sm['receber'] as $tid => $rc ) {
+				$h .= '<details class="cok-det cok-meio-mes"><summary><span class="cok-meio-nome">' . esc_html( $rc['nome'] ) . '</span><strong>' . self::m( $rc['meses'][ $mes ] ) . '</strong></summary>'
+					. self::lista_curta( $sm['itens'][ 'receber|t' . (int) $tid . '|' . $mes ] ?? array(), $mes, false ) . '</details>';
 			}
-			$h .= implode( ' · ', $partes ) . '</p></div>';
+			$h .= '</div></details></div>';
 		}
 
 		$h .= '<h3>Lançamentos do mês</h3>';
@@ -412,6 +420,19 @@ class Carteiraok_Painel {
 			}
 			$h .= '<button class="cok-mini cok-perigo" data-confirma="Apagar este lançamento?">Apagar</button></form>';
 			$h .= '</div></li>';
+		}
+		return $h . '</ul>';
+	}
+
+	/** Lista enxuta de lançamentos (dentro do total de um cartão ou de quem vai devolver), com Editar. */
+	private static function lista_curta( array $ls, $mes, $com_grupo ) {
+		if ( ! $ls ) {
+			return '<p class="cok-nota">Nada lançado.</p>';
+		}
+		$h = '<ul class="cok-itens cok-lista-curta">';
+		foreach ( array_reverse( $ls ) as $l ) {
+			$det = array_filter( array( gmdate( 'd/m', strtotime( $l->data ) ), $com_grupo ? $l->grupo_pai : '', $l->parcelas ? (int) $l->parcela . '/' . (int) $l->parcelas : '', 'previsto' === $l->status ? 'previsto' : '', $l->reembolsavel && $com_grupo ? 'a receber' : '' ) );
+			$h  .= '<li><a href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) ) . '"><span>' . esc_html( $l->descricao ? $l->descricao : 'Lançamento' ) . ' <small>' . esc_html( implode( ' · ', $det ) ) . '</small></span><strong class="' . ( (int) $l->valor_centavos < 0 ? 'cok-pos' : '' ) . '">' . self::m( $l->valor_centavos ) . '</strong></a></li>';
 		}
 		return $h . '</ul>';
 	}
@@ -654,8 +675,9 @@ class Carteiraok_Painel {
 
 	private static function aba_ano( $cid, $ano ) {
 		$gr = Carteiraok_Lancamentos::grade_ano( $cid, $ano );
+		$sm = Carteiraok_Lancamentos::saidas_por_meio( $cid, $gr['meses'] );
 		$h  = '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano - 1 ) ) ) . '">‹</a><strong>' . (int) $ano . '</strong><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano + 1 ) ) ) . '">›</a></div>';
-		$h .= '<p class="cok-nota">Toque no nome de um grupo para abrir os subgrupos. Toque num valor para mudar ou apagar o que está nele. Valores em reais, sem centavos.</p>';
+		$h .= '<p class="cok-nota">Saídas por cartão e banco: toque no nome para ver os grupos de cada um. Toque num valor para ver, mudar ou apagar o que está nele. Valores em reais, sem centavos.</p>';
 		$h .= '<div class="cok-grade-rolagem"><table class="cok-grade"><thead><tr><th></th>';
 		foreach ( $gr['meses'] as $m ) {
 			$h .= '<th>' . esc_html( self::rotulo_mes( $m, false ) ) . '</th>';
@@ -669,20 +691,54 @@ class Carteiraok_Painel {
 				$h .= '<td>' . self::curto( $gr['totais'][ $tipo ][ $m ] ) . '</td>';
 			}
 			$h .= '<td>' . self::curto( array_sum( $gr['totais'][ $tipo ] ) ) . '</td></tr>';
+			if ( 'saida' === $tipo ) {
+				// Saídas por onde saiu o dinheiro (cartão, banco...), com os grupos dentro.
+				foreach ( $sm['meios'] as $mid => $o ) {
+					$nome = $o['meio'] ? self::nome_meio( $o['meio'] ) : 'Sem cartão nem banco';
+					$h   .= '<tr class="cok-g-grupo cok-abre" data-grupo="m' . (int) $mid . '"><th><span class="cok-seta">▸</span> ' . ( $o['meio'] ? self::icone_meio( $o['meio'], 18 ) . ' ' : '' ) . esc_html( $o['meio'] ? $o['meio']->apelido : $nome ) . '</th>';
+					foreach ( $gr['meses'] as $m ) {
+						$h .= self::celula( 'saida', 'm' . (int) $mid, $m, $o['meses'][ $m ], $nome, 0 );
+					}
+					$h .= '<td>' . self::curto( array_sum( $o['meses'] ) ) . '</td></tr>';
+					foreach ( $o['filhos'] as $gid => $f ) {
+						$h .= '<tr class="cok-g-sub" data-pai="m' . (int) $mid . '" hidden><th>' . esc_html( $f['nome'] ) . '</th>';
+						foreach ( $gr['meses'] as $m ) {
+							$h .= self::celula( 'saida', 'm' . (int) $mid . 'g' . (int) $gid, $m, $f['meses'][ $m ], $nome . ' · ' . $f['nome'], (int) $gid );
+						}
+						$h .= '<td>' . self::curto( array_sum( $f['meses'] ) ) . '</td></tr>';
+					}
+				}
+				continue;
+			}
 			foreach ( $gr['linhas'][ $tipo ] as $gid => $g ) {
 				$tem = ! empty( $g['filhos'] );
 				$h  .= '<tr class="cok-g-grupo' . ( $tem ? ' cok-abre' : '' ) . '" data-grupo="' . esc_attr( $tipo . $gid ) . '"><th>' . ( $tem ? '<span class="cok-seta">▸</span> ' : '' ) . esc_html( $g['nome'] ) . '</th>';
 				foreach ( $gr['meses'] as $m ) {
-					$h .= self::celula( $tipo, $gid, $m, $g['meses'][ $m ], $g['nome'] );
+					$h .= self::celula( $tipo, (string) (int) $gid, $m, $g['meses'][ $m ], $g['nome'], (int) $gid );
 				}
 				$h .= '<td>' . self::curto( array_sum( $g['meses'] ) ) . '</td></tr>';
 				foreach ( $g['filhos'] as $fid => $f ) {
 					$h .= '<tr class="cok-g-sub" data-pai="' . esc_attr( $tipo . $gid ) . '" hidden><th>' . esc_html( $f['nome'] ) . '</th>';
 					foreach ( $gr['meses'] as $m ) {
-						$h .= self::celula( $tipo, $fid, $m, $f['meses'][ $m ], $f['nome'] );
+						$h .= self::celula( $tipo, (string) (int) $fid, $m, $f['meses'][ $m ], $f['nome'], (int) $fid );
 					}
 					$h .= '<td>' . self::curto( array_sum( $f['meses'] ) ) . '</td></tr>';
 				}
+			}
+		}
+		// O que vai voltar: gastos marcados "vou receber de volta", por pessoa/empresa (já contados nas saídas).
+		if ( $sm['receber'] ) {
+			$h .= '<tr class="cok-g-titulo cok-g-receber cok-abre" data-grupo="receber"><th><span class="cok-seta">▸</span> A RECEBER DE VOLTA</th>';
+			foreach ( $gr['meses'] as $m ) {
+				$h .= self::celula( 'receber', 'todos', $m, $sm['receber_total'][ $m ], 'A receber de volta', 0 );
+			}
+			$h .= '<td>' . self::curto( array_sum( $sm['receber_total'] ) ) . '</td></tr>';
+			foreach ( $sm['receber'] as $tid => $r ) {
+				$h .= '<tr class="cok-g-sub" data-pai="receber" hidden><th>' . esc_html( $r['nome'] ) . '</th>';
+				foreach ( $gr['meses'] as $m ) {
+					$h .= self::celula( 'receber', 't' . (int) $tid, $m, $r['meses'][ $m ], 'A receber de ' . $r['nome'], 0 );
+				}
+				$h .= '<td>' . self::curto( array_sum( $r['meses'] ) ) . '</td></tr>';
 			}
 		}
 		// Resultado e acumulado, como no fim da aba "Lançar" da planilha.
@@ -711,12 +767,22 @@ class Carteiraok_Painel {
 			$h   .= '<td class="' . ( $acc < 0 ? 'cok-neg' : '' ) . '">' . self::curto( $acc ) . '</td>';
 		}
 		$h .= '<td></td></tr>';
-		return $h . '</tbody></table></div>' . self::janela_ano( $cid, $ano, $gr['itens'] );
+		$itens = $gr['itens'];
+		foreach ( $itens as $k => $v ) {
+			if ( 0 === strpos( $k, 'saida|' ) ) {
+				unset( $itens[ $k ] ); // a grade de saídas agora é por cartão/banco
+			}
+		}
+		$h .= '</tbody></table></div>';
+		if ( $sm['receber'] ) {
+			$h .= '<p class="cok-nota">"A receber de volta" já está dentro das saídas: é o que você pagou e vai voltar (marcado "vou receber de volta").</p>';
+		}
+		return $h . self::janela_ano( $cid, $ano, $itens + $sm['itens'] );
 	}
 
 	/** Célula da grade que abre a janela de mudar/apagar. */
-	private static function celula( $tipo, $gid, $mes, $centavos, $nome ) {
-		return '<td class="cok-cel" tabindex="0" role="button" data-c="' . esc_attr( $tipo . '|' . (int) $gid . '|' . $mes ) . '" data-g="' . (int) $gid . '" data-nome="' . esc_attr( $nome . ' · ' . self::nome_mes_longo( $mes ) ) . '">' . self::curto( $centavos ) . '</td>';
+	private static function celula( $tipo, $chave, $mes, $centavos, $nome, $gid = 0 ) {
+		return '<td class="cok-cel" tabindex="0" role="button" data-c="' . esc_attr( $tipo . '|' . $chave . '|' . $mes ) . '" data-g="' . (int) $gid . '" data-nome="' . esc_attr( $nome . ' · ' . self::nome_mes_longo( $mes ) ) . '">' . self::curto( $centavos ) . '</td>';
 	}
 
 	/**
@@ -746,6 +812,77 @@ class Carteiraok_Painel {
 			. ' data-editar="' . esc_url( self::url( array( 'aba' => 'editar' ) ) ) . '" data-lancar="' . esc_url( self::url( array( 'aba' => 'lancar' ) ) ) . '">'
 			. '<div class="cok-janela-topo"><strong class="cok-janela-titulo"></strong><button type="button" class="cok-janela-fechar" aria-label="Fechar">×</button></div>'
 			. '<div class="cok-janela-corpo"></div></dialog>';
+		return $h;
+	}
+
+	/* ---------------- Aba Para onde vai ---------------- */
+
+	/** Saídas e investimentos por natureza (grupo e subgrupo) num mês, em vários meses ou num período. */
+	private static function aba_destino( $cid, $de, $ate ) {
+		$hoje = Carteiraok_Util::agora( 'Y-m' );
+		$de   = preg_match( '/^\d{4}-\d{2}$/', $de ) ? $de : $hoje;
+		$ate  = preg_match( '/^\d{4}-\d{2}$/', $ate ) ? $ate : $de;
+		if ( $ate < $de ) {
+			list( $de, $ate ) = array( $ate, $de );
+		}
+		$di   = $de . '-01';
+		$df   = $ate . '-01';
+		$n    = 0;
+		for ( $m = $di; $m <= $df && $n < 240; $m = Carteiraok_Util::somar_meses( $m, 1 ) ) {
+			$n++;
+		}
+		$ano    = substr( $hoje, 0, 4 );
+		$atalho = array(
+			'Este mês'         => array( $hoje, $hoje ),
+			'Mês passado'      => array( substr( Carteiraok_Util::somar_meses( $hoje . '-01', -1 ), 0, 7 ), substr( Carteiraok_Util::somar_meses( $hoje . '-01', -1 ), 0, 7 ) ),
+			'Últimos 3 meses'  => array( substr( Carteiraok_Util::somar_meses( $hoje . '-01', -2 ), 0, 7 ), $hoje ),
+			'Últimos 12 meses' => array( substr( Carteiraok_Util::somar_meses( $hoje . '-01', -11 ), 0, 7 ), $hoje ),
+			'Este ano'         => array( $ano . '-01', $ano . '-12' ),
+			'Ano passado'      => array( ( $ano - 1 ) . '-01', ( $ano - 1 ) . '-12' ),
+		);
+		$h = '<p class="cok-nota">Para onde vai o dinheiro, pela natureza de cada gasto (os grupos). Escolha um mês, vários meses ou um período.</p><div class="cok-chips cok-periodos">';
+		foreach ( $atalho as $rot => $p ) {
+			$h .= '<a class="cok-chip' . ( $p[0] === $de && $p[1] === $ate ? ' ativa' : '' ) . '" href="' . esc_url( self::url( array( 'aba' => 'destino', 'de' => $p[0], 'ate' => $p[1] ) ) ) . '">' . esc_html( $rot ) . '</a>';
+		}
+		$h .= '</div><form class="cok-form cok-form-linha" method="get" action="' . esc_url( self::url() ) . '"><input type="hidden" name="aba" value="destino">'
+			. '<label>De <input type="month" name="de" value="' . esc_attr( $de ) . '"></label><label>Até <input type="month" name="ate" value="' . esc_attr( $ate ) . '"></label><button class="cok-mini">Ver</button></form>';
+
+		$d  = Carteiraok_Lancamentos::destino( $cid, $di, $df );
+		$pe = $de === $ate ? self::nome_mes_longo( $di ) : self::rotulo_mes( $di ) . ' a ' . self::rotulo_mes( $df ) . ' (' . $n . ' meses)';
+		if ( ! $d['saida']['total'] && ! $d['investimento']['total'] ) {
+			return $h . '<p class="cok-nota">Nada lançado em ' . esc_html( $pe ) . '.</p>';
+		}
+		$h .= '<div class="cok-cartoes-resumo"><div class="cok-num cok-saiu"><span>Saiu em ' . esc_html( $pe ) . '</span><strong>' . self::m( $d['saida']['total'] ) . '</strong></div>';
+		if ( $n > 1 ) {
+			$h .= '<div class="cok-num"><span>Média por mês</span><strong>' . self::m( (int) round( $d['saida']['total'] / $n ) ) . '</strong></div>';
+		}
+		if ( $d['investimento']['total'] ) {
+			$h .= '<div class="cok-num"><span>Investido</span><strong>' . self::m( $d['investimento']['total'] ) . '</strong></div>';
+		}
+		$h .= '</div>';
+		foreach ( array( 'saida' => 'Gastos por natureza', 'investimento' => 'Investimentos' ) as $tipo => $tit ) {
+			$t = $d[ $tipo ];
+			if ( ! $t['grupos'] ) {
+				continue;
+			}
+			$max = max( 1, max( array_map( function ( $g ) {
+				return $g['total'];
+			}, $t['grupos'] ) ) );
+			$h .= '<h3>' . esc_html( $tit ) . '</h3><div class="cok-destino">';
+			foreach ( $t['grupos'] as $g ) {
+				$pct  = $t['total'] ? round( 100 * $g['total'] / $t['total'] ) : 0;
+				$h   .= '<details class="cok-det cok-destino-grupo"' . ( $g['filhos'] ? '' : ' data-sem-filhos' ) . '><summary><div class="cok-barra"><span class="cok-barra-nome">' . esc_html( $g['nome'] ) . '</span><span class="cok-barra-trilho"><i style="width:' . esc_attr( (string) max( 2, round( 100 * max( 0, $g['total'] ) / $max ) ) ) . '%"></i></span><span class="cok-barra-valor">' . self::m( $g['total'] ) . ' <small>' . (int) $pct . '%</small>' . ( $n > 1 ? '<small> · ' . self::m( (int) round( $g['total'] / $n ) ) . '/mês</small>' : '' ) . '</span></div></summary>';
+				if ( $g['filhos'] ) {
+					$h .= '<ul class="cok-itens">';
+					foreach ( $g['filhos'] as $f ) {
+						$h .= '<li><span>' . esc_html( $f['nome'] ) . '</span><strong>' . self::m( $f['total'] ) . ( $g['total'] ? ' <small>' . (int) round( 100 * $f['total'] / $g['total'] ) . '%</small>' : '' ) . '</strong></li>';
+					}
+					$h .= '</ul>';
+				}
+				$h .= '</details>';
+			}
+			$h .= '</div>';
+		}
 		return $h;
 	}
 

@@ -43,7 +43,7 @@
 	// Grade do ano: abre e fecha os subgrupos.
 	document.addEventListener( 'click', function ( ev ) {
 		var linha = ev.target.closest( 'tr.cok-abre' );
-		if ( ! linha ) {
+		if ( ! linha || ev.target.closest( 'td.cok-cel' ) ) {
 			return;
 		}
 		var id = linha.getAttribute( 'data-grupo' );
@@ -749,10 +749,12 @@
 		var mesAtual = hoje.getFullYear() + '-' + ( hoje.getMonth() < 9 ? '0' : '' ) + ( hoje.getMonth() + 1 );
 		var data = partes[ 2 ].slice( 0, 7 ) === mesAtual ? mesAtual + '-' + ( hoje.getDate() < 10 ? '0' : '' ) + hoje.getDate() : partes[ 2 ];
 		var la = janela.getAttribute( 'data-lancar' );
-		corpo.appendChild( el( 'a', {
-			'class': 'cok-botao cok-claro cok-janela-lancar',
-			href: la + ( la.indexOf( '?' ) < 0 ? '?' : '&' ) + 'tipo=' + partes[ 0 ] + '&grupo=' + partes[ 1 ] + '&data=' + data
-		}, '+ Lançar aqui' ) );
+		if ( partes[ 0 ] !== 'receber' ) {
+			corpo.appendChild( el( 'a', {
+				'class': 'cok-botao cok-claro cok-janela-lancar',
+				href: la + ( la.indexOf( '?' ) < 0 ? '?' : '&' ) + 'tipo=' + partes[ 0 ] + '&grupo=' + ( td.getAttribute( 'data-g' ) || 0 ) + '&data=' + data
+			}, '+ Lançar aqui' ) );
+		}
 		if ( janela.showModal ) {
 			janela.showModal();
 		} else {

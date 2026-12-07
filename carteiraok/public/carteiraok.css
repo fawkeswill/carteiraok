@@ -319,3 +319,29 @@ details.cok-perigo summary { cursor: pointer; color: var(--cok-vermelho); font-w
 .cok-de-quem .cok-nota { flex-basis: 100%; margin: 0; }
 .cok-de-quem label { display: flex; gap: .4rem; align-items: center; font-size: .9rem; }
 .cok-itens-acoes { display: inline-flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+/* 0.18.0: saídas por cartão (Mês), a receber, aba Para onde vai */
+.cok-meios-mes { display: grid; gap: .4rem; }
+.cok-meio-mes { margin: 0; }
+.cok-meio-mes > summary { display: flex; justify-content: space-between; align-items: center; gap: .6rem; cursor: pointer; list-style: none; }
+.cok-meio-mes > summary::-webkit-details-marker { display: none; }
+.cok-meio-mes > summary::before { content: '▸'; color: var(--cok-suave); transition: transform .15s; }
+.cok-meio-mes[open] > summary::before { transform: rotate(90deg); }
+.cok-meio-nome { flex: 1; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.cok-meio-nome small { color: var(--cok-suave); }
+.cok-receber > summary { color: var(--cok-tinta); }
+.cok-receber .cok-meios-mes { margin-top: .5rem; }
+.cok-lista-curta { margin-top: .4rem; }
+.cok-lista-curta li a { display: flex; justify-content: space-between; gap: .6rem; width: 100%; color: inherit; text-decoration: none; }
+.cok-lista-curta small { color: var(--cok-suave); }
+.cok-pos { color: #0a8f4f; }
+.cok-g-receber th, .cok-g-receber td { background: #fff7e6 !important; }
+.cok-periodos { margin: .4rem 0 .6rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+.cok-chip.ativa { background: var(--cok-azul, #0a3cf0); color: #fff; border-color: transparent; }
+a.cok-chip { text-decoration: none; }
+.cok-destino { display: grid; gap: .35rem; }
+.cok-destino-grupo { margin: 0; padding: .35rem .7rem; }
+.cok-destino-grupo > summary { list-style: none; cursor: pointer; }
+.cok-destino-grupo > summary::-webkit-details-marker { display: none; }
+.cok-destino-grupo[data-sem-filhos] > summary { cursor: default; }
+.cok-destino-grupo .cok-barra-valor small { color: var(--cok-suave); font-weight: 400; }
+.cok-destino-grupo ul { margin: .4rem 0 .2rem 1rem; }
