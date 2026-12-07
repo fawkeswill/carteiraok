@@ -116,11 +116,33 @@ class Carteiraok_Leitura {
 		if ( (int) $arquivo['size'] > self::MAX_BYTES ) {
 			return new WP_Error( 'tamanho', 'O arquivo passa de 15 MB. Mande só as páginas com os lançamentos.' );
 		}
-		return (string) file_get_contents( $arquivo['tmp_name'] ); // phpcs:ignore
+		return self::arrumar( (string) file_get_contents( $arquivo['tmp_name'] ) ); // phpcs:ignore
+	}
+
+	/**
+	 * Arquivo com lixo antes do PDF (ex.: fatura do Inter baixada com 456 KB de zeros no começo):
+	 * o Firefox abre, os outros leitores mostram em branco. Corta tudo antes de "%PDF-" quando o que vem
+	 * antes é só zero/espaço, ou é curto (até 1 KB, o que a norma do PDF tolera). Outros arquivos voltam iguais.
+	 */
+	public static function arrumar( $bin ) {
+		$bin = (string) $bin;
+		if ( '' === $bin || 0 === strpos( $bin, '%PDF' ) || '' !== self::mime( $bin ) ) {
+			return $bin;
+		}
+		$pos = strpos( substr( $bin, 0, 4 * MB_IN_BYTES ), '%PDF-' );
+		if ( false === $pos ) {
+			return $bin;
+		}
+		$antes = substr( $bin, 0, $pos );
+		if ( $pos <= 1024 || '' === trim( $antes, "\0 \t\r\n" ) ) {
+			return substr( $bin, $pos );
+		}
+		return $bin;
 	}
 
 	/** Leitura completa, esperando a IA (WhatsApp e testes). Devolve id do documento ou WP_Error. */
 	public static function ler_conteudo( $carteira_id, $user_id, $bin, $observacao = '', $canal = 'painel' ) {
+		$bin = self::arrumar( $bin );
 		$id = self::preparar( $carteira_id, $user_id, $bin, $canal );
 		if ( is_wp_error( $id ) ) {
 			return $id;
