@@ -3,6 +3,7 @@
 Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empresas, sem misturar.
 
 ## Versões
+- **0.18.1 (06/12/2026)** – Aba Ano: a linha de cada cartão/banco mostra os 4 últimos números (ex.: Itaú •0177), para separar dois cartões do mesmo banco.
 - **0.18.0 (06/12/2026)** – **Saídas por cartão e banco, a receber de volta e a aba Para onde vai.**
   - **Ano:** SAÍDAS agora mostra uma linha por cartão, banco, dinheiro e "Sem cartão nem banco" (com o que você vai receber de volta incluído). Tocar no nome abre os grupos daquele cartão; tocar num valor abre a janela com os lançamentos (mudar, apagar, editar). No fim, a linha **A RECEBER DE VOLTA** (gastos marcados "vou receber de volta"), que abre por pessoa/empresa. Entradas e investimentos seguem por grupo.
   - **Mês:** "Faturas deste mês" virou **Saídas por cartão e banco**: o total de cada um (cartão com vencimento e Paguei) abre a lista dos lançamentos, cada um leva ao Editar. **A receber de volta** abre o total e cada pessoa/empresa com os lançamentos.

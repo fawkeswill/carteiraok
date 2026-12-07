@@ -695,7 +695,7 @@ class Carteiraok_Painel {
 				// Saídas por onde saiu o dinheiro (cartão, banco...), com os grupos dentro.
 				foreach ( $sm['meios'] as $mid => $o ) {
 					$nome = $o['meio'] ? self::nome_meio( $o['meio'] ) : 'Sem cartão nem banco';
-					$h   .= '<tr class="cok-g-grupo cok-abre" data-grupo="m' . (int) $mid . '"><th><span class="cok-seta">▸</span> ' . ( $o['meio'] ? self::icone_meio( $o['meio'], 18 ) . ' ' : '' ) . esc_html( $o['meio'] ? $o['meio']->apelido : $nome ) . '</th>';
+					$h   .= '<tr class="cok-g-grupo cok-abre" data-grupo="m' . (int) $mid . '"><th><span class="cok-seta">▸</span> ' . ( $o['meio'] ? self::icone_meio( $o['meio'], 18 ) . ' ' . esc_html( $o['meio']->apelido . ( $o['meio']->final4 ? ' •' . $o['meio']->final4 : '' ) ) : esc_html( $nome ) ) . '</th>';
 					foreach ( $gr['meses'] as $m ) {
 						$h .= self::celula( 'saida', 'm' . (int) $mid, $m, $o['meses'][ $m ], $nome, 0 );
 					}
