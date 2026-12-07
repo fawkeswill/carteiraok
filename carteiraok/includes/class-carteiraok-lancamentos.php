@@ -768,18 +768,21 @@ class Carteiraok_Lancamentos {
 	}
 
 	/**
-	 * Saídas de um conjunto de meses organizadas por onde saiu o dinheiro (cartão, banco, dinheiro, sem meio),
-	 * cada uma com os grupos (pai) dentro, e o que vai voltar ("vou receber de volta") por pessoa/empresa.
-	 * Chaves dos itens (para a janela da aba Ano): "saida|m<meio>|mês", "saida|m<meio>g<grupo>|mês",
-	 * "receber|t<titular>|mês" e "receber|todos|mês". Meio 0 = sem cartão nem banco; grupo 0 = sem grupo.
+	 * Lançamentos de um tipo num conjunto de meses, em linhas para Ano e Mês.
+	 * Saídas: cada CARTÃO é uma linha (abre nos grupos); o resto (banco, Pix, dinheiro, sem meio) vai por GRUPO
+	 * (abre nos subgrupos), porque o dono controla pela natureza, não pelo banco. Entradas: uma linha por banco.
+	 * Também devolve o que vai voltar ("vou receber de volta") por pessoa/empresa.
+	 * Chaves (linhas e janela da aba Ano): "m<cartão>", "m<cartão>g<grupo>", "g<grupo>", "g<grupo>s<subgrupo>";
+	 * itens em "<tipo>|<chave>|mês", e "receber|t<titular>|mês" / "receber|todos|mês". 0 = sem grupo / sem meio.
+	 * Cada linha: [ meio (obj|null), nome, gid, meses, filhos => [ chave => [ nome, gid, meses ] ] ].
 	 */
 	public static function saidas_por_meio( $carteira_id, array $meses, $tipo = 'saida' ) {
-		$tipo = in_array( $tipo, self::TIPOS, true ) ? $tipo : 'saida';
 		global $wpdb;
+		$tipo  = in_array( $tipo, self::TIPOS, true ) ? $tipo : 'saida';
 		$vazio = array_fill_keys( $meses, 0 );
 		$ls    = $wpdb->get_results( $wpdb->prepare(
 			'SELECT l.id, l.tipo, l.grupo_id, l.meio_id, l.titular_id, l.reembolsavel, l.competencia, l.data, l.descricao, l.valor_centavos, l.status, l.compra_id, l.parcela, l.parcelas, l.recorrente_id, l.origem,
-			        r.ativo AS fixa_ativa, r.percentual AS fixa_pct, COALESCE(NULLIF(g.pai_id, 0), g.id, 0) AS grupo_pai_id, COALESCE(gp.nome, g.nome) AS grupo_pai, t.nome AS titular
+			        r.ativo AS fixa_ativa, r.percentual AS fixa_pct, COALESCE(NULLIF(g.pai_id, 0), g.id, 0) AS grupo_pai_id, COALESCE(gp.nome, g.nome) AS grupo_pai, g.nome AS grupo_nome, t.nome AS titular
 			 FROM ' . self::t( 'lancamentos' ) . ' l
 			 LEFT JOIN ' . self::t( 'recorrentes' ) . ' r ON r.id = l.recorrente_id
 			 LEFT JOIN ' . self::t( 'grupos' ) . ' g ON g.id = l.grupo_id
@@ -791,7 +794,6 @@ class Carteiraok_Lancamentos {
 			reset( $meses ),
 			end( $meses )
 		) );
-		$ordem = array( 'cartao' => 0, 'banco' => 1, 'dinheiro' => 2 );
 		$meios = array();
 		foreach ( Carteiraok_Carteira::meios( $carteira_id, false ) as $m ) {
 			$meios[ (int) $m->id ] = $m;
@@ -801,20 +803,35 @@ class Carteiraok_Lancamentos {
 		$rec_tot = $vazio;
 		$itens   = array();
 		foreach ( $ls as $l ) {
-			$mid = (int) $l->meio_id && isset( $meios[ (int) $l->meio_id ] ) ? (int) $l->meio_id : 0;
-			$gid = (int) $l->grupo_pai_id;
-			$v   = (int) $l->valor_centavos;
-			$c   = $l->competencia;
-			if ( ! isset( $out[ $mid ] ) ) {
-				$out[ $mid ] = array( 'meio' => $mid ? $meios[ $mid ] : null, 'meses' => $vazio, 'filhos' => array() );
+			$mid  = (int) $l->meio_id && isset( $meios[ (int) $l->meio_id ] ) ? (int) $l->meio_id : 0;
+			$meio = $mid ? $meios[ $mid ] : null;
+			$gid  = (int) $l->grupo_pai_id;
+			$gnom = $gid && $l->grupo_pai ? $l->grupo_pai : 'Sem grupo';
+			$v    = (int) $l->valor_centavos;
+			$c    = $l->competencia;
+			if ( 'saida' === $tipo && ! ( $meio && 'cartao' === $meio->tipo ) ) {
+				// Fora do cartão: linha do grupo, filho = subgrupo (ou o próprio grupo).
+				$k   = 'g' . $gid;
+				$sid = (int) $l->grupo_id ? (int) $l->grupo_id : 0;
+				$fk  = $k . 's' . $sid;
+				$lin = array( 'meio' => null, 'nome' => $gnom, 'gid' => $gid );
+				$fil = array( 'nome' => $sid && $l->grupo_nome ? $l->grupo_nome : $gnom, 'gid' => $sid );
+			} else {
+				$k   = 'm' . $mid;
+				$fk  = $k . 'g' . $gid;
+				$lin = array( 'meio' => $meio, 'nome' => $meio ? $meio->apelido . ( $meio->final4 ? ' •' . $meio->final4 : '' ) : ( 'entrada' === $tipo ? 'Sem banco informado' : 'Sem cartão nem banco' ), 'gid' => 0 );
+				$fil = array( 'nome' => $gnom, 'gid' => $gid );
 			}
-			if ( ! isset( $out[ $mid ]['filhos'][ $gid ] ) ) {
-				$out[ $mid ]['filhos'][ $gid ] = array( 'nome' => $gid && $l->grupo_pai ? $l->grupo_pai : 'Sem grupo', 'meses' => $vazio );
+			if ( ! isset( $out[ $k ] ) ) {
+				$out[ $k ] = $lin + array( 'meses' => $vazio, 'filhos' => array() );
 			}
-			$out[ $mid ]['meses'][ $c ]                   += $v;
-			$out[ $mid ]['filhos'][ $gid ]['meses'][ $c ] += $v;
-			$itens[ $tipo . '|m' . $mid . '|' . $c ][]              = $l;
-			$itens[ $tipo . '|m' . $mid . 'g' . $gid . '|' . $c ][] = $l;
+			if ( ! isset( $out[ $k ]['filhos'][ $fk ] ) ) {
+				$out[ $k ]['filhos'][ $fk ] = $fil + array( 'meses' => $vazio );
+			}
+			$out[ $k ]['meses'][ $c ]                 += $v;
+			$out[ $k ]['filhos'][ $fk ]['meses'][ $c ] += $v;
+			$itens[ $tipo . '|' . $k . '|' . $c ][]  = $l;
+			$itens[ $tipo . '|' . $fk . '|' . $c ][] = $l;
 			if ( $l->reembolsavel && 'saida' === $tipo ) {
 				$tid = (int) $l->titular_id;
 				if ( ! isset( $receber[ $tid ] ) ) {
@@ -826,15 +843,26 @@ class Carteiraok_Lancamentos {
 				$itens[ 'receber|todos|' . $c ][]         = $l;
 			}
 		}
-		uksort( $out, function ( $a, $b ) use ( $out, $ordem ) {
-			$ma = $out[ $a ]['meio'];
-			$mb = $out[ $b ]['meio'];
-			$oa = $ma ? ( $ordem[ $ma->tipo ] ?? 3 ) : 9;
-			$ob = $mb ? ( $ordem[ $mb->tipo ] ?? 3 ) : 9;
-			return $oa === $ob ? strcasecmp( $ma ? $ma->apelido : '', $mb ? $mb->apelido : '' ) : $oa - $ob;
+		// Cartões (e bancos, nas entradas) primeiro, pelo nome; depois os grupos, do maior para o menor.
+		uksort( $out, function ( $a, $b ) use ( $out ) {
+			$ca = 'm' === $a[0];
+			$cb = 'm' === $b[0];
+			if ( $ca !== $cb ) {
+				return $ca ? -1 : 1;
+			}
+			if ( $ca ) {
+				if ( ! $out[ $a ]['meio'] || ! $out[ $b ]['meio'] ) {
+					return $out[ $a ]['meio'] ? -1 : ( $out[ $b ]['meio'] ? 1 : 0 );
+				}
+				return strcasecmp( $out[ $a ]['nome'], $out[ $b ]['nome'] );
+			}
+			if ( 'g0' === $a || 'g0' === $b ) {
+				return 'g0' === $a ? 1 : -1; // "Sem grupo" no fim
+			}
+			return array_sum( $out[ $b ]['meses'] ) - array_sum( $out[ $a ]['meses'] );
 		} );
-		foreach ( $out as $mid => $o ) {
-			uasort( $out[ $mid ]['filhos'], function ( $a, $b ) {
+		foreach ( $out as $k => $o ) {
+			uasort( $out[ $k ]['filhos'], function ( $a, $b ) {
 				return array_sum( $b['meses'] ) - array_sum( $a['meses'] );
 			} );
 		}
