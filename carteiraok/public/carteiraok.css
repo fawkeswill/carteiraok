@@ -345,3 +345,9 @@ a.cok-chip { text-decoration: none; }
 .cok-destino-grupo[data-sem-filhos] > summary { cursor: default; }
 .cok-destino-grupo .cok-barra-valor small { color: var(--cok-suave); font-weight: 400; }
 .cok-destino-grupo ul { margin: .4rem 0 .2rem 1rem; }
+.cok-total-linha { display: flex; justify-content: space-between; align-items: center; padding: .55rem .9rem; border-radius: 14px; background: var(--cok-fundo); font-weight: 600; }
+.cok-total-linha small { color: var(--cok-suave); font-weight: 400; }
+.cok-resultado-mes { display: grid; gap: .4rem; margin-top: 1.2rem; }
+.cok-resultado.cok-sobrou { background: var(--cok-verde-claro); }
+.cok-resultado.cok-faltou { background: #fdecec; }
+.cok-resultado.cok-faltou strong { color: #c0262d; }

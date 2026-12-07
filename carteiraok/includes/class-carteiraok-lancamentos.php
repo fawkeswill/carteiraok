@@ -768,7 +768,8 @@ class Carteiraok_Lancamentos {
 	 * Chaves dos itens (para a janela da aba Ano): "saida|m<meio>|mês", "saida|m<meio>g<grupo>|mês",
 	 * "receber|t<titular>|mês" e "receber|todos|mês". Meio 0 = sem cartão nem banco; grupo 0 = sem grupo.
 	 */
-	public static function saidas_por_meio( $carteira_id, array $meses ) {
+	public static function saidas_por_meio( $carteira_id, array $meses, $tipo = 'saida' ) {
+		$tipo = in_array( $tipo, self::TIPOS, true ) ? $tipo : 'saida';
 		global $wpdb;
 		$vazio = array_fill_keys( $meses, 0 );
 		$ls    = $wpdb->get_results( $wpdb->prepare(
@@ -779,8 +780,9 @@ class Carteiraok_Lancamentos {
 			 LEFT JOIN ' . self::t( 'grupos' ) . ' g ON g.id = l.grupo_id
 			 LEFT JOIN ' . self::t( 'grupos' ) . ' gp ON gp.id = g.pai_id
 			 LEFT JOIN ' . self::t( 'titulares' ) . " t ON t.id = l.titular_id
-			 WHERE l.carteira_id = %d AND l.tipo = 'saida' AND l.competencia BETWEEN %s AND %s ORDER BY l.data, l.id",
+			 WHERE l.carteira_id = %d AND l.tipo = %s AND l.competencia BETWEEN %s AND %s ORDER BY l.data, l.id",
 			$carteira_id,
+			$tipo,
 			reset( $meses ),
 			end( $meses )
 		) );
@@ -806,9 +808,9 @@ class Carteiraok_Lancamentos {
 			}
 			$out[ $mid ]['meses'][ $c ]                   += $v;
 			$out[ $mid ]['filhos'][ $gid ]['meses'][ $c ] += $v;
-			$itens[ 'saida|m' . $mid . '|' . $c ][]          = $l;
-			$itens[ 'saida|m' . $mid . 'g' . $gid . '|' . $c ][] = $l;
-			if ( $l->reembolsavel ) {
+			$itens[ $tipo . '|m' . $mid . '|' . $c ][]              = $l;
+			$itens[ $tipo . '|m' . $mid . 'g' . $gid . '|' . $c ][] = $l;
+			if ( $l->reembolsavel && 'saida' === $tipo ) {
 				$tid = (int) $l->titular_id;
 				if ( ! isset( $receber[ $tid ] ) ) {
 					$receber[ $tid ] = array( 'nome' => $l->titular ? $l->titular : 'Sem dono', 'meses' => $vazio );

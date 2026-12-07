@@ -3,6 +3,7 @@
 Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empresas, sem misturar.
 
 ## Versões
+- **0.19.0 (06/12/2026)** – **Aba Mês como um extrato do mês**, na ordem: **Entradas por banco** (cada banco abre as entradas) e Entradas totais; **Saídas por cartão e banco** (cartão com vencimento e Paguei; cada um abre os lançamentos) e Saídas totais; **Resultado do mês** (entradas − saídas; com investimento, também o resultado depois de investir); por fim **A receber de volta** (total que abre por pessoa/empresa). Saiu a lista de todos os lançamentos do mês e as barras de grupos e pessoas (estão na aba Para onde vai). Ficou um bloco **Contas a confirmar** (só previstas que não são de cartão, com Pago ✓/Recebi ✓), os saldos dos bancos e o comprometido nos cartões.
 - **0.18.1 (06/12/2026)** – Aba Ano: a linha de cada cartão/banco mostra os 4 últimos números (ex.: Itaú •0177), para separar dois cartões do mesmo banco.
 - **0.18.0 (06/12/2026)** – **Saídas por cartão e banco, a receber de volta e a aba Para onde vai.**
   - **Ano:** SAÍDAS agora mostra uma linha por cartão, banco, dinheiro e "Sem cartão nem banco" (com o que você vai receber de volta incluído). Tocar no nome abre os grupos daquele cartão; tocar num valor abre a janela com os lançamentos (mudar, apagar, editar). No fim, a linha **A RECEBER DE VOLTA** (gastos marcados "vou receber de volta"), que abre por pessoa/empresa. Entradas e investimentos seguem por grupo.
