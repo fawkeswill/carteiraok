@@ -672,19 +672,24 @@ class Carteiraok_Lancamentos {
 	 * Devolve [ 'meses' => [...], 'linhas' => [ tipo => [ grupo_id => [ 'nome', 'meses' => [mes => centavos], 'filhos' => [...] ] ] ],
 	 *           'totais' => [ tipo => [ mes => centavos ] ] ].
 	 */
-	public static function grade_ano( $carteira_id, $ano ) {
+	/** $meses (opcional): lista de meses AAAA-MM-01 em ordem (ex.: mês passado + atual + 11); sem ela, jan a dez de $ano. */
+	public static function grade_ano( $carteira_id, $ano, $meses = null ) {
 		global $wpdb;
-		$ano   = (int) $ano;
-		$meses = array();
-		for ( $m = 1; $m <= 12; $m++ ) {
-			$meses[] = sprintf( '%04d-%02d-01', $ano, $m );
+		$ano = (int) $ano;
+		if ( ! $meses ) {
+			$meses = array();
+			for ( $m = 1; $m <= 12; $m++ ) {
+				$meses[] = sprintf( '%04d-%02d-01', $ano, $m );
+			}
 		}
+		$meses = array_values( $meses );
+		$ult   = count( $meses ) - 1;
 		$somas = $wpdb->get_results( $wpdb->prepare(
 			'SELECT tipo, grupo_id, competencia, SUM(valor_centavos) AS total FROM ' . self::t( 'lancamentos' ) . '
 			 WHERE carteira_id = %d AND competencia BETWEEN %s AND %s GROUP BY tipo, grupo_id, competencia',
 			$carteira_id,
 			$meses[0],
-			$meses[11]
+			$meses[ $ult ]
 		) );
 		$vazio  = array_fill_keys( $meses, 0 );
 		$linhas = array();
@@ -742,7 +747,7 @@ class Carteiraok_Lancamentos {
 			 WHERE l.carteira_id = %d AND l.competencia BETWEEN %s AND %s ORDER BY l.data, l.id',
 			$carteira_id,
 			$meses[0],
-			$meses[11]
+			$meses[ $ult ]
 		) );
 		foreach ( $todos as $l ) {
 			$gid = (int) $l->grupo_id;

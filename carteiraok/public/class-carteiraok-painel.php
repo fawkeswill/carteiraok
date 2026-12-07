@@ -217,6 +217,8 @@ class Carteiraok_Painel {
 		$ate = $mes;
 		if ( 'ano' === $aba && isset( $g['ano'] ) ) {
 			$ate = max( 2000, min( 2100, (int) $g['ano'] ) ) . '-12-01';
+		} elseif ( 'ano' === $aba ) {
+			$ate = Carteiraok_Util::somar_meses( self::inicio_ano( $g ), 12 );
 		}
 		Carteiraok_Lancamentos::gerar_fixas( $cid, $ate );
 
@@ -249,8 +251,11 @@ class Carteiraok_Painel {
 				$h .= self::aba_conferir( $cid, (int) ( $g['doc'] ?? 0 ), isset( $g['meio'] ) ? (int) $g['meio'] : null, isset( $g['comp'] ) ? (string) $g['comp'] : '' );
 				break;
 			case 'ano':
-				$ano = isset( $g['ano'] ) ? max( 2000, min( 2100, (int) $g['ano'] ) ) : (int) Carteiraok_Util::agora( 'Y' );
-				$h  .= self::aba_ano( $cid, $ano );
+				if ( isset( $g['ano'] ) ) {
+					$h .= self::aba_ano( $cid, max( 2000, min( 2100, (int) $g['ano'] ) ) );
+				} else {
+					$h .= self::aba_ano( $cid, 0, self::inicio_ano( $g ) );
+				}
 				break;
 			case 'destino':
 				$h .= self::aba_destino( $cid, (string) ( $g['de'] ?? '' ), (string) ( $g['ate'] ?? '' ) );
@@ -657,14 +662,45 @@ class Carteiraok_Painel {
 
 	/* ---------------- Aba Ano (a grade da planilha) ---------------- */
 
-	private static function aba_ano( $cid, $ano ) {
-		$gr = Carteiraok_Lancamentos::grade_ano( $cid, $ano );
+	/** Primeiro mês da visão corrida da aba Ano: ?inicio=AAAA-MM ou, sem ele, o mês passado. */
+	private static function inicio_ano( $g ) {
+		if ( isset( $g['inicio'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $g['inicio'] ) ) {
+			return $g['inicio'] . '-01';
+		}
+		return Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), -1 );
+	}
+
+	/**
+	 * Aba Ano. Padrão: visão corrida de 13 meses (mês passado, o atual e mais 11), andando de mês em mês.
+	 * Com $ano (?ano=AAAA): janeiro a dezembro daquele ano.
+	 */
+	private static function aba_ano( $cid, $ano, $inicio = null ) {
+		$atual  = Carteiraok_Util::agora( 'Y-m-01' );
+		$padrao = Carteiraok_Util::somar_meses( $atual, -1 );
+		$meses  = null;
+		if ( $inicio ) {
+			$meses = array();
+			for ( $i = 0; $i < 13; $i++ ) {
+				$meses[] = Carteiraok_Util::somar_meses( $inicio, $i );
+			}
+		}
+		$gr = Carteiraok_Lancamentos::grade_ano( $cid, $ano, $meses );
 		$sm = Carteiraok_Lancamentos::saidas_por_meio( $cid, $gr['meses'] );
-		$h  = '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano - 1 ) ) ) . '">‹</a><strong>' . (int) $ano . '</strong><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano + 1 ) ) ) . '">›</a></div>';
+		$fim = end( $gr['meses'] );
+		if ( $inicio ) {
+			$volta = substr( $inicio, 0, 7 );
+			$h     = '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'inicio' => substr( Carteiraok_Util::somar_meses( $inicio, -1 ), 0, 7 ) ) ) ) . '" aria-label="Um mês antes">‹</a><strong>' . esc_html( self::rotulo_mes( $inicio ) . ' a ' . self::rotulo_mes( $fim ) ) . '</strong><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'inicio' => substr( Carteiraok_Util::somar_meses( $inicio, 1 ), 0, 7 ) ) ) ) . '" aria-label="Um mês depois">›</a></div>';
+			$y     = (int) substr( $atual, 0, 4 );
+			$h    .= '<p class="cok-nota cok-centro">' . ( $inicio !== $padrao ? '<a href="' . esc_url( self::url( array( 'aba' => 'ano' ) ) ) . '">Voltar para hoje</a> · ' : '' ) . 'Ano inteiro: <a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $y ) ) ) . '">' . $y . '</a> · <a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $y + 1 ) ) ) . '">' . ( $y + 1 ) . '</a></p>';
+		} else {
+			$volta = (string) (int) $ano;
+			$h     = '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano - 1 ) ) ) . '">‹</a><strong>' . (int) $ano . '</strong><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano + 1 ) ) ) . '">›</a></div>';
+			$h    .= '<p class="cok-nota cok-centro"><a href="' . esc_url( self::url( array( 'aba' => 'ano' ) ) ) . '">Ver mês passado, este e os próximos 11</a></p>';
+		}
 		$h .= '<p class="cok-nota">Saídas por cartão e banco: toque no nome para ver os grupos de cada um. Toque num valor para ver, mudar ou apagar o que está nele. Valores em reais, sem centavos.</p>';
 		$h .= '<div class="cok-grade-rolagem"><table class="cok-grade"><thead><tr><th></th>';
 		foreach ( $gr['meses'] as $m ) {
-			$h .= '<th>' . esc_html( self::rotulo_mes( $m, false ) ) . '</th>';
+			$h .= '<th' . ( $m === $atual ? ' class="cok-mes-atual"' : '' ) . '>' . esc_html( self::rotulo_mes( $m, (bool) $inicio ) ) . '</th>';
 		}
 		$h .= '<th>Total</th></tr></thead><tbody>';
 
@@ -744,7 +780,7 @@ class Carteiraok_Painel {
 			$t  = array_sum( $vals );
 			$h .= '<td class="' . ( $t < 0 ? 'cok-neg' : '' ) . '">' . self::curto( $t ) . '</td></tr>';
 		}
-		$h .= '<tr class="cok-g-resultado"><th>Acumulado no ano</th>';
+		$h .= '<tr class="cok-g-resultado"><th>' . ( $inicio ? 'Acumulado no período' : 'Acumulado no ano' ) . '</th>';
 		$acc = 0;
 		foreach ( $gr['meses'] as $m ) {
 			$acc += $pos[ $m ];
@@ -761,7 +797,7 @@ class Carteiraok_Painel {
 		if ( $sm['receber'] ) {
 			$h .= '<p class="cok-nota">"A receber de volta" já está dentro das saídas: é o que você pagou e vai voltar (marcado "vou receber de volta").</p>';
 		}
-		return $h . self::janela_ano( $cid, $ano, $itens + $sm['itens'] );
+		return $h . self::janela_ano( $cid, $volta, $itens + $sm['itens'] );
 	}
 
 	/** Célula da grade que abre a janela de mudar/apagar. */
@@ -791,7 +827,7 @@ class Carteiraok_Painel {
 			}
 		}
 		$h  = '<script type="application/json" id="cok-ano-itens">' . wp_json_encode( $dados, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE ) . '</script>';
-		$h .= '<dialog class="cok-janela" id="cok-janela-ano" data-acao="' . esc_url( admin_url( 'admin-post.php' ) ) . '" data-ano="' . (int) $ano . '"'
+		$h .= '<dialog class="cok-janela" id="cok-janela-ano" data-acao="' . esc_url( admin_url( 'admin-post.php' ) ) . '" data-ano="' . esc_attr( (string) $ano ) . '"'
 			. ' data-n-valor="' . esc_attr( wp_create_nonce( 'carteiraok_valor' ) ) . '" data-n-apagar="' . esc_attr( wp_create_nonce( 'carteiraok_apagar' ) ) . '"'
 			. ' data-editar="' . esc_url( self::url( array( 'aba' => 'editar' ) ) ) . '" data-lancar="' . esc_url( self::url( array( 'aba' => 'lancar' ) ) ) . '">'
 			. '<div class="cok-janela-topo"><strong class="cok-janela-titulo"></strong><button type="button" class="cok-janela-fechar" aria-label="Fechar">×</button></div>'
@@ -1299,7 +1335,11 @@ class Carteiraok_Painel {
 
 	/** Para onde voltar: aba Ano (quando veio de lá) ou o mês. */
 	private static function destino( $p, $volta ) {
-		$ano = isset( $p['volta_ano'] ) ? (int) $p['volta_ano'] : 0;
+		$v = isset( $p['volta_ano'] ) ? (string) $p['volta_ano'] : '';
+		if ( preg_match( '/^\d{4}-\d{2}$/', $v ) ) {
+			return array( 'aba' => 'ano', 'inicio' => $v ); // visão corrida (13 meses)
+		}
+		$ano = (int) $v;
 		if ( $ano >= 2000 && $ano <= 2100 ) {
 			return array( 'aba' => 'ano', 'ano' => $ano );
 		}

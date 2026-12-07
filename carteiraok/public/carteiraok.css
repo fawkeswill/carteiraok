@@ -351,3 +351,5 @@ a.cok-chip { text-decoration: none; }
 .cok-resultado.cok-sobrou { background: var(--cok-verde-claro); }
 .cok-resultado.cok-faltou { background: #fdecec; }
 .cok-resultado.cok-faltou strong { color: #c0262d; }
+.cok-centro { text-align: center; }
+.cok-grade th.cok-mes-atual { color: var(--cok-azul); }
