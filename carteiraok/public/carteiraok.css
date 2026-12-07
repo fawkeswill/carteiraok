@@ -367,3 +367,9 @@ a.cok-chip { text-decoration: none; }
 .cok-resultado.cok-faltou strong { color: #c0262d; }
 .cok-centro { text-align: center; }
 .cok-grade th.cok-mes-atual { color: var(--cok-azul); }
+
+/* Aviso de manutenção programada da hospedagem (0.23.0) */
+.cok-manutencao { display: flex; gap: .6rem; align-items: flex-start; background: #fdf6ea; border-radius: 14px; padding: .7rem .9rem; margin: 0 0 1rem; font-size: .9rem; color: var(--cok-tinta); }
+.cok-manutencao p { margin: 0; flex: 1; }
+.cok-manutencao-agora { background: var(--cok-vermelho-claro); }
+.cok-manutencao-ok { background: #fff; border: 1px solid var(--cok-linha); border-radius: 999px; padding: .2rem .7rem; cursor: pointer; font-size: .8rem; white-space: nowrap; }

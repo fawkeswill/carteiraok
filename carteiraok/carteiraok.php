@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CARTEIRAOK_VERSION', '0.22.0' );
+define( 'CARTEIRAOK_VERSION', '0.23.0' );
 define( 'CARTEIRAOK_DB_VERSION', '10' );
 define( 'CARTEIRAOK_FILE', __FILE__ );
 define( 'CARTEIRAOK_DIR', plugin_dir_path( __FILE__ ) );
@@ -32,6 +32,7 @@ require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-leitura.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-rapido.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-whatsapp.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-privacidade.php';
+require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-manutencao.php';
 require_once CARTEIRAOK_DIR . 'admin/class-carteiraok-admin.php';
 require_once CARTEIRAOK_DIR . 'public/class-carteiraok-conta.php';
 require_once CARTEIRAOK_DIR . 'public/class-carteiraok-painel.php';
@@ -47,4 +48,5 @@ add_action( 'plugins_loaded', function () {
 	Carteiraok_Admin::iniciar();
 	Carteiraok_WhatsApp::iniciar();
 	Carteiraok_Privacidade::iniciar();
+	Carteiraok_Manutencao::iniciar();
 } );

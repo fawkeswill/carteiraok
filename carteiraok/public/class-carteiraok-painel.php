@@ -222,7 +222,7 @@ class Carteiraok_Painel {
 		}
 		Carteiraok_Lancamentos::gerar_fixas( $cid, $ate );
 
-		$h = '<div class="cok cok-painel">';
+		$h = '<div class="cok cok-painel">' . Carteiraok_Manutencao::faixa();
 		$h .= '<header class="cok-topo">' . Carteiraok_Tela::logo() . '<a class="cok-sair" href="' . esc_url( wp_logout_url( Carteiraok_Conta::url() ) ) . '">Sair</a></header>';
 		$h .= '<nav class="cok-abas">';
 		foreach ( self::ABAS as $k => $rotulo ) {
