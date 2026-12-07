@@ -106,6 +106,34 @@ class Carteiraok_WhatsApp {
 		return $r;
 	}
 
+	/**
+	 * Modelo aprovado na Meta (fora da janela de 24 h). $params = textos do corpo ({{1}}, {{2}}...), sem quebra de linha;
+	 * $payload = o que volta quando a pessoa toca no 1º botão de resposta rápida do modelo.
+	 */
+	public static function enviar_modelo( $para, $modelo, array $params, $payload = '' ) {
+		if ( '' === (string) $modelo ) {
+			return new WP_Error( 'wa_modelo', 'falta o nome do modelo nas configurações.' );
+		}
+		$corpo = array();
+		foreach ( $params as $p ) {
+			$corpo[] = array( 'type' => 'text', 'text' => mb_substr( trim( preg_replace( '/\s+/', ' ', (string) $p ) ), 0, 500 ) );
+		}
+		$comp = array( array( 'type' => 'body', 'parameters' => $corpo ) );
+		if ( '' !== $payload ) {
+			$comp[] = array( 'type' => 'button', 'sub_type' => 'quick_reply', 'index' => '0', 'parameters' => array( array( 'type' => 'payload', 'payload' => (string) $payload ) ) );
+		}
+		return self::chamar( 'POST', rawurlencode( Carteiraok_Util::config( 'whatsapp_phone_id' ) ) . '/messages', array(
+			'messaging_product' => 'whatsapp',
+			'to'                => preg_replace( '/\D/', '', (string) $para ),
+			'type'              => 'template',
+			'template'          => array(
+				'name'       => (string) $modelo,
+				'language'   => array( 'code' => (string) Carteiraok_Util::config( 'whatsapp_modelo_idioma' ) ),
+				'components' => $comp,
+			),
+		) );
+	}
+
 	/** @return array|WP_Error [ bytes, mime ] */
 	public static function baixar_midia( $media_id ) {
 		$info = self::chamar( 'GET', rawurlencode( (string) $media_id ) );
@@ -234,6 +262,9 @@ class Carteiraok_WhatsApp {
 		$cid  = (int) $membro->carteira_id;
 		$uid  = (int) $membro->user_id;
 		$tipo = (string) ( $m['type'] ?? 'text' );
+		// Guarda quando a pessoa falou por último: nas 24 h seguintes o aviso do dia sai de graça.
+		global $wpdb;
+		$wpdb->update( Carteiraok_DB::tabela( 'membros' ), array( 'wa_ultima' => Carteiraok_Util::agora() ), array( 'id' => (int) $membro->id ) );
 
 		if ( 'interactive' === $tipo || 'button' === $tipo ) {
 			$id = (string) ( $m['interactive']['button_reply']['id'] ?? ( $m['button']['payload'] ?? '' ) );
@@ -260,8 +291,12 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, Carteiraok_Rapido::resumo_texto( $cid ) );
 				return;
 			}
-			if ( preg_match( '/^(ajuda|menu|oi|ola|bom dia|boa tarde|boa noite|\?)\W*$/', $norm ) ) {
+			if ( preg_match( '/^(ajuda|menu|\?)\W*$/', $norm ) ) {
 				self::enviar_texto( $de, self::ajuda( $uid ) );
+				return;
+			}
+			if ( preg_match( '/^(oi|ola|opa|bom dia|boa tarde|boa noite|hoje|meu dia|agenda|o que vence( hoje)?)\W*$/', $norm ) ) {
+				self::agenda( $de, $cid, $uid );
 				return;
 			}
 			self::frase( $de, $cid, $uid, $texto );
@@ -270,11 +305,17 @@ class Carteiraok_WhatsApp {
 		self::enviar_texto( $de, 'Por aqui eu entendo texto, áudio, foto e PDF. Mande "ajuda" para ver exemplos.' );
 	}
 
+	private static function agenda( $de, $cid, $uid ) {
+		$u = get_userdata( $uid );
+		Carteiraok_Avisos::enviar_agenda_whatsapp( $de, $cid, $u ? strtok( $u->display_name, ' ' ) : '' );
+	}
+
 	private static function ajuda( $uid ) {
 		$u = get_userdata( $uid );
 		return 'Oi' . ( $u ? ', ' . strtok( $u->display_name, ' ' ) : '' ) . "! Eu lanço tudo para você. Pode mandar:\n\n"
 			. "✍️ *Texto ou áudio:* \"posto 120 no itaú\", \"recebi 5 mil da Roda\", \"geladeira 3600 em 10x no nubank\", \"almoço 45 pago pela Fawkes\"\n"
 			. "📄 *Foto ou PDF:* fatura do cartão, nota fiscal, comprovante de Pix ou extrato do banco\n"
+			. "☀️ *bom dia:* o que vence hoje e amanhã (todo dia de manhã eu também aviso sozinho)\n"
 			. "📊 *resumo:* como está o mês\n\n"
 			. 'Tudo aparece em ' . Carteiraok_Painel::url();
 	}
@@ -387,6 +428,22 @@ class Carteiraok_WhatsApp {
 		if ( 'descartar' === $acao ) {
 			Carteiraok_Leitura::descartar( $cid, (int) $arg );
 			self::enviar_texto( $de, 'Descartado. Nada foi lançado.' );
+			return;
+		}
+		if ( 'agenda' === $acao ) {
+			self::agenda( $de, $cid, $uid );
+			return;
+		}
+		if ( 'pago' === $acao ) {
+			$l = Carteiraok_Lancamentos::um( $cid, (int) $arg );
+			if ( ! $l ) {
+				self::enviar_texto( $de, 'Não achei essa conta. Veja no painel: ' . Carteiraok_Painel::url() );
+				return;
+			}
+			if ( 'previsto' === $l->status ) {
+				Carteiraok_Lancamentos::confirmar( $cid, (int) $l->id );
+			}
+			self::enviar_texto( $de, '✅ ' . $l->descricao . ' (' . Carteiraok_Util::moeda( (int) $l->valor_centavos ) . ') marcada como paga.' );
 			return;
 		}
 		if ( 'desfazer' === $acao ) {

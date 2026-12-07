@@ -21,6 +21,9 @@ class Carteiraok_Util {
 			'whatsapp_app_secret' => '',
 			'whatsapp_verify'     => '',
 			'whatsapp_api'        => 'v23.0',
+			'whatsapp_modelo_agenda' => 'carteiraok_agenda', // modelo aprovado na Meta para o aviso do dia
+			'whatsapp_modelo_idioma' => 'pt_BR',
+			'avisos_ligados'      => 1, // aviso do dia (WhatsApp ou e-mail) para quem tem algo vencendo
 			'whatsapp_ligado'     => 0, // liga o robô do WhatsApp (precisa de token, ID do número e chave secreta do app)
 			'telegram_token'      => '',
 			'telegram_chat'       => '',

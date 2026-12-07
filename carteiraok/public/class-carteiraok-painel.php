@@ -1249,6 +1249,26 @@ class Carteiraok_Painel {
 			}
 			$h .= self::form_inicio( 'convite' ) . '<p><button class="cok-botao">' . ( $link ? 'Gerar outro link' : 'Convidar outra pessoa' ) . '</button></p></form>';
 		}
+		// Aviso do dia: cada pessoa escolhe o seu.
+		$eu = null;
+		foreach ( $membros as $m ) {
+			if ( (int) $m->user_id === $uid ) {
+				$eu = $m;
+			}
+		}
+		if ( $eu ) {
+			$pf  = Carteiraok_Avisos::prefs( $eu );
+			$h  .= '<h3>Aviso do dia</h3><p class="cok-nota">Todo dia, só quando há algo: contas que vencem hoje e amanhã, fatura que fecha ou vence, e no dia 1º como o mês fechou. Pelo WhatsApp, mandar "bom dia" ao robô traz a mesma agenda na hora.</p>';
+			$h  .= self::form_inicio( 'salvar_avisos' ) . '<p><label><input type="checkbox" name="avisos" value="1"' . checked( $pf['ligado'], true, false ) . '> Quero receber o aviso do dia</label></p><p><label>Por onde <select name="avisos_canal">';
+			foreach ( Carteiraok_Avisos::CANAIS as $k => $n ) {
+				$h .= '<option value="' . esc_attr( $k ) . '"' . selected( $pf['canal'], $k, false ) . '>' . esc_html( $n ) . '</option>';
+			}
+			$h .= '</select></label> <label>A partir das <select name="avisos_hora">';
+			for ( $i = 5; $i <= 12; $i++ ) {
+				$h .= '<option value="' . $i . '"' . selected( $pf['hora'], $i, false ) . '>' . $i . 'h</option>';
+			}
+			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' ) . '<p><button class="cok-botao">Salvar</button></p></form>';
+		}
 		// LGPD: baixar e excluir.
 		$h .= '<h3>Seus dados</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
 		$h .= '<details class="cok-perigo"><summary>Excluir minha conta</summary>';
@@ -1646,6 +1666,15 @@ class Carteiraok_Painel {
 					Carteiraok_Carteira::criar_titular( $cid, $nome, $p['tipo'] ?? 'pessoa', '', ! empty( $p['reembolsa'] ) );
 				}
 				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'salvar_avisos':
+				$wpdb->update( Carteiraok_DB::tabela( 'membros' ), array(
+					'avisos'       => ! empty( $p['avisos'] ) ? 1 : 0,
+					'avisos_canal' => isset( Carteiraok_Avisos::CANAIS[ $p['avisos_canal'] ?? '' ] ) ? $p['avisos_canal'] : 'whatsapp',
+					'avisos_hora'  => max( 5, min( 12, (int) ( $p['avisos_hora'] ?? 8 ) ) ),
+				), array( 'carteira_id' => $cid, 'user_id' => $uid ) );
+				self::voltar( array( 'aba' => 'pessoas', 'ok' => 'salvo' ) );
 				break;
 
 			case 'titular_reembolsa':
