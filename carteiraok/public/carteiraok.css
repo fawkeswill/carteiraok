@@ -155,8 +155,9 @@ body.cok-corpo { margin: 0; background: #fff; }
 .cok-conf-campos { display: grid; grid-template-columns: 1fr 7.5em; gap: .35rem; }
 .cok-conf-campos input[type=text], .cok-conf-campos select { width: 100%; padding: .45rem .5rem; border: 1px solid #cfd8de; border-radius: 6px; font-size: .92rem; background: #fff; }
 .cok-conf-valor { text-align: right; }
+.cok-conf-extras { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; }
 @media (min-width: 720px) {
-	.cok-conf-campos { grid-template-columns: 1.4fr 7.5em 1.2fr 1fr auto; align-items: center; }
+	.cok-conf-campos { grid-template-columns: 1.6fr 7.5em 1.2fr 1.2fr; align-items: center; }
 }
 .cok-acoes-conferir { position: sticky; bottom: 0; background: #fff; padding: .6rem 0; border-top: 1px solid var(--cok-linha); }
 .cok-botao.cok-vermelho { background: var(--cok-vermelho); }
