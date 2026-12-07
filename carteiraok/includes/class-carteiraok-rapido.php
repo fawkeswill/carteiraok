@@ -139,7 +139,7 @@ class Carteiraok_Rapido {
 				'titular_id'        => $l['titular_id'] ? $l['titular_id'] : $eu,
 				'meio_id'           => $l['meio_id'],
 				'parcelas'          => $l['parcelas'],
-				'reembolsavel'      => $l['reembolsavel'],
+				'reembolsavel'      => $l['reembolsavel'] || ( 'saida' === $l['tipo'] && Carteiraok_Carteira::reembolsa( $carteira_id, $l['titular_id'] ? $l['titular_id'] : $eu ) ),
 				'origem'            => $origem,
 			), $user_id );
 			if ( is_wp_error( $r ) ) {

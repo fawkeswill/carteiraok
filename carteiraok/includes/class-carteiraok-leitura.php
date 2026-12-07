@@ -364,6 +364,12 @@ class Carteiraok_Leitura {
 		}
 		$mem    = self::memoria( $carteira_id );
 		$cartoes = self::cartoes_da_fatura( $carteira_id, $dados );
+		$reemb   = array(); // pessoas marcadas "recebo de volta"
+		foreach ( Carteiraok_Carteira::titulares( $carteira_id ) as $t ) {
+			if ( $t->reembolsa ) {
+				$reemb[ (int) $t->id ] = true;
+			}
+		}
 		$linhas = array();
 		foreach ( $dados['itens'] as $n => $i ) {
 			$k       = self::chave_desc( $i['descricao'] );
@@ -379,6 +385,7 @@ class Carteiraok_Leitura {
 			$linhas[ $n ] = $i + array(
 				'grupo_sugerido'   => $grupo,
 				'titular_sugerido' => $titular,
+				'reembolsa'        => 'saida' === $i['tipo'] && isset( $reemb[ (int) $titular ] ),
 				'competencia'      => $comp,
 				'existe'           => $existe,
 				'aprendido'        => isset( $mem[ $k ] ),

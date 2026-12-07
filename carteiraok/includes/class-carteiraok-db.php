@@ -96,6 +96,7 @@ class Carteiraok_DB {
 			nome VARCHAR(80) NOT NULL,
 			tipo VARCHAR(10) NOT NULL DEFAULT 'pessoa',
 			cnpj VARCHAR(14) NULL,
+			reembolsa TINYINT(1) NOT NULL DEFAULT 0,
 			ativo TINYINT(1) NOT NULL DEFAULT 1,
 			PRIMARY KEY  (id),
 			KEY carteira_id (carteira_id)

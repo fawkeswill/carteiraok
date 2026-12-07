@@ -138,7 +138,7 @@ class Carteiraok_Painel {
 			}
 		}
 		foreach ( $lista as $t ) {
-			$h .= '<option value="' . (int) $t->id . '"' . selected( $atual, $t->id, false ) . '>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' (empresa)' : '' ) . '</option>';
+			$h .= '<option value="' . (int) $t->id . '"' . ( $t->reembolsa ? ' data-reembolsa="1"' : '' ) . selected( $atual, $t->id, false ) . '>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' (empresa)' : '' ) . '</option>';
 		}
 		return $h . '</select>';
 	}
@@ -521,7 +521,7 @@ class Carteiraok_Painel {
 			if ( $l['aprendido'] ) {
 				$tags .= ' <span class="cok-tag">como da última vez</span>';
 			}
-			$h .= '<li class="cok-conf-item' . ( $l['marcar'] ? '' : ' cok-desmarcado' ) . '" data-cartao="' . esc_attr( $cartao ) . '">';
+			$h .= '<li class="cok-conf-item' . ( $l['marcar'] ? '' : ' cok-desmarcado' ) . '" data-cartao="' . esc_attr( $cartao ) . '" data-tipo="' . esc_attr( $l['tipo'] ) . '">';
 			$h .= '<label class="cok-check cok-conf-incluir"><input type="checkbox" name="' . esc_attr( $pfx ) . '[incluir]" value="1"' . checked( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ), true, false ) . '> <span>' . esc_html( gmdate( 'd/m', strtotime( $l['data'] ) ) ) . $tags . '</span></label>';
 			$h .= '<div class="cok-conf-campos">';
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[descricao]" value="' . esc_attr( $l['descricao'] ) . '" maxlength="160" aria-label="Descrição">';
@@ -534,7 +534,7 @@ class Carteiraok_Painel {
 				$prox  = ( (int) $l['parcela'] + 1 ) . '/' . (int) $l['parcelas'] . ( $falta > 1 ? ' a ' . (int) $l['parcelas'] . '/' . (int) $l['parcelas'] : '' );
 				$h    .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[futuras]" value="1" checked> lançar também ' . ( 1 === $falta ? 'a próxima parcela' : 'as próximas ' . $falta . ' parcelas' ) . ' (' . esc_html( $prox ) . ') nos meses seguintes</label>';
 			}
-			$h .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[reembolsavel]" value="1"> vou receber de volta</label>';
+			$h .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[reembolsavel]" value="1"' . checked( ! empty( $l['reembolsa'] ), true, false ) . '> vou receber de volta</label>';
 			$h .= '</div></div></li>';
 		}
 		$h .= '</ul><p class="cok-acoes-conferir"><button class="cok-botao">Gravar os marcados</button></p></form>';
@@ -1007,12 +1007,14 @@ class Carteiraok_Painel {
 		$h .= '<p class="cok-nota">Nunca peça nem guarde o número completo do cartão, o código de segurança ou senhas.</p>';
 		$h .= '<p><button class="cok-botao">Adicionar</button></p></form>' . ( $meios ? '</details>' : '' );
 
-		$h .= '<h3>Pessoas e empresas ("de quem é")</h3><p class="cok-nota">Separe o que é seu, de quem mora com você e de cada empresa. Gasto da empresa pago no seu cartão pode ser marcado como "a receber de volta".</p><ul class="cok-itens">';
+		$h .= '<h3>Pessoas e empresas ("de quem é")</h3><p class="cok-nota">Separe o que é seu, de quem mora com você e de cada empresa. Marque <strong>recebo de volta</strong> em quem te devolve o que você paga por ele (a empresa, um parente): os gastos dele já vêm com "vou receber de volta" marcado nas faturas e no Lançar.</p><ul class="cok-itens">';
 		foreach ( Carteiraok_Carteira::titulares( $cid ) as $t ) {
-			$h .= '<li><span>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' <span class="cok-tag">empresa</span>' : '' ) . '</span>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="titulares"><input type="hidden" name="id" value="' . (int) $t->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este nome? Os lançamentos antigos continuam.">Esconder</button></form></li>';
+			$h .= '<li><span>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' <span class="cok-tag">empresa</span>' : '' ) . ( $t->reembolsa ? ' <span class="cok-tag cok-tag-previsto">recebo de volta</span>' : '' ) . '</span>'
+				. '<span class="cok-itens-acoes">' . self::form_inicio( 'titular_reembolsa', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $t->id . '"><input type="hidden" name="reembolsa" value="' . ( $t->reembolsa ? '0' : '1' ) . '"><button class="cok-mini">' . ( $t->reembolsa ? 'Não recebo de volta' : 'Recebo de volta' ) . '</button></form>'
+				. self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="titulares"><input type="hidden" name="id" value="' . (int) $t->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este nome? Os lançamentos antigos continuam.">Esconder</button></form></span></li>';
 		}
 		$h .= '</ul>' . self::form_inicio( 'salvar_titular', 'cok-form cok-form-linha' );
-		$h .= '<input type="text" name="nome" required maxlength="80" data-so="nome" placeholder="Nome (ex.: Fawkes, Pamila)"><select name="tipo"><option value="pessoa">Pessoa</option><option value="empresa">Empresa</option></select><button class="cok-botao">Adicionar</button></form>';
+		$h .= '<input type="text" name="nome" required maxlength="80" data-so="nome" placeholder="Nome (ex.: Fawkes, Pamila)"><select name="tipo"><option value="pessoa">Pessoa</option><option value="empresa">Empresa</option></select><label class="cok-check-mini"><input type="checkbox" name="reembolsa" value="1"> recebo de volta</label><button class="cok-botao">Adicionar</button></form>';
 
 		$h .= '<h3>Grupos e subgrupos</h3><p class="cok-nota">Já vêm prontos. Crie os seus ou esconda os que não usa.</p>';
 		$nomes_tipo = array( 'entrada' => 'Entradas', 'saida' => 'Saídas', 'investimento' => 'Investimentos' );
@@ -1445,7 +1447,15 @@ class Carteiraok_Painel {
 			case 'salvar_titular':
 				$nome = sanitize_text_field( $p['nome'] ?? '' );
 				if ( '' !== $nome ) {
-					Carteiraok_Carteira::criar_titular( $cid, $nome, $p['tipo'] ?? 'pessoa' );
+					Carteiraok_Carteira::criar_titular( $cid, $nome, $p['tipo'] ?? 'pessoa', '', ! empty( $p['reembolsa'] ) );
+				}
+				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
+				break;
+
+			case 'titular_reembolsa':
+				$id = Carteiraok_Carteira::da_carteira( 'titulares', $p['id'] ?? 0, $cid );
+				if ( $id ) {
+					$wpdb->update( Carteiraok_DB::tabela( 'titulares' ), array( 'reembolsa' => ! empty( $p['reembolsa'] ) ? 1 : 0 ), array( 'id' => (int) $id, 'carteira_id' => $cid ) );
 				}
 				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
 				break;

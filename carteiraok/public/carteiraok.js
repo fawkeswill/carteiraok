@@ -796,6 +796,22 @@ document.addEventListener( 'change', function ( ev ) {
 		var s = li.querySelector( 'select[name$="[titular_id]"]' );
 		if ( s ) {
 			s.value = sel.value;
+			s.dispatchEvent( new Event( 'change', { bubbles: true } ) );
 		}
 	} );
+} );
+
+// "De quem é" com pessoa marcada "recebo de volta" em Cadastros: marca (ou desmarca) o "vou receber de volta" ao lado.
+document.addEventListener( 'change', function ( ev ) {
+	var s = ev.target;
+	if ( ! s.matches || ! s.matches( 'select[name="titular_id"], select[name$="[titular_id]"]' ) ) {
+		return;
+	}
+	var caixa = s.closest( '.cok-conf-item, form' );
+	var r     = caixa && caixa.querySelector( 'input[type=checkbox][name="reembolsavel"], input[type=checkbox][name$="[reembolsavel]"]' );
+	var op    = s.options[ s.selectedIndex ];
+	var tipo  = caixa && caixa.getAttribute( 'data-tipo' );
+	if ( r && op ) {
+		r.checked = op.getAttribute( 'data-reembolsa' ) === '1' && ( ! tipo || tipo === 'saida' );
+	}
 } );

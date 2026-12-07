@@ -209,15 +209,22 @@ class Carteiraok_Carteira {
 		return $u ? $u->display_name : '';
 	}
 
-	public static function criar_titular( $carteira_id, $nome, $tipo = 'pessoa', $cnpj = '' ) {
+	public static function criar_titular( $carteira_id, $nome, $tipo = 'pessoa', $cnpj = '', $reembolsa = false ) {
 		global $wpdb;
 		$wpdb->insert( Carteiraok_DB::tabela( 'titulares' ), array(
+			'reembolsa'   => $reembolsa ? 1 : 0,
 			'carteira_id' => (int) $carteira_id,
 			'nome'        => mb_substr( sanitize_text_field( $nome ), 0, 80 ),
 			'tipo'        => 'empresa' === $tipo ? 'empresa' : 'pessoa',
 			'cnpj'        => '' !== $cnpj ? substr( Carteiraok_Util::apenas_digitos( $cnpj ), 0, 14 ) : null,
 		) );
 		return (int) $wpdb->insert_id;
+	}
+
+	/** O que é gasto desta pessoa/empresa volta para o cliente? (marca "vou receber de volta" sozinho). */
+	public static function reembolsa( $carteira_id, $titular_id ) {
+		global $wpdb;
+		return $titular_id && (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT reembolsa FROM ' . Carteiraok_DB::tabela( 'titulares' ) . ' WHERE id = %d AND carteira_id = %d', $titular_id, $carteira_id ) );
 	}
 
 	/* ---------------- Listas da carteira (sempre filtradas pela carteira) ---------------- */
