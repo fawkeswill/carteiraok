@@ -456,7 +456,8 @@ class Carteiraok_Leitura {
 
 	/**
 	 * Grava o que o cliente marcou na conferência.
-	 * $linhas: [ n => [ incluir, descricao, valor, grupo_id, titular_id, reembolsavel ] ] vindas do formulário.
+	 * $linhas: [ n => [ incluir, descricao, valor, grupo_id, titular_id, reembolsavel, futuras ] ] vindas do formulário.
+	 * futuras: numa parcela (8/10), cria também as próximas (9/10, 10/10) como previstas nos meses seguintes.
 	 * Devolve [ 'novos' => int, 'confirmados' => int ] ou WP_Error.
 	 */
 	public static function gravar( $carteira_id, $user_id, $doc_id, $meio_id, $competencia, array $linhas ) {
@@ -506,6 +507,7 @@ class Carteiraok_Leitura {
 				'parcelas'          => $base['parcelas'] ? $base['parcelas'] : 1,
 				'parcela_inicial'   => $base['parcela'] ? $base['parcela'] : 1,
 				'valor_eh_parcela'  => true,
+				'so_esta'           => $base['parcelas'] && empty( $f['futuras'] ),
 				'reembolsavel'      => ! empty( $f['reembolsavel'] ),
 				'origem'            => $origem,
 				'documento_id'      => (int) $doc_id,

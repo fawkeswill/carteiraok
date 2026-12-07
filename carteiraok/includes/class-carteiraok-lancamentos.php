@@ -29,7 +29,8 @@ class Carteiraok_Lancamentos {
 	 *
 	 * $d: tipo, data (AAAA-MM-DD), valor (texto ou centavos com valor_em_centavos), descricao, grupo_id,
 	 *     titular_id, meio_id, parcelas (1..48), valor_eh_parcela (bool), parcela_inicial (para faturas
-	 *     que chegam no meio do parcelamento, ex.: 3 de 10), reembolsavel, origem, status, documento_id.
+	 *     que chegam no meio do parcelamento, ex.: 3 de 10), so_esta (não cria as próximas parcelas),
+	 *     reembolsavel, origem, status, documento_id.
 	 * Devolve array de ids ou WP_Error.
 	 */
 	public static function gravar( $carteira_id, array $d, $user_id = 0 ) {
@@ -73,7 +74,9 @@ class Carteiraok_Lancamentos {
 		$origem  = in_array( $d['origem'] ?? '', array( 'manual', 'whatsapp', 'email', 'fatura', 'extrato', 'fixa', 'importacao' ), true ) ? $d['origem'] : 'manual';
 		$ids     = array();
 		$compra  = null;
-		for ( $n = $inicial; $n <= $parcelas; $n++ ) {
+		// so_esta: grava só a parcela da fatura (com o n/N), sem criar as próximas.
+		$ultima  = ! empty( $d['so_esta'] ) ? $inicial : $parcelas;
+		for ( $n = $inicial; $n <= $ultima; $n++ ) {
 			$linha = array(
 				'carteira_id'    => $carteira_id,
 				'tipo'           => $tipo,

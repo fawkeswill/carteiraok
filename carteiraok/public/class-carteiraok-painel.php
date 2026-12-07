@@ -528,6 +528,11 @@ class Carteiraok_Painel {
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[valor]" value="' . esc_attr( number_format( $l['valor'] / 100, 2, ',', '.' ) ) . '" inputmode="decimal" class="cok-conf-valor" aria-label="Valor">';
 			$h .= self::select_grupos( $cid, $pfx . '[grupo_id]', (int) $l['grupo_sugerido'] );
 			$h .= self::select_titulares( $cid, $pfx . '[titular_id]', (int) $l['titular_sugerido'] );
+			if ( $l['parcelas'] && $l['parcela'] < $l['parcelas'] && ! $l['existe']['id'] ) {
+				$falta = (int) $l['parcelas'] - (int) $l['parcela'];
+				$prox  = ( (int) $l['parcela'] + 1 ) . '/' . (int) $l['parcelas'] . ( $falta > 1 ? ' a ' . (int) $l['parcelas'] . '/' . (int) $l['parcelas'] : '' );
+				$h    .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[futuras]" value="1" checked> lançar também ' . ( 1 === $falta ? 'a próxima parcela' : 'as próximas ' . $falta . ' parcelas' ) . ' (' . esc_html( $prox ) . ') nos meses seguintes</label>';
+			}
 			$h .= '<label class="cok-check-mini"><input type="checkbox" name="' . esc_attr( $pfx ) . '[reembolsavel]" value="1"> vou receber de volta</label>';
 			$h .= '</div></li>';
 		}
