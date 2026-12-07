@@ -90,14 +90,22 @@ class Carteiraok_IA {
 		return $esc;
 	}
 
-	/** Leituras feitas hoje por uma carteira. */
-	public static function usos_hoje( $carteira_id ) {
+	/** Frase e áudio (modelo leve, rápido e barato) contam num limite; leitura de arquivo, no outro. */
+	const TIPOS_FRASE = array( 'texto', 'audio' );
+
+	public static function eh_frase( $tipo ) {
+		return in_array( (string) $tipo, self::TIPOS_FRASE, true );
+	}
+
+	/** Usos de hoje de uma carteira; $frase = true conta frases/áudios, false conta o resto (leituras), null tudo. */
+	public static function usos_hoje( $carteira_id, $frase = null ) {
 		global $wpdb;
-		return (int) $wpdb->get_var( $wpdb->prepare(
-			'SELECT COUNT(*) FROM ' . Carteiraok_DB::tabela( 'ia_uso' ) . ' WHERE carteira_id = %d AND criado_em >= %s',
-			$carteira_id,
-			Carteiraok_Util::agora( 'Y-m-d 00:00:00' )
-		) );
+		$sql  = 'SELECT COUNT(*) FROM ' . Carteiraok_DB::tabela( 'ia_uso' ) . ' WHERE carteira_id = %d AND criado_em >= %s';
+		$args = array( $carteira_id, Carteiraok_Util::agora( 'Y-m-d 00:00:00' ) );
+		if ( null !== $frase ) {
+			$sql .= ' AND tipo ' . ( $frase ? '' : 'NOT ' ) . "IN ('" . implode( "','", self::TIPOS_FRASE ) . "')";
+		}
+		return (int) $wpdb->get_var( $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 	}
 
 	/**
@@ -115,9 +123,12 @@ class Carteiraok_IA {
 			}
 			$modelo = $esc['pdf'];
 		}
-		$limite = (int) Carteiraok_Util::config( 'ia_leituras_dia' );
-		if ( $limite > 0 && self::usos_hoje( $carteira_id ) >= $limite ) {
-			return array( 'status' => 'limite', 'mensagem' => 'Você chegou ao limite de ' . $limite . ' leituras por dia. Amanhã libera de novo.' );
+		$frase  = self::eh_frase( $tipo );
+		$limite = (int) Carteiraok_Util::config( $frase ? 'ia_frases_dia' : 'ia_leituras_dia' );
+		if ( $limite > 0 && self::usos_hoje( $carteira_id, $frase ) >= $limite ) {
+			return array( 'status' => 'limite', 'mensagem' => $frase
+				? 'Você chegou ao limite de ' . $limite . ' mensagens por dia. Amanhã libera de novo; até lá, lance pelo painel.'
+				: 'Você chegou ao limite de ' . $limite . ' leituras de arquivo por dia. Amanhã libera de novo.' );
 		}
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( $timeout + 20 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors

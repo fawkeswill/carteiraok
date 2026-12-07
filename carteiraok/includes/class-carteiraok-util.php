@@ -25,6 +25,7 @@ class Carteiraok_Util {
 			'telegram_token'      => '',
 			'telegram_chat'       => '',
 			'ia_leituras_dia'     => 30, // leituras de arquivo por carteira por dia (0 = sem limite)
+			'ia_frases_dia'       => 200, // frases e áudios (WhatsApp) por carteira por dia (0 = sem limite)
 			'max_membros'         => 2, // pessoas que lançam na mesma carteira
 			'pagina_painel_id'    => 0,
 			'pagina_entrar_id'    => 0,

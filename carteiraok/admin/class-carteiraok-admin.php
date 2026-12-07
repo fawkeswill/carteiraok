@@ -25,6 +25,7 @@ class Carteiraok_Admin {
 		$p     = wp_unslash( $_POST );
 		$novos = array(
 			'ia_leituras_dia' => max( 0, (int) ( $p['ia_leituras_dia'] ?? 30 ) ),
+			'ia_frases_dia'   => max( 0, (int) ( $p['ia_frases_dia'] ?? 200 ) ),
 			'max_membros'     => max( 1, min( 10, (int) ( $p['max_membros'] ?? 2 ) ) ),
 		);
 		// Chave: só troca se o campo veio preenchido (a tela nunca mostra a chave salva).
@@ -101,7 +102,8 @@ class Carteiraok_Admin {
 						<?php echo $c['gemini_modelo_pdf'] ? esc_html( $c['gemini_modelo_pdf'] . ' (leitura) · ' . $c['gemini_modelo_leve'] . ' (leve)' ) : '<em>ainda não detectados</em>'; ?>
 						<label style="margin-left:1em"><input type="checkbox" name="detectar" value="1"> detectar de novo ao salvar</label>
 					</td></tr>
-					<tr><th>Leituras por carteira por dia</th><td><input type="number" name="ia_leituras_dia" min="0" value="<?php echo (int) $c['ia_leituras_dia']; ?>" class="small-text"> <span class="description">0 = sem limite</span></td></tr>
+					<tr><th>Leituras de arquivo por carteira por dia</th><td><input type="number" name="ia_leituras_dia" min="0" value="<?php echo (int) $c['ia_leituras_dia']; ?>" class="small-text"> <span class="description">fatura, nota, extrato (IA forte). 0 = sem limite</span></td></tr>
+					<tr><th>Frases e áudios por carteira por dia</th><td><input type="number" name="ia_frases_dia" min="0" value="<?php echo (int) $c['ia_frases_dia']; ?>" class="small-text"> <span class="description">lançamentos pelo WhatsApp (IA leve). 0 = sem limite</span></td></tr>
 				</table>
 				<h2>WhatsApp (Cloud API da Meta)</h2>
 				<?php $twa = get_transient( 'carteiraok_teste_wa' ); if ( $twa ) : delete_transient( 'carteiraok_teste_wa' ); ?>
