@@ -258,7 +258,8 @@ class Carteiraok_Carteira {
 			 WHERE carteira_id = %d AND banco_id = %d AND data > %s AND data <= %s',
 			$carteira_id, (int) $meio->id, $meio->saldo_inicial_data, Carteiraok_Util::agora( 'Y-m-d' )
 		) );
-		return (int) $meio->saldo_inicial_centavos + $mov - $pago;
+		$transf = Carteiraok_Transferencias::efeito_no_saldo( $carteira_id, (int) $meio->id, $meio->saldo_inicial_data, Carteiraok_Util::agora( 'Y-m-d' ) );
+		return (int) $meio->saldo_inicial_centavos + $mov - $pago + $transf;
 	}
 
 	/** Bancos e dinheiro com saldo: [ [meio, saldo] ]. */

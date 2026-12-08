@@ -323,6 +323,7 @@ class Carteiraok_WhatsApp {
 			. "✍️ *Texto ou áudio:* \"posto 120 no itaú\", \"recebi 5 mil da Roda\", \"geladeira 3600 em 10x no nubank\", \"almoço 45 pago pela Fawkes\"\n"
 			. "📄 *Foto ou PDF:* fatura do cartão, nota fiscal, comprovante de Pix ou extrato do banco\n"
 			. "💸 *Paguei / recebi:* \"paguei a luz 180\", \"recebi o salário\": se a conta já estava prevista, eu marco como paga em vez de lançar de novo (e pergunto por onde foi, se você não disser)\n"
+			. "↔️ *Transferir:* \"transferi 500 do itaú pro nubank\", \"saquei 200 do itaú\" (só muda o saldo das contas)\n"
 			. "☀️ *bom dia:* o que vence hoje e amanhã (todo dia de manhã eu também aviso sozinho)\n"
 			. "📊 *resumo:* como está o mês\n\n"
 			. 'Tudo aparece em ' . Carteiraok_Painel::url();
@@ -337,6 +338,10 @@ class Carteiraok_WhatsApp {
 		}
 		if ( 'resumo' === $r['intencao'] ) {
 			self::enviar_texto( $de, Carteiraok_Rapido::resumo_texto( $cid ) );
+			return;
+		}
+		if ( 'transferir' === $r['intencao'] && $r['transferencia'] ) {
+			self::transferencia( $de, $cid, $uid, $r['transferencia'], $r['transcricao'] );
 			return;
 		}
 		if ( 'ajuda' === $r['intencao'] || ( ! $r['lancamentos'] && 'outro' === $r['intencao'] && ! $r['pergunta'] ) ) {
@@ -400,6 +405,28 @@ class Carteiraok_WhatsApp {
 			self::perguntar_meio( $de, $cid, $q[0], $q[1]['valor'], $q[1]['data'], $q[1], $eco );
 			$eco = '';
 		}
+	}
+
+	/** "transferi 500 do itaú pro nubank": registra (só mexe nos saldos) e oferece Desfazer. */
+	private static function transferencia( $de, $cid, $uid, array $t, $transcricao = '' ) {
+		$eco = $transcricao ? '🎤 "' . $transcricao . "\"\n\n" : '';
+		if ( $t['valor'] <= 0 || ! $t['de'] || ! $t['para'] ) {
+			self::enviar_texto( $de, $eco . 'Para registrar a transferência, diga o valor e as duas contas. Ex.: transferi 500 do itaú pro nubank.' );
+			return;
+		}
+		$id = Carteiraok_Transferencias::transferir( $cid, $t['de'], $t['para'], (int) $t['valor'], $t['data'], $uid, 'whatsapp' );
+		if ( is_wp_error( $id ) ) {
+			self::enviar_texto( $de, $eco . $id->get_error_message() );
+			return;
+		}
+		$nomes = array();
+		foreach ( Carteiraok_Carteira::meios( $cid, false ) as $m ) {
+			$nomes[ (int) $m->id ] = $m->apelido;
+		}
+		$chave = strtolower( wp_generate_password( 8, false, false ) );
+		set_transient( 'carteiraok_desfazer_' . $chave, array( 'cid' => $cid, 'ids' => array(), 'transf' => array( $id ) ), 2 * DAY_IN_SECONDS );
+		self::enviar_botoes( $de, $eco . '↔️ Transferência: ' . Carteiraok_Util::moeda( (int) $t['valor'] ) . ' · ' . ( $nomes[ (int) $t['de'] ] ?? '?' ) . ' → ' . ( $nomes[ (int) $t['para'] ] ?? '?' )
+			. "\nSó muda o saldo das duas contas: não conta como gasto nem como ganho.", array( 'desfazer:' . $chave => 'Desfazer' ) );
 	}
 
 	/** A mensagem começa com a palavra-chave de "já paguei/recebi"? */
@@ -565,7 +592,7 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, $r->get_error_message() );
 				return;
 			}
-			self::enviar_texto( $de, '✅ Gravado: ' . $r['novos'] . ' novo(s)' . ( $r['confirmados'] ? ' e ' . $r['confirmados'] . ' previsto(s) confirmado(s)' : '' ) . ".\n\nSe algum grupo ficou errado, corrija em " . Carteiraok_Painel::url() . ' — da próxima vez eu acerto sozinho.' );
+			self::enviar_texto( $de, '✅ Gravado: ' . $r['novos'] . ' novo(s)' . ( $r['confirmados'] ? ' e ' . $r['confirmados'] . ' previsto(s) confirmado(s)' : '' ) . ( ! empty( $r['transferencias'] ) ? ' e ' . $r['transferencias'] . ' transferência(s) entre suas contas' : '' ) . ".\n\nSe algum grupo ficou errado, corrija em " . Carteiraok_Painel::url() . ' — da próxima vez eu acerto sozinho.' );
 			return;
 		}
 		if ( 'descartar' === $acao ) {
@@ -629,6 +656,9 @@ class Carteiraok_WhatsApp {
 			}
 			foreach ( (array) $d['ids'] as $lid ) {
 				Carteiraok_Lancamentos::apagar( $cid, (int) $lid );
+			}
+			foreach ( (array) ( $d['transf'] ?? array() ) as $tid ) {
+				Carteiraok_Transferencias::apagar( $cid, (int) $tid );
 			}
 			foreach ( (array) ( $d['voltar'] ?? array() ) as $lid => $antes ) {
 				Carteiraok_Lancamentos::voltar( $cid, (int) $lid, (array) $antes ); // conta paga volta a ficar prevista

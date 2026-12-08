@@ -294,6 +294,7 @@ class Carteiraok_Painel {
 			'confirmado'  => 'Confirmado como pago.',
 			'pago'        => 'Fatura marcada como paga. O valor saiu do saldo do banco.',
 			'salvo'       => 'Salvo.',
+			'transferido' => 'Transferência registrada. Saiu do saldo de uma conta e entrou no da outra (não conta como gasto nem como ganho).',
 			'senha'       => 'Senha trocada.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
 			'descartado'  => 'Leitura descartada. Nada foi lançado.',
@@ -408,6 +409,7 @@ class Carteiraok_Painel {
 			}
 			$h .= '</ul>';
 		}
+		$h .= self::caixa_transferencias( $cid, $mes );
 		$fa = Carteiraok_Lancamentos::faturas( $cid, Carteiraok_Util::somar_meses( $mes, 1 ), 6 );
 		$comprometido = 0;
 		foreach ( $fa as $c ) {
@@ -1362,6 +1364,50 @@ class Carteiraok_Painel {
 		return $h . '</select>';
 	}
 
+	/** <select> só com contas (banco e dinheiro), para transferências. */
+	private static function select_contas( $cid, $nome, $rotulo ) {
+		$h = '<select name="' . esc_attr( $nome ) . '" required><option value="">' . esc_html( $rotulo ) . '</option>';
+		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+			if ( 'cartao' !== $m->tipo ) {
+				$h .= '<option value="' . (int) $m->id . '">' . esc_html( self::nome_meio( $m ) ) . '</option>';
+			}
+		}
+		return $h . '</select>';
+	}
+
+	/** Transferências do mês (com Desfazer) e o formulário "Transferir entre contas". Só aparece com 2 contas ou mais. */
+	private static function caixa_transferencias( $cid, $mes ) {
+		$contas = 0;
+		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+			$contas += 'cartao' !== $m->tipo ? 1 : 0;
+		}
+		$lista = Carteiraok_Transferencias::do_mes( $cid, $mes );
+		if ( $contas < 2 && ! $lista ) {
+			return '';
+		}
+		$h = '';
+		if ( $lista ) {
+			$h .= '<h3>Transferências do mês</h3><ul class="cok-itens">';
+			foreach ( $lista as $t ) {
+				$h .= '<li><span>' . esc_html( gmdate( 'd/m', strtotime( $t->data ) ) . ' · ' . $t->de_nome . ' → ' . $t->para_nome ) . '</span><strong>' . self::m( $t->valor_centavos ) . '</strong> '
+					. self::form_inicio( 'apagar_transferencia', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $t->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><button class="cok-mini" data-confirma="Desfazer esta transferência? Os saldos das duas contas voltam ao que eram.">Desfazer</button></form></li>';
+			}
+			$h .= '</ul>';
+		}
+		if ( $contas >= 2 ) {
+			$hoje = Carteiraok_Util::agora( 'Y-m-d' );
+			$h   .= '<details class="cok-caixa"><summary>↔️ Transferir entre contas</summary>'
+				. self::form_inicio( 'transferir', 'cok-form cok-form-linha' ) . '<input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '">'
+				. '<label>De ' . self::select_contas( $cid, 'de', 'De qual conta' ) . '</label>'
+				. '<label>Para ' . self::select_contas( $cid, 'para', 'Para qual conta' ) . '</label>'
+				. '<label>Valor <input type="text" name="valor" inputmode="decimal" required></label>'
+				. '<label>Em <input type="date" name="data" value="' . esc_attr( $hoje ) . '"></label>'
+				. '<button class="cok-botao">Transferir</button></form>'
+				. '<p class="cok-nota">Só muda o saldo das duas contas: não conta como gasto nem como ganho. Dinheiro da empresa para você (retirada, pró-labore) é entrada, não transferência.</p></details>';
+		}
+		return $h;
+	}
+
 	/** Pagamento da fatura: o que já foi pago e o formulário "Paguei". */
 	private static function caixa_pagamento( $cid, $cartao, $mes, $total ) {
 		$pags  = Carteiraok_Lancamentos::pagamentos_fatura( $cid, $cartao->id, $mes );
@@ -1614,6 +1660,19 @@ class Carteiraok_Painel {
 					self::voltar_erro( 'cartoes', $r->get_error_message() );
 				}
 				self::voltar( array( 'aba' => 'cartoes', 'cartao' => $cart, 'mes' => $volta, 'ok' => 'pago' ) );
+				break;
+
+			case 'transferir':
+				$r = Carteiraok_Transferencias::transferir( $cid, (int) ( $p['de'] ?? 0 ), (int) ( $p['para'] ?? 0 ), (string) ( $p['valor'] ?? '' ), (string) ( $p['data'] ?? '' ), $uid );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'mes', $r->get_error_message() );
+				}
+				self::voltar( array( 'aba' => 'mes', 'mes' => substr( (string) ( $p['data'] ?? '' ), 0, 7 ) ?: $volta, 'ok' => 'transferido' ) );
+				break;
+
+			case 'apagar_transferencia':
+				Carteiraok_Transferencias::apagar( $cid, (int) ( $p['id'] ?? 0 ) );
+				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'apagado' ) );
 				break;
 
 			case 'desfazer_pagamento':

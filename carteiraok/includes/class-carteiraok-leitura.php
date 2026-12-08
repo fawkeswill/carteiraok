@@ -52,6 +52,8 @@ class Carteiraok_Leitura {
 							'grupo_id'  => array( 'type' => 'INTEGER', 'description' => 'id do grupo da lista que melhor descreve o gasto, ou 0.' ),
 							'cartao'    => array( 'type' => 'STRING', 'description' => 'Fatura com mais de um cartão: 4 últimos dígitos do cartão em cuja parte da fatura este item aparece; senão vazio.' ),
 							'portador'  => array( 'type' => 'STRING', 'description' => 'Fatura com mais de um cartão: só o PRIMEIRO nome impresso na parte deste cartão; senão vazio.' ),
+							'sentido'   => array( 'type' => 'STRING', 'enum' => array( 'saiu', 'entrou' ), 'description' => 'Extrato, só em transferencia: saiu = débito desta conta; entrou = crédito nesta conta.' ),
+							'outra_conta' => array( 'type' => 'STRING', 'description' => 'Extrato, só em transferencia: banco/conta do outro lado como está escrito (ex.: "Nubank", "Inter 1234"); vazio se não aparece.' ),
 							'secao'     => array( 'type' => 'STRING', 'enum' => array( 'lancamentos', 'parcelados', 'proximas_faturas' ), 'description' => 'Fatura: seção onde a linha aparece. proximas_faturas = lista de parcelas que vencem nas PRÓXIMAS faturas; parcelados = seção à parte de compras parceladas desta fatura; lancamentos = o resto.' ),
 						),
 						'required'   => array( 'data', 'descricao', 'valor', 'tipo' ),
@@ -90,7 +92,7 @@ class Carteiraok_Leitura {
 			. "Traga TODAS as linhas de compra como aparecem, mesmo quando a mesma compra se repete em outra seção (o app confere os repetidos com o cliente), e diga a seção em secao: lista de parcelas das próximas faturas (\"compras parceladas - próximas faturas\", \"lançamentos futuros\") = proximas_faturas; seção à parte de compras parceladas desta fatura = parcelados; o resto = lancamentos. Não traga as linhas de subtotal (\"próxima fatura\", \"demais faturas\", \"total para próximas faturas\").\n"
 			. "- NOTA FISCAL OU CUPOM: UM item só com o total pago e o nome do estabelecimento (não liste produto a produto).\n"
 			. "- COMPROVANTE (Pix, boleto, transferência, recibo): um item. Recebido = entrada; pago = saida.\n"
-			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia. Ignore linhas de saldo.\n"
+			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia (diga em sentido se saiu ou entrou nesta conta e, em outra_conta, o banco/conta do outro lado como aparece). Ignore linhas de saldo.\n"
 			. "- Datas sem ano: use o ano coerente com o vencimento ou com o período do documento.\n"
 			. "- Valores sempre positivos, em reais, com centavos.\n"
 			. "- final_cartao: só os 4 últimos dígitos. Nunca copie o número completo do cartão, CPF ou dados de acesso.\n"
@@ -286,6 +288,8 @@ class Carteiraok_Leitura {
 				'cartao'    => Carteiraok_Util::final4( $i['cartao'] ?? '' ),
 				'portador'  => mb_substr( (string) strtok( sanitize_text_field( (string) ( $i['portador'] ?? '' ) ) . ' ', ' ' ), 0, 30 ),
 				'secao'     => in_array( $i['secao'] ?? '', array( 'parcelados', 'proximas_faturas' ), true ) ? $i['secao'] : 'lancamentos',
+				'sentido'   => in_array( $i['sentido'] ?? '', array( 'saiu', 'entrou' ), true ) ? $i['sentido'] : '',
+				'outra_conta' => mb_substr( sanitize_text_field( (string) ( $i['outra_conta'] ?? '' ) ), 0, 60 ),
 			);
 		}
 		return $out;
@@ -673,6 +677,13 @@ class Carteiraok_Leitura {
 				$novos++;
 			}
 		}
+		// Extrato: transferência entre contas suas vira transferência (só mexe nos saldos), sem repetir a que o
+		// extrato da outra conta já trouxe. Sem saber o lado ou a outra conta, fica de fora como antes.
+		$transferidas = 0;
+		$meio_doc     = $meio_id ? self::meio( $carteira_id, $meio_id ) : null;
+		if ( 'extrato_bancario' === $doc->dados['tipo_documento'] && $meio_doc && 'cartao' !== $meio_doc->tipo ) {
+			$transferidas = self::gravar_transferencias( $carteira_id, $user_id, $meio_doc, (array) $doc->dados['itens'] );
+		}
 		// O rascunho com a lista de compras não precisa ficar guardado: sobra só um resumo.
 		$wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array(
 			'status' => 'gravado',
@@ -682,9 +693,34 @@ class Carteiraok_Leitura {
 				'itens'          => count( $doc->dados['itens'] ),
 				'novos'          => $novos,
 				'confirmados'    => $confirmados,
+				'transferencias' => $transferidas,
 			) ),
 		), array( 'id' => (int) $doc_id, 'carteira_id' => (int) $carteira_id ) );
-		return array( 'novos' => $novos, 'confirmados' => $confirmados );
+		return array( 'novos' => $novos, 'confirmados' => $confirmados, 'transferencias' => $transferidas );
+	}
+
+	/** Linhas de transferência do extrato da conta $meio → registros de transferência. Devolve quantas gravou. */
+	public static function gravar_transferencias( $carteira_id, $user_id, $meio, array $itens ) {
+		$n = 0;
+		foreach ( $itens as $i ) {
+			if ( 'transferencia' !== ( $i['tipo'] ?? '' ) || empty( $i['sentido'] ) ) {
+				continue;
+			}
+			$outra = Carteiraok_Transferencias::conta_pelo_texto( $carteira_id, trim( ( $i['outra_conta'] ?? '' ) . ' ' . ( $i['descricao'] ?? '' ) ), (int) $meio->id );
+			if ( ! $outra ) {
+				continue; // aplicação, resgate ou conta que não está cadastrada: não dá para saber o outro lado
+			}
+			$de   = 'saiu' === $i['sentido'] ? (int) $meio->id : (int) $outra->id;
+			$para = 'saiu' === $i['sentido'] ? (int) $outra->id : (int) $meio->id;
+			if ( Carteiraok_Transferencias::ja_existe( $carteira_id, $de, $para, (int) $i['valor'], $i['data'] ) ) {
+				continue;
+			}
+			$r = Carteiraok_Transferencias::transferir( $carteira_id, $de, $para, (int) $i['valor'], $i['data'], $user_id, 'extrato', $i['descricao'] ?? '' );
+			if ( ! is_wp_error( $r ) ) {
+				$n++;
+			}
+		}
+		return $n;
 	}
 
 	public static function descartar( $carteira_id, $doc_id ) {

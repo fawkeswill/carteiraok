@@ -15,7 +15,17 @@ class Carteiraok_Rapido {
 			'type'       => 'OBJECT',
 			'properties' => array(
 				'entendi'      => array( 'type' => 'BOOLEAN', 'description' => 'false se a mensagem não é um lançamento ou falta o valor.' ),
-				'intencao'     => array( 'type' => 'STRING', 'enum' => array( 'lancar', 'resumo', 'ajuda', 'outro' ) ),
+				'intencao'     => array( 'type' => 'STRING', 'enum' => array( 'lancar', 'transferir', 'resumo', 'ajuda', 'outro' ) ),
+				'transferencia' => array(
+					'type'        => 'OBJECT',
+					'description' => 'Só se intencao=transferir.',
+					'properties'  => array(
+						'valor'        => array( 'type' => 'NUMBER', 'description' => 'Valor em reais, positivo.' ),
+						'de_meio_id'   => array( 'type' => 'INTEGER', 'description' => 'Conta de onde SAIU (da lista); 0 se não disser.' ),
+						'para_meio_id' => array( 'type' => 'INTEGER', 'description' => 'Conta para onde FOI (da lista); 0 se não disser.' ),
+						'data'         => array( 'type' => 'STRING', 'description' => 'AAAA-MM-DD; hoje se não disser.' ),
+					),
+				),
 				'pergunta'     => array( 'type' => 'STRING', 'description' => 'Se entendi=false e for um lançamento incompleto: pergunta curta pedindo o que falta.' ),
 				'transcricao'  => array( 'type' => 'STRING', 'description' => 'Se veio áudio: o que a pessoa disse.' ),
 				'lancamentos'  => array(
@@ -76,6 +86,7 @@ class Carteiraok_Rapido {
 			. "Se for um gasto, ganho ou investimento, transforme em lançamentos (pode haver mais de um: \"almoço 45 e uber 20\").\n"
 			. "Valores: \"5 mil\" = 5000; \"1,5k\" = 1500; \"120 conto\" = 120. Parcelado (\"em 10x\"): valor TOTAL e parcelas=10 (se disser \"10x de 360\", valor = 3600).\n"
 			. "Escolha grupo_id, titular_id e meio_id SÓ da lista abaixo (0 se não houver um claro). \"No itaú\", \"no nubank\", \"no pix do bradesco\" indicam meio_id. \"Da Fawkes\"/\"pra empresa\" indicam titular_id da empresa.\n"
+			. "Se for dinheiro passando entre contas da própria pessoa (\"transferi 500 do itaú pro nubank\", \"passei 1 mil do inter pra carteira\", \"saquei 200 do itaú\" = do banco para o dinheiro), intencao=transferir, preencha transferencia e deixe lancamentos vazio. Pagar alguém ou pagar conta NÃO é transferência.\n"
 			. "Se a pessoa pedir resumo, saldo, quanto gastou: intencao=resumo. Se pedir ajuda ou cumprimentar: intencao=ajuda.\n"
 			. "Se faltar o valor, entendi=false e faça uma pergunta curta.\n\n"
 			. self::contexto( $carteira_id, $user_id );
@@ -94,11 +105,23 @@ class Carteiraok_Rapido {
 		$d   = $r['dados'];
 		$out = array(
 			'entendi'     => ! empty( $d['entendi'] ),
-			'intencao'    => in_array( $d['intencao'] ?? '', array( 'lancar', 'resumo', 'ajuda', 'outro' ), true ) ? $d['intencao'] : 'outro',
+			'intencao'    => in_array( $d['intencao'] ?? '', array( 'lancar', 'transferir', 'resumo', 'ajuda', 'outro' ), true ) ? $d['intencao'] : 'outro',
 			'pergunta'    => mb_substr( sanitize_text_field( (string) ( $d['pergunta'] ?? '' ) ), 0, 300 ),
 			'transcricao' => mb_substr( sanitize_text_field( (string) ( $d['transcricao'] ?? '' ) ), 0, 500 ),
 			'lancamentos' => array(),
+			'transferencia' => null,
 		);
+		if ( 'transferir' === $out['intencao'] ) {
+			$t    = (array) ( $d['transferencia'] ?? array() );
+			$data = substr( (string) ( $t['data'] ?? '' ), 0, 10 );
+			$dt   = DateTime::createFromFormat( '!Y-m-d', $data );
+			$out['transferencia'] = array(
+				'valor' => (int) round( abs( (float) ( $t['valor'] ?? 0 ) ) * 100 ),
+				'de'    => (int) ( $t['de_meio_id'] ?? 0 ),
+				'para'  => (int) ( $t['para_meio_id'] ?? 0 ),
+				'data'  => $dt && $dt->format( 'Y-m-d' ) === $data ? $data : Carteiraok_Util::agora( 'Y-m-d' ),
+			);
+		}
 		foreach ( (array) ( $d['lancamentos'] ?? array() ) as $l ) {
 			$v = (int) round( abs( (float) ( $l['valor'] ?? 0 ) ) * 100 );
 			if ( $v <= 0 ) {

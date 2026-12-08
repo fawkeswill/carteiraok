@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Carteiraok_Privacidade {
 
-	const TABELAS = array( 'pagamentos', 'lancamentos', 'recorrentes', 'documentos', 'ia_uso', 'meios', 'titulares', 'grupos', 'membros' );
+	const TABELAS = array( 'transferencias', 'pagamentos', 'lancamentos', 'recorrentes', 'documentos', 'ia_uso', 'meios', 'titulares', 'grupos', 'membros' );
 
 	public static function iniciar() {
 		add_action( 'admin_post_carteiraok_baixar', array( __CLASS__, 'baixar' ) );

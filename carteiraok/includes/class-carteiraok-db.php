@@ -185,6 +185,24 @@ class Carteiraok_DB {
 			KEY carteira_banco (carteira_id,banco_id,data)
 		) {$c};" );
 
+		// Transferência entre contas da própria pessoa (DB 12): mexe só no saldo das duas contas,
+		// nunca em entrou/saiu (Carteiraok_Transferencias).
+		$t = self::tabela( 'transferencias' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			de_id BIGINT UNSIGNED NOT NULL,
+			para_id BIGINT UNSIGNED NOT NULL,
+			data DATE NOT NULL,
+			valor_centavos BIGINT NOT NULL,
+			descricao VARCHAR(120) NULL,
+			origem VARCHAR(10) NOT NULL DEFAULT 'manual',
+			lancado_por BIGINT UNSIGNED NULL,
+			criado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY carteira_data (carteira_id,data)
+		) {$c};" );
+
 		// Cada entrada ou saída. competencia = mês em que conta no resultado (no cartão, o mês da fatura).
 		$t = self::tabela( 'lancamentos' );
 		dbDelta( "CREATE TABLE {$t} (
