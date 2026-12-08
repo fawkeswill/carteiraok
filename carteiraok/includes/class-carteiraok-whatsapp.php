@@ -409,7 +409,7 @@ class Carteiraok_WhatsApp {
 		$eco = $r['transcricao'] ? '🎤 "' . $r['transcricao'] . "\"\n\n" : '';
 		if ( count( array_unique( array_filter( array_column( $novos, 'forma' ) ) ) ) > 1 ) {
 			$soma  = array_sum( array_column( $novos, 'valor' ) );
-			$eco  .= '🧾 Uma compra paga de ' . count( $novos ) . ' jeitos, total ' . Carteiraok_Util::moeda( $soma ) . ":\n";
+			$eco  .= '🧾 Uma compra paga de ' . count( $novos ) . ' jeitos, total ' . Carteiraok_Util::moeda( $soma ) . ".\n";
 		}
 		if ( $ids || $voltar ) {
 			$chave = strtolower( wp_generate_password( 8, false, false ) );
@@ -417,7 +417,7 @@ class Carteiraok_WhatsApp {
 			$faixa = $ids ? Carteiraok_Leitura::faixa_cartao( $cid, $ids ) : null;
 			if ( $faixa ) {
 				$k = self::guardar_mes( $cid, array( 'ids' => $ids, 'desfazer' => $chave ) );
-				self::enviar_botoes( $de, $eco . implode( "\n", $linhas ) . "\n\n📅 Se a sua fatura fechar diferente, toque em um dos botões (ou responda -1 / +1).", self::botoes_mes( $k, $chave ) );
+				self::enviar_botoes( $de, $eco . '*Já gravei' . ( count( $linhas ) > 1 ? ' os ' . count( $linhas ) . ' lançamentos' : '' ) . "* (não precisa confirmar):\n" . implode( "\n", $linhas ) . "\n\n📅 Se a sua fatura fechar diferente, toque em ◀ ou ▶ (ou responda -1 / +1). Se algo saiu errado, toque em Desfazer.", self::botoes_mes( $k, $chave ) );
 			} else {
 				self::enviar_botoes( $de, $eco . implode( "\n", $linhas ), array( 'desfazer:' . $chave => 'Desfazer' ) );
 			}
