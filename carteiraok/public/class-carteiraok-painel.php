@@ -20,6 +20,7 @@ class Carteiraok_Painel {
 		'fixas'     => 'Fixas',
 		'cadastros' => 'Cadastros',
 		'pessoas'   => 'Pessoas',
+		'conta'     => 'Minha conta',
 	);
 
 	const NOMES_MES = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
@@ -272,6 +273,9 @@ class Carteiraok_Painel {
 			case 'pessoas':
 				$h .= self::aba_pessoas( $cid, $uid );
 				break;
+			case 'conta':
+				$h .= self::aba_conta( $cid, $uid );
+				break;
 			default:
 				$h .= self::aba_mes( $cid, $mes );
 		}
@@ -290,6 +294,7 @@ class Carteiraok_Painel {
 			'confirmado'  => 'Confirmado como pago.',
 			'pago'        => 'Fatura marcada como paga. O valor saiu do saldo do banco.',
 			'salvo'       => 'Salvo.',
+			'senha'       => 'Senha trocada.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
 			'descartado'  => 'Leitura descartada. Nada foi lançado.',
 			'permissao'   => 'Só o dono da carteira pode fazer isso.',
@@ -341,7 +346,7 @@ class Carteiraok_Painel {
 				$mid  = (int) $meio->id;
 				$pago = $pg[ $mid ][ $mes ] ?? 0;
 				$sub  = ( $meio->dia_vencimento ? 'vence dia ' . (int) $meio->dia_vencimento : 'fatura' )
-					. ( $v > 0 && $pago >= $v ? ' · <span class="cok-tag cok-tag-paga">paga ✓</span>' : ( $v > 0 ? ' · <a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $mid, 'mes' => substr( $mes, 0, 7 ) ) ) ) . '">' . ( $pago ? 'Falta ' . self::m( $v - $pago ) : 'Paguei' ) . '</a>' : '' ) );
+					. ( $v > 0 && $pago >= $v ? ' · <span class="cok-tag cok-tag-paga">paga ✓</span>' : ( $v > 0 ? ' · <a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $mid, 'mes' => substr( $mes, 0, 7 ) ) ) . '#pagar' ) . '">' . ( $pago ? 'Falta ' . self::m( $v - $pago ) : 'Paguei' ) . '</a>' : '' ) );
 			}
 			$h .= '<details class="cok-det cok-meio-mes"><summary><span class="cok-meio-nome">' . ( $meio ? self::nome_meio_html( $meio ) : esc_html( $o['nome'] ) ) . ( $sub ? ' <small>' . $sub . '</small>' : '' ) . '</span><strong>' . self::m( $v ) . '</strong></summary>'
 				. self::lista_curta( $sm['itens'][ 'saida|' . $k . '|' . $mes ] ?? array(), $mes, (bool) $meio ) . '</details>';
@@ -1249,13 +1254,34 @@ class Carteiraok_Painel {
 			}
 			$h .= self::form_inicio( 'convite' ) . '<p><button class="cok-botao">' . ( $link ? 'Gerar outro link' : 'Convidar outra pessoa' ) . '</button></p></form>';
 		}
-		// Aviso do dia: cada pessoa escolhe o seu.
-		$eu = null;
-		foreach ( $membros as $m ) {
+		$h .= '<p class="cok-nota">Seu nome, WhatsApp, senha, aviso do dia e exclusão da conta ficam em <a href="' . esc_url( self::url( array( 'aba' => 'conta' ) ) ) . '">Minha conta</a>.</p>';
+		return $h;
+	}
+
+	/* ---------------- Aba Minha conta ---------------- */
+
+	private static function aba_conta( $cid, $uid ) {
+		$u        = wp_get_current_user();
+		$eu       = null;
+		foreach ( Carteiraok_Carteira::membros( $cid ) as $m ) {
 			if ( (int) $m->user_id === $uid ) {
 				$eu = $m;
 			}
 		}
+		$sou_dono = $eu && 'dono' === $eu->papel;
+		$h  = '<h3>Seus dados</h3>' . self::form_inicio( 'salvar_conta' );
+		$h .= '<p><label>Nome<br><input type="text" name="nome" required value="' . esc_attr( $u->display_name ) . '"></label></p>';
+		$h .= '<p><label>E-mail (para entrar)<br><input type="email" name="email" required value="' . esc_attr( $u->user_email ) . '"></label></p>';
+		$h .= '<p><label>WhatsApp com DDD<br><input type="tel" name="whatsapp" inputmode="tel" value="' . esc_attr( $eu ? (string) $eu->whatsapp : '' ) . '"></label></p>';
+		$h .= '<p class="cok-nota">É por este número que o robô do WhatsApp sabe que a mensagem é sua.' . ( $sou_dono ? ' Você é o dono da carteira.' : '' ) . '</p>';
+		$h .= '<p><button class="cok-botao">Salvar</button></p></form>';
+
+		$h .= '<h3>Trocar a senha</h3>' . self::form_inicio( 'trocar_senha' );
+		$h .= '<p><label>Senha atual<br><input type="password" name="atual" required autocomplete="current-password"></label></p>';
+		$h .= '<p><label>Nova senha (8 ou mais caracteres)<br><input type="password" name="nova" required minlength="8" autocomplete="new-password"></label></p>';
+		$h .= '<p><label>Repita a nova senha<br><input type="password" name="nova2" required minlength="8" autocomplete="new-password"></label></p>';
+		$h .= '<p><button class="cok-botao">Trocar a senha</button></p></form>';
+
 		if ( $eu ) {
 			$pf  = Carteiraok_Avisos::prefs( $eu );
 			$h  .= '<h3>Aviso do dia</h3><p class="cok-nota">Todo dia, só quando há algo: contas que vencem hoje e amanhã, fatura que fecha ou vence, e no dia 1º como o mês fechou. Pelo WhatsApp, mandar "bom dia" ao robô traz a mesma agenda na hora.</p>';
@@ -1269,8 +1295,7 @@ class Carteiraok_Painel {
 			}
 			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' ) . '<p><button class="cok-botao">Salvar</button></p></form>';
 		}
-		// LGPD: baixar e excluir.
-		$h .= '<h3>Seus dados</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
+		$h .= '<h3>Baixar ou excluir</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
 		$h .= '<details class="cok-perigo"><summary>Excluir minha conta</summary>';
 		$h .= '<p class="cok-nota">' . ( $sou_dono
 			? 'Você é o dono: a carteira inteira será apagada (lançamentos, cartões, grupos, fixas) e também a conta de quem participa dela. Não dá para desfazer. Baixe a planilha antes.'
@@ -1341,7 +1366,7 @@ class Carteiraok_Painel {
 	private static function caixa_pagamento( $cid, $cartao, $mes, $total ) {
 		$pags  = Carteiraok_Lancamentos::pagamentos_fatura( $cid, $cartao->id, $mes );
 		$pago  = 0;
-		$h     = '<div class="cok-caixa cok-pagamento"><h3>Pagamento da fatura</h3>';
+		$h     = '<div class="cok-caixa cok-pagamento" id="pagar"><h3>Pagamento da fatura</h3>';
 		foreach ( $pags as $p ) {
 			$pago += (int) $p->valor_centavos;
 			$h    .= '<p>✓ Paga em ' . esc_html( gmdate( 'd/m', strtotime( $p->data ) ) ) . ' pelo ' . esc_html( (string) $p->banco ) . ': <strong>' . self::m( $p->valor_centavos ) . '</strong> '
@@ -1674,7 +1699,57 @@ class Carteiraok_Painel {
 					'avisos_canal' => isset( Carteiraok_Avisos::CANAIS[ $p['avisos_canal'] ?? '' ] ) ? $p['avisos_canal'] : 'whatsapp',
 					'avisos_hora'  => max( 5, min( 12, (int) ( $p['avisos_hora'] ?? 8 ) ) ),
 				), array( 'carteira_id' => $cid, 'user_id' => $uid ) );
-				self::voltar( array( 'aba' => 'pessoas', 'ok' => 'salvo' ) );
+				self::voltar( array( 'aba' => 'conta', 'ok' => 'salvo' ) );
+				break;
+
+			case 'salvar_conta':
+				$nome  = sanitize_text_field( (string) ( $p['nome'] ?? '' ) );
+				$email = sanitize_email( (string) ( $p['email'] ?? '' ) );
+				$fone  = Carteiraok_Util::apenas_digitos( (string) ( $p['whatsapp'] ?? '' ) );
+				$u     = wp_get_current_user();
+				if ( mb_strlen( $nome ) < 3 ) {
+					self::voltar_erro( 'conta', 'Informe o seu nome.' );
+				}
+				if ( ! is_email( $email ) ) {
+					self::voltar_erro( 'conta', 'Informe um e-mail válido.' );
+				}
+				$dono_email = email_exists( $email );
+				if ( $dono_email && (int) $dono_email !== $uid ) {
+					self::voltar_erro( 'conta', 'Este e-mail já é de outra conta.' );
+				}
+				if ( '' !== $fone ) {
+					if ( strlen( $fone ) < 10 || strlen( $fone ) > 13 ) {
+						self::voltar_erro( 'conta', 'Informe o WhatsApp com DDD.' );
+					}
+					$outro = Carteiraok_Carteira::membro_por_whatsapp( $fone );
+					if ( $outro && (int) $outro->user_id !== $uid ) {
+						self::voltar_erro( 'conta', 'Este WhatsApp já está ligado a outra conta.' );
+					}
+				}
+				$partes = preg_split( '/\s+/', $nome, 2 );
+				$r      = wp_update_user( array( 'ID' => $uid, 'display_name' => $nome, 'first_name' => $partes[0], 'last_name' => $partes[1] ?? '', 'user_email' => $email ) );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'conta', 'Não deu para salvar agora. Tente de novo.' );
+				}
+				Carteiraok_Carteira::definir_whatsapp( $cid, $uid, $fone );
+				self::voltar( array( 'aba' => 'conta', 'ok' => 'salvo' ) );
+				break;
+
+			case 'trocar_senha':
+				$u    = wp_get_current_user();
+				$nova = (string) ( $p['nova'] ?? '' );
+				if ( ! wp_check_password( (string) ( $p['atual'] ?? '' ), $u->user_pass, $u->ID ) ) {
+					self::voltar_erro( 'conta', 'A senha atual não confere.' );
+				}
+				if ( strlen( $nova ) < 8 ) {
+					self::voltar_erro( 'conta', 'A nova senha precisa ter pelo menos 8 caracteres.' );
+				}
+				if ( $nova !== (string) ( $p['nova2'] ?? '' ) ) {
+					self::voltar_erro( 'conta', 'As duas senhas novas não são iguais.' );
+				}
+				wp_set_password( $nova, $uid );
+				wp_set_auth_cookie( $uid, true, is_ssl() );
+				self::voltar( array( 'aba' => 'conta', 'ok' => 'senha' ) );
 				break;
 
 			case 'titular_reembolsa':
@@ -1731,14 +1806,14 @@ class Carteiraok_Painel {
 			case 'excluir_conta':
 				$u = wp_get_current_user();
 				if ( 'EXCLUIR' !== strtoupper( trim( (string) ( $p['confirma'] ?? '' ) ) ) ) {
-					self::voltar_erro( 'pessoas', 'Digite EXCLUIR para confirmar.' );
+					self::voltar_erro( 'conta', 'Digite EXCLUIR para confirmar.' );
 				}
 				if ( ! wp_check_password( (string) ( $p['senha'] ?? '' ), $u->user_pass, $u->ID ) ) {
-					self::voltar_erro( 'pessoas', 'Senha não confere.' );
+					self::voltar_erro( 'conta', 'Senha não confere.' );
 				}
 				$r = Carteiraok_Privacidade::excluir_conta( $uid );
 				if ( is_wp_error( $r ) ) {
-					self::voltar_erro( 'pessoas', $r->get_error_message() );
+					self::voltar_erro( 'conta', $r->get_error_message() );
 				}
 				wp_logout();
 				wp_safe_redirect( add_query_arg( 'excluida', '1', home_url( '/' ) ) );

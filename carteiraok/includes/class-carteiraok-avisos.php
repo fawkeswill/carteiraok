@@ -291,7 +291,7 @@ class Carteiraok_Avisos {
 		$assunto = 'Carteiraok: ' . self::curto( $a );
 		$assunto = mb_strlen( $assunto ) > 90 ? mb_substr( $assunto, 0, 87 ) . '…' : $assunto;
 		$texto   = str_replace( '*', '', self::texto( $a, $nome, true ) );
-		$texto  .= "\n\nVer tudo: " . Carteiraok_Painel::url() . "\nPara mudar o horário ou parar estes avisos: " . Carteiraok_Painel::url( array( 'aba' => 'pessoas' ) );
+		$texto  .= "\n\nVer tudo: " . Carteiraok_Painel::url() . "\nPara mudar o horário ou parar estes avisos: " . Carteiraok_Painel::url( array( 'aba' => 'conta' ) );
 		return wp_mail( $u->user_email, $assunto, $texto );
 	}
 }
