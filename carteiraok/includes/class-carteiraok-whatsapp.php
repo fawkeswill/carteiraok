@@ -192,7 +192,14 @@ class Carteiraok_WhatsApp {
 		$corpo    = (string) $req->get_body();
 		$segredo  = (string) Carteiraok_Util::config( 'whatsapp_app_secret' );
 		$assinado = (string) $req->get_header( 'x_hub_signature_256' );
-		if ( '' === $segredo || ! hash_equals( 'sha256=' . hash_hmac( 'sha256', $corpo, $segredo ), $assinado ) ) {
+		$valido   = '' !== $segredo && hash_equals( 'sha256=' . hash_hmac( 'sha256', $corpo, $segredo ), $assinado );
+		// Último aviso recebido (hora e se a assinatura bateu), para conferir a ligação com a Meta sem guardar conteúdo.
+		update_option( 'carteiraok_wa_ultimo_aviso', array( 'quando' => gmdate( 'Y-m-d H:i:s' ), 'assinatura_ok' => $valido ), false );
+		if ( ! $valido ) {
+			if ( ! get_transient( 'carteiraok_wa_assinatura_ruim' ) ) {
+				set_transient( 'carteiraok_wa_assinatura_ruim', 1, HOUR_IN_SECONDS );
+				Carteiraok_Log::aviso( 'WhatsApp: aviso da Meta recusado (assinatura não confere; confira a chave secreta do app).' );
+			}
 			return new WP_REST_Response( array( 'ok' => false ), 403 );
 		}
 		$json = json_decode( $corpo, true );
