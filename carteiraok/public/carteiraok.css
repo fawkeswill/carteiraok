@@ -373,3 +373,10 @@ a.cok-chip { text-decoration: none; }
 .cok-manutencao p { margin: 0; flex: 1; }
 .cok-manutencao-agora { background: var(--cok-vermelho-claro); }
 .cok-manutencao-ok { background: #fff; border: 1px solid var(--cok-linha); border-radius: 999px; padding: .2rem .7rem; cursor: pointer; font-size: .8rem; white-space: nowrap; }
+
+/* Criar grupo novo direto da lista (0.29.1) */
+.cok-grupo-novo { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; padding: .45rem; margin-top: .3rem; background: var(--cok-fundo); border-radius: 8px; }
+.cok-grupo-novo input[type=text] { flex: 2 1 12em; }
+.cok-grupo-novo select { flex: 1 1 10em; width: auto; }
+.cok-mini-forte { background: var(--cok-azul, #1a56db); color: #fff; }
+.cok-grupo-novo-msg { font-size: .82rem; color: var(--cok-vermelho); }

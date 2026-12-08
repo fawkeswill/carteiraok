@@ -28,6 +28,7 @@ class Carteiraok_Painel {
 	public static function iniciar() {
 		add_shortcode( 'carteiraok_painel', array( __CLASS__, 'shortcode' ) );
 		add_action( 'admin_post_carteiraok_acao', array( __CLASS__, 'acao' ) );
+		add_action( 'wp_ajax_carteiraok_grupo_novo', array( __CLASS__, 'ajax_grupo_novo' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'registrar' ) );
 	}
 
@@ -113,7 +114,7 @@ class Carteiraok_Painel {
 		$h = '<select name="' . esc_attr( $nome ) . '" class="cok-grupos"><option value="">— escolha —</option>';
 		foreach ( Carteiraok_Lancamentos::TIPOS as $tipo ) {
 			foreach ( Carteiraok_Carteira::grupos( $carteira_id, $tipo ) as $g ) {
-				$h .= '<optgroup data-tipo="' . esc_attr( $tipo ) . '" label="' . esc_attr( $g->nome ) . '">';
+				$h .= '<optgroup data-tipo="' . esc_attr( $tipo ) . '" data-id="' . (int) $g->id . '" label="' . esc_attr( $g->nome ) . '">';
 				if ( ! $g->filhos ) {
 					$h .= '<option value="' . (int) $g->id . '"' . selected( $atual, $g->id, false ) . '>' . esc_html( $g->nome ) . '</option>';
 				}
@@ -123,7 +124,7 @@ class Carteiraok_Painel {
 				$h .= '</optgroup>';
 			}
 		}
-		return $h . '</select>';
+		return $h . '<option value="novo" data-novo="1">＋ Criar grupo novo…</option></select>';
 	}
 
 	private static function select_titulares( $carteira_id, $nome, $atual = 0 ) {
@@ -200,6 +201,9 @@ class Carteiraok_Painel {
 		nocache_headers();
 		wp_enqueue_style( 'carteiraok' );
 		wp_enqueue_script( 'carteiraok' );
+		if ( is_user_logged_in() ) {
+			wp_localize_script( 'carteiraok', 'CarteiraokGrupo', array( 'url' => admin_url( 'admin-ajax.php' ), 'nonce' => wp_create_nonce( 'carteiraok_grupo_novo' ) ) );
+		}
 		if ( ! is_user_logged_in() ) {
 			return '<div class="cok"><div class="cok-caixa"><p>Entre para ver a sua carteira.</p><p><a class="cok-botao" href="' . esc_url( Carteiraok_Conta::url() ) . '">Entrar</a> <a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Conta::url( array( 'aba' => 'criar' ) ) ) . '">Criar conta</a></p></div></div>';
 		}
@@ -1520,6 +1524,39 @@ class Carteiraok_Painel {
 		$c = strtolower( wp_generate_password( 10, false, false ) );
 		set_transient( 'carteiraok_msg_' . $c, $texto, 5 * MINUTE_IN_SECONDS );
 		self::voltar( array( 'aba' => $aba, 'erro' => $c ) );
+	}
+
+	/**
+	 * Cria um grupo (ou subgrupo) direto da lista de grupos, sem sair da tela (conferência, lançar, editar).
+	 * Se já existe um ativo com o mesmo nome no mesmo lugar, devolve esse.
+	 */
+	public static function ajax_grupo_novo() {
+		if ( ! is_user_logged_in() || ! current_user_can( 'carteiraok_acessar' ) || ! check_ajax_referer( 'carteiraok_grupo_novo', '_cok', false ) ) {
+			wp_send_json_error( array( 'msg' => 'Sessão expirada. Recarregue a página.' ), 403 );
+		}
+		$cid = Carteiraok_Carteira::da_pessoa( get_current_user_id() );
+		$p   = wp_unslash( $_POST );
+		$nome = mb_substr( trim( sanitize_text_field( $p['nome'] ?? '' ) ), 0, 80 );
+		if ( ! $cid || '' === $nome ) {
+			wp_send_json_error( array( 'msg' => 'Escreva o nome do grupo.' ) );
+		}
+		global $wpdb;
+		$t   = Carteiraok_DB::tabela( 'grupos' );
+		$pai = Carteiraok_Carteira::da_carteira( 'grupos', $p['pai_id'] ?? 0, $cid );
+		if ( $pai ) {
+			$tipo = (string) $wpdb->get_var( $wpdb->prepare( "SELECT tipo FROM {$t} WHERE id = %d", $pai ) ); // phpcs:ignore
+		} else {
+			$tipo = in_array( $p['tipo'] ?? '', Carteiraok_Lancamentos::TIPOS, true ) ? $p['tipo'] : 'saida';
+		}
+		$ja = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE carteira_id = %d AND ativo = 1 AND tipo = %s AND nome = %s AND " . ( $pai ? 'pai_id = ' . (int) $pai : 'pai_id IS NULL' ), $cid, $tipo, $nome ) ); // phpcs:ignore
+		if ( ! $ja ) {
+			$wpdb->insert( $t, array( 'carteira_id' => $cid, 'pai_id' => $pai, 'nome' => $nome, 'tipo' => $tipo, 'ordem' => 999 ) );
+			$ja = (int) $wpdb->insert_id;
+		}
+		if ( ! $ja ) {
+			wp_send_json_error( array( 'msg' => 'Não consegui criar agora. Tente de novo.' ) );
+		}
+		wp_send_json_success( array( 'id' => $ja, 'nome' => $nome, 'tipo' => $tipo, 'pai_id' => (int) $pai ) );
 	}
 
 	public static function acao() {

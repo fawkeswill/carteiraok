@@ -893,3 +893,146 @@ document.addEventListener( 'change', function ( ev ) {
 	} );
 	somar();
 } )();
+
+( function () {
+	'use strict';
+
+	/*
+	 * Grupos: na conferência, cada item só mostra os grupos do tipo dele (gasto ou entrada);
+	 * "＋ Criar grupo novo…" abre um campinho ali mesmo e o grupo criado já fica escolhido (em todas as listas da tela).
+	 */
+	function tipoDoSelect( sel ) {
+		var li = sel.closest( '.cok-conf-item' );
+		if ( li ) {
+			return li.getAttribute( 'data-tipo' ) === 'entrada' ? 'entrada' : 'saida';
+		}
+		var f = sel.form && sel.form.querySelector( 'input[name="tipo"]:checked' );
+		return f ? f.value : 'saida';
+	}
+	document.querySelectorAll( '.cok-conf-item select.cok-grupos' ).forEach( function ( sel ) {
+		var tipo = tipoDoSelect( sel );
+		sel.querySelectorAll( 'optgroup' ).forEach( function ( og ) {
+			var t = og.getAttribute( 'data-tipo' );
+			var mostra = tipo === 'entrada' ? t === 'entrada' : t !== 'entrada';
+			if ( ! mostra && ! og.querySelector( 'option:checked' ) ) {
+				og.hidden = true;
+				og.disabled = true;
+			}
+		} );
+	} );
+	document.querySelectorAll( 'select.cok-grupos' ).forEach( function ( sel ) {
+		sel.setAttribute( 'data-antes', sel.value === 'novo' ? '' : sel.value );
+	} );
+	document.addEventListener( 'change', function ( ev ) {
+		var sel = ev.target;
+		if ( ! sel.matches || ! sel.matches( 'select.cok-grupos' ) ) {
+			return;
+		}
+		if ( sel.value !== 'novo' ) {
+			sel.setAttribute( 'data-antes', sel.value );
+			return;
+		}
+		sel.value = sel.getAttribute( 'data-antes' ) || '';
+		if ( ! window.CarteiraokGrupo ) {
+			window.alert( 'Crie o grupo em Cadastros.' );
+			return;
+		}
+		var ancora = sel.parentNode.tagName === 'LABEL' ? sel.parentNode : sel; // fora do <label>, para o clique não ir para a lista
+		var velho = ancora.parentNode.querySelector( '.cok-grupo-novo' );
+		if ( velho ) {
+			velho.querySelector( 'input' ).focus();
+			return;
+		}
+		var tipo = tipoDoSelect( sel );
+		var caixa = document.createElement( 'div' );
+		caixa.className = 'cok-grupo-novo';
+		var nome = document.createElement( 'input' );
+		nome.type = 'text';
+		nome.maxLength = 80;
+		nome.placeholder = tipo === 'entrada' ? 'Nome do grupo de entrada' : 'Nome do grupo (ex.: Compras online)';
+		var pai = document.createElement( 'select' );
+		pai.innerHTML = '<option value="">como grupo principal</option>';
+		sel.querySelectorAll( 'optgroup[data-id]' ).forEach( function ( og ) {
+			var t = og.getAttribute( 'data-tipo' );
+			if ( tipo === 'entrada' ? t === 'entrada' : t !== 'entrada' ) {
+				var o = document.createElement( 'option' );
+				o.value = og.getAttribute( 'data-id' );
+				o.textContent = 'dentro de ' + og.label;
+				pai.appendChild( o );
+			}
+		} );
+		var criar = document.createElement( 'button' );
+		criar.type = 'button';
+		criar.className = 'cok-mini cok-mini-forte';
+		criar.textContent = 'Criar';
+		var cancelar = document.createElement( 'button' );
+		cancelar.type = 'button';
+		cancelar.className = 'cok-mini';
+		cancelar.textContent = 'Cancelar';
+		var msg = document.createElement( 'span' );
+		msg.className = 'cok-grupo-novo-msg';
+		caixa.append( nome, pai, criar, cancelar, msg );
+		ancora.insertAdjacentElement( 'afterend', caixa );
+		nome.focus();
+		cancelar.addEventListener( 'click', function () {
+			caixa.remove();
+		} );
+		nome.addEventListener( 'keydown', function ( e ) {
+			if ( e.key === 'Enter' ) {
+				e.preventDefault(); // não envia o formulário inteiro
+				criar.click();
+			} else if ( e.key === 'Escape' ) {
+				caixa.remove();
+			}
+		} );
+		criar.addEventListener( 'click', function () {
+			if ( ! nome.value.trim() ) {
+				nome.focus();
+				return;
+			}
+			criar.disabled = true;
+			msg.textContent = 'Criando…';
+			var dados = new FormData();
+			dados.append( 'action', 'carteiraok_grupo_novo' );
+			dados.append( '_cok', window.CarteiraokGrupo.nonce );
+			dados.append( 'nome', nome.value.trim() );
+			dados.append( 'pai_id', pai.value );
+			dados.append( 'tipo', tipo === 'entrada' ? 'entrada' : 'saida' );
+			fetch( window.CarteiraokGrupo.url, { method: 'POST', body: dados, credentials: 'same-origin' } )
+				.then( function ( r ) {
+					return r.json();
+				} )
+				.then( function ( r ) {
+					if ( ! r || ! r.success ) {
+						throw new Error( r && r.data && r.data.msg ? r.data.msg : 'Não consegui criar agora.' );
+					}
+					var g = r.data;
+					document.querySelectorAll( 'select.cok-grupos' ).forEach( function ( s ) {
+						if ( s.querySelector( 'option[value="' + g.id + '"]' ) ) {
+							return;
+						}
+						var o = document.createElement( 'option' );
+						o.value = g.id;
+						o.textContent = g.nome;
+						var og = g.pai_id ? s.querySelector( 'optgroup[data-id="' + g.pai_id + '"]' ) : null;
+						if ( ! og ) {
+							og = document.createElement( 'optgroup' );
+							og.label = g.nome;
+							og.setAttribute( 'data-tipo', g.tipo );
+							og.setAttribute( 'data-id', g.id );
+							s.insertBefore( og, s.querySelector( 'option[data-novo]' ) );
+						}
+						og.appendChild( o );
+					} );
+					sel.value = String( g.id );
+					sel.setAttribute( 'data-antes', sel.value );
+					sel.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+					caixa.remove();
+				} )
+				.catch( function ( e ) {
+					criar.disabled = false;
+					msg.textContent = e.message;
+				} );
+		} );
+	} );
+} )();
