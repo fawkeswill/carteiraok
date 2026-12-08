@@ -298,6 +298,10 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, Carteiraok_Rapido::resumo_texto( $cid ) );
 				return;
 			}
+			if ( preg_match( '/^([+\-]|\x{2212})\s*([12])\s*(mes|mês)?\W*$/u', $norm, $mm ) ) {
+				self::mudar_mes( $de, $cid, ( '+' === $mm[1] ? 1 : -1 ) * (int) $mm[2] );
+				return;
+			}
 			if ( preg_match( '/^(ajuda|menu|\?)\W*$/', $norm ) ) {
 				self::enviar_texto( $de, self::ajuda( $uid ) );
 				return;
@@ -386,16 +390,37 @@ class Carteiraok_WhatsApp {
 				$perg[] = array( $p, $l ); // não disse por onde: pergunta antes de confirmar
 			}
 		}
+		$faltam = array(); // disse "no pix" / "no cartão" mas há mais de uma conta/cartão que serve: pergunta depois de gravar
 		if ( $novos ) {
+			foreach ( $novos as $k => $l ) {
+				if ( ! $l['meio_id'] && '' !== ( $l['forma'] ?? '' ) ) {
+					$novos[ $k ]['meio_id'] = Carteiraok_Rapido::meio_pela_forma( $cid, $l['forma'] );
+				}
+			}
 			$g      = Carteiraok_Rapido::gravar( $cid, $uid, $novos );
 			$ids    = $g['ids'];
 			$linhas = array_merge( $linhas, array_filter( explode( "\n", $g['texto'] ) ) );
+			foreach ( $novos as $k => $l ) {
+				if ( ! $novos[ $k ]['meio_id'] && '' !== ( $l['forma'] ?? '' ) && ! empty( $g['primeiros'][ $k ] ) ) {
+					$faltam[] = array( $g['primeiros'][ $k ], $l );
+				}
+			}
 		}
 		$eco = $r['transcricao'] ? '🎤 "' . $r['transcricao'] . "\"\n\n" : '';
+		if ( count( array_unique( array_filter( array_column( $novos, 'forma' ) ) ) ) > 1 ) {
+			$soma  = array_sum( array_column( $novos, 'valor' ) );
+			$eco  .= '🧾 Uma compra paga de ' . count( $novos ) . ' jeitos, total ' . Carteiraok_Util::moeda( $soma ) . ":\n";
+		}
 		if ( $ids || $voltar ) {
 			$chave = strtolower( wp_generate_password( 8, false, false ) );
 			set_transient( 'carteiraok_desfazer_' . $chave, array( 'cid' => $cid, 'ids' => $ids, 'voltar' => $voltar ), 2 * DAY_IN_SECONDS );
-			self::enviar_botoes( $de, $eco . implode( "\n", $linhas ), array( 'desfazer:' . $chave => 'Desfazer' ) );
+			$faixa = $ids ? Carteiraok_Leitura::faixa_cartao( $cid, $ids ) : null;
+			if ( $faixa ) {
+				$k = self::guardar_mes( $cid, array( 'ids' => $ids, 'desfazer' => $chave ) );
+				self::enviar_botoes( $de, $eco . implode( "\n", $linhas ) . "\n\n📅 Se a sua fatura fechar diferente, toque em um dos botões (ou responda -1 / +1).", self::botoes_mes( $k, $chave ) );
+			} else {
+				self::enviar_botoes( $de, $eco . implode( "\n", $linhas ), array( 'desfazer:' . $chave => 'Desfazer' ) );
+			}
 			$eco = '';
 		} elseif ( ! $perg ) {
 			self::enviar_texto( $de, 'Não consegui lançar agora. Tente de novo em instantes.' );
@@ -405,6 +430,33 @@ class Carteiraok_WhatsApp {
 			self::perguntar_meio( $de, $cid, $q[0], $q[1]['valor'], $q[1]['data'], $q[1], $eco );
 			$eco = '';
 		}
+		foreach ( $faltam as $f ) {
+			self::perguntar_meio_lancado( $de, $cid, (int) $f[0], $f[1] );
+		}
+	}
+
+	/** Lançado sem saber qual conta/cartão (só a forma): pergunta, e a resposta põe o meio e acerta a fatura. */
+	private static function perguntar_meio_lancado( $de, $cid, $id, array $l ) {
+		$credito = 'credito' === $l['forma'];
+		$opcoes  = array();
+		foreach ( Carteiraok_Rapido::meios_da_forma( $cid, $l['forma'] ) as $m ) {
+			$opcoes[ 'meiol:' . (int) $id . ':' . (int) $m->id ] = array( $m->apelido . ( $m->final4 ? ' ' . $m->final4 : '' ), array( 'banco' => 'conta', 'dinheiro' => 'dinheiro', 'cartao' => 'cartão de crédito' )[ $m->tipo ] ?? '' );
+		}
+		$valor = Carteiraok_Util::moeda( $l['valor'] ) . ( $l['parcelas'] > 1 ? ' em ' . (int) $l['parcelas'] . 'x' : '' );
+		$txt   = ( $credito ? 'Em qual cartão foram os ' : 'De onde saíram os ' ) . $valor . ' (' . $l['descricao'] . ')?';
+		if ( ! $opcoes ) {
+			self::enviar_texto( $de, $txt . ' Cadastre ' . ( $credito ? 'o cartão' : 'a conta' ) . ' e ajuste o lançamento no painel: ' . Carteiraok_Painel::url() );
+			return;
+		}
+		if ( count( $opcoes ) <= 3 ) {
+			$b = array();
+			foreach ( $opcoes as $k => $o ) {
+				$b[ $k ] = $o[0];
+			}
+			self::enviar_botoes( $de, $txt, $b );
+			return;
+		}
+		self::enviar_lista( $de, $txt, 'Escolher', $opcoes );
 	}
 
 	/** "transferi 500 do itaú pro nubank": registra (só mexe nos saldos) e oferece Desfazer. */
@@ -540,56 +592,129 @@ class Carteiraok_WhatsApp {
 			self::enviar_texto( $de, $doc_id->get_error_message() );
 			return;
 		}
+		self::resumo_leitura( $de, $cid, $doc_id );
+	}
+
+	/** Nome curto do meio: "Latam •0909", "Itaú". */
+	private static function nome_meio( $cid, $id ) {
+		foreach ( Carteiraok_Carteira::meios( $cid, false ) as $m ) {
+			if ( (int) $m->id === (int) $id ) {
+				return $m->apelido . ( $m->final4 ? ' •' . $m->final4 : '' );
+			}
+		}
+		return '';
+	}
+
+	/** "1ª parcela na fatura de jan/27 (jan/27 a mai/27)" ou "cai na fatura de jan/27". */
+	private static function texto_fatura( $ini, $fim ) {
+		if ( ! $ini ) {
+			return '';
+		}
+		return $fim && $fim !== $ini ? '1ª parcela na fatura de ' . self::mes_curto( $ini ) . ' (' . self::mes_curto( $ini ) . ' a ' . self::mes_curto( $fim ) . ')' : 'cai na fatura de ' . self::mes_curto( $ini );
+	}
+
+	/** Guarda o que o "-1 / +1" muda (o rascunho do documento ou lançamentos já gravados). Devolve a chave dos botões. */
+	private static function guardar_mes( $cid, array $alvo, $chave = '' ) {
+		$chave = $chave ? $chave : strtolower( wp_generate_password( 8, false, false ) );
+		set_transient( 'carteiraok_mes_' . $chave, $alvo + array( 'cid' => (int) $cid ), 2 * DAY_IN_SECONDS );
+		set_transient( 'carteiraok_mes_ultimo_' . (int) $cid, $chave, 2 * DAY_IN_SECONDS );
+		return $chave;
+	}
+
+	/** Resumo da leitura: compras, parcelas e fatura em que caem, partes do pagamento dividido, conferência com o total. */
+	private static function resumo_leitura( $de, $cid, $doc_id, $eco = '' ) {
 		$doc  = Carteiraok_Leitura::documento( $cid, $doc_id );
-		$conf = Carteiraok_Leitura::linhas_conferencia( $cid, $doc );
-		$d    = $doc->dados;
+		if ( ! $doc || 'lido' !== $doc->status ) {
+			self::enviar_texto( $de, 'Este envio já foi gravado ou descartado.' );
+			return;
+		}
+		$conf  = Carteiraok_Leitura::linhas_conferencia( $cid, $doc );
+		$d     = $doc->dados;
 		$nomes = array( 'fatura_cartao' => 'a fatura do cartão', 'nota_fiscal' => 'a nota fiscal', 'comprovante' => 'o comprovante', 'extrato_bancario' => 'o extrato', 'outro' => 'o documento' );
+		$fatura   = 'fatura_cartao' === $d['tipo_documento'];
+		$formas   = array( 'credito' => 'no cartão', 'debito' => 'no débito', 'pix' => 'no Pix', 'boleto' => 'no boleto', 'dinheiro' => 'em dinheiro', 'outro' => '' );
 		$marcados = 0;
-		$parc_txt = '';
-		$parc_sem_cartao = false;
 		$soma     = 0;
 		$ja       = 0;
-		foreach ( $conf['linhas'] as $l ) {
+		$compras  = '';   // linhas de compra parcelada / à vista no cartão
+		$partes   = '';   // pagamento dividido
+		$falta    = null; // primeira parte sem conta/cartão
+		$no_cartao  = false;
+		$parc_sem_cartao = false;
+		foreach ( $conf['linhas'] as $n => $l ) {
 			if ( $l['incluir'] && ! $l['existe']['id'] ) {
 				$marcados++;
 				$mult  = Carteiraok_Leitura::multiplo( $l, $d );
 				$soma += Carteiraok_Leitura::sinal( $l['tipo'] ) * $l['valor'] * $mult;
-				if ( $mult > 1 ) {
-					// Compra parcelada no comprovante: uma parcela em cada fatura, a partir da fatura em que a compra cai.
-					$ini       = (string) $l['competencia'];
-					$fim       = $ini ? Carteiraok_Util::somar_meses( $ini, $mult - 1 ) : '';
-					$parc_txt .= '• Compra parcelada: ' . $l['parcelas'] . 'x de ' . Carteiraok_Util::moeda( $l['valor'] ) . ' (total ' . Carteiraok_Util::moeda( $l['valor'] * $l['parcelas'] ) . ')'
-						. ( $ini ? ', uma em cada fatura de ' . self::mes_curto( $ini ) . ' a ' . self::mes_curto( $fim ) : '' ) . "\n";
-					$parc_sem_cartao = true;
+				$ini   = $l['no_cartao'] ? (string) $l['competencia'] : '';
+				$fim   = $ini ? Carteiraok_Util::somar_meses( $ini, max( 1, $mult ) - 1 ) : '';
+				if ( $l['no_cartao'] && ! $fatura ) {
+					$no_cartao = true;
+				}
+				if ( $conf['dividido'] ) {
+					$meio = $l['meio_item'] ? self::nome_meio( $cid, $l['meio_item'] ) : '';
+					if ( ! $meio && null === $falta ) {
+						$falta = $n;
+					}
+					$partes .= '   – ' . Carteiraok_Util::moeda( $l['valor'] * $mult ) . ( $mult > 1 ? ' em ' . $mult . 'x' : '' ) . ' ' . trim( ( $formas[ $l['pagamento'] ?? '' ] ?? '' ) ) . ( $meio ? ' · ' . $meio : ' · ❓ falta escolher ' . ( 'credito' === ( $l['pagamento'] ?? '' ) ? 'o cartão' : 'a conta' ) ) . ( $ini ? ' (' . self::texto_fatura( $ini, $fim ) . ')' : '' ) . "\n";
+				} elseif ( $mult > 1 ) {
+					$compras .= '• 1 compra parcelada: ' . Carteiraok_Util::moeda( $l['valor'] * $mult ) . ' em ' . $mult . 'x de ' . Carteiraok_Util::moeda( $l['valor'] ) . ( $ini ? "\n   " . self::texto_fatura( $ini, $fim ) : '' ) . "\n";
+					if ( ! $l['no_cartao'] ) {
+						$parc_sem_cartao = true;
+					}
+				} elseif ( $ini && ! $fatura && 1 === count( $conf['linhas'] ) ) {
+					$compras .= '• No cartão: ' . self::texto_fatura( $ini, $ini ) . "\n";
 				}
 			} elseif ( $l['existe']['id'] && '' === $l['suspeito'] ) {
 				$ja++;
 			}
 		}
-		$s = $conf['somas'];
-		$meio = '';
-		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
-			if ( (int) $m->id === (int) $conf['meio_id'] ) {
-				$meio = $m->apelido . ( $m->final4 ? ' •' . $m->final4 : '' );
-			}
+		$s     = $conf['somas'];
+		$parc  = substr_count( $compras, 'compra parcelada' );
+		$linha = $parc && $parc === $marcados ? '' : '• ' . $marcados . ' lançamento' . ( 1 === $marcados ? '' : 's' ) . ' novo' . ( 1 === $marcados ? '' : 's' ) . ': ' . Carteiraok_Util::moeda( $soma ) . "\n";
+		if ( $conf['dividido'] ) {
+			$linha = '• Pago de ' . $marcados . ' jeitos, total ' . Carteiraok_Util::moeda( $soma ) . ":\n" . $partes;
 		}
+		$meio = $conf['dividido'] ? '' : self::nome_meio( $cid, $conf['meio_id'] );
 		$link = Carteiraok_Painel::url( array( 'aba' => 'conferir', 'doc' => $doc_id ) );
-		$e_cartao = false;
-		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
-			if ( (int) $m->id === (int) $conf['meio_id'] && 'cartao' === $m->tipo ) {
-				$e_cartao = true;
-			}
-		}
-		$parc_sem_cartao = $parc_sem_cartao && ! $e_cartao;
-		$txt  = 'Li ' . $nomes[ $d['tipo_documento'] ] . ( $d['emissor'] ? ' (' . $d['emissor'] . ')' : '' ) . ":\n"
-			. '• ' . $marcados . ' lançamento' . ( 1 === $marcados ? '' : 's' ) . ' novo' . ( 1 === $marcados ? '' : 's' ) . ': ' . Carteiraok_Util::moeda( $soma ) . "\n"
-			. $parc_txt
+		$txt  = $eco . 'Li ' . $nomes[ $d['tipo_documento'] ] . ( $d['emissor'] ? ' (' . $d['emissor'] . ')' : '' ) . ":\n"
+			. $linha . $compras
 			. ( $ja ? '• ' . $ja . ' já estava' . ( 1 === $ja ? '' : 'm' ) . " lançado(s) ou previsto(s)\n" : '' )
 			. ( $meio ? '• Cartão/conta: ' . $meio . "\n" : '' )
 			. ( $s['confere'] ? '• ' . $s['rotulo'] . ': ' . Carteiraok_Util::moeda( $s['total'] ) . ( $s['bateu'] ? ' ✓ bateu com a soma' : ' ⚠️ a soma deu ' . Carteiraok_Util::moeda( $s['total'] - $s['diferenca'] ) . ' (diferença de ' . Carteiraok_Util::moeda( abs( $s['diferenca'] ) ) . ')' ) . "\n" : '' )
 			. ( $s['repetidos'] ? '• Deixei de fora ' . $s['repetidos'] . ( 1 === $s['repetidos'] ? ' item que parece repetido' : ' itens que parecem repetidos' ) . ' (seção de parcelados); dá para incluir pelo link' . "\n" : '' )
+			. ( $no_cartao ? "\n📅 Se a sua fatura fechar diferente, responda *-1* para antecipar um mês ou *+1* para adiar.\n" : '' )
 			. "\nConferir item por item: " . $link;
+		if ( $no_cartao ) {
+			self::guardar_mes( $cid, array( 'doc' => (int) $doc_id ), 'd' . (int) $doc_id );
+		}
 		$precisa_meio = in_array( $d['tipo_documento'], array( 'fatura_cartao', 'extrato_bancario' ), true ) && ! $conf['meio_id'];
+		if ( null !== $falta ) {
+			// Pagamento dividido sem saber de onde saiu uma parte: pergunta (cartões para crédito, contas para o resto).
+			$l       = $conf['linhas'][ $falta ];
+			$credito = 'credito' === ( $l['pagamento'] ?? '' );
+			$opcoes  = array();
+			foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+				if ( $credito === ( 'cartao' === $m->tipo ) ) {
+					$opcoes[ 'parte:' . (int) $doc_id . ':' . (int) $falta . ':' . (int) $m->id ] = array( $m->apelido . ( $m->final4 ? ' ' . $m->final4 : '' ), array( 'banco' => 'conta', 'dinheiro' => 'dinheiro', 'cartao' => 'cartão de crédito' )[ $m->tipo ] ?? '' );
+				}
+			}
+			$perg = "\n\n" . ( $credito ? 'Em qual cartão' : 'De qual conta saíram' ) . ' os ' . Carteiraok_Util::moeda( $l['valor'] * Carteiraok_Leitura::multiplo( $l, $d ) ) . ' ' . trim( $formas[ $l['pagamento'] ?? '' ] ?? '' ) . '?';
+			if ( ! $opcoes ) {
+				self::enviar_texto( $de, $txt . "\n\n⚠️ Falta cadastrar " . ( $credito ? 'o cartão de crédito' : 'a conta' ) . ' desta parte. Cadastre e grave pelo link.' );
+				return;
+			}
+			if ( count( $opcoes ) <= 3 ) {
+				$b = array();
+				foreach ( $opcoes as $id => $o ) {
+					$b[ $id ] = $o[0];
+				}
+				self::enviar_botoes( $de, $txt . $perg, $b );
+				return;
+			}
+			self::enviar_lista( $de, $txt . $perg, 'Escolher', $opcoes );
+			return;
+		}
 		if ( $parc_sem_cartao ) {
 			self::enviar_texto( $de, $txt . "\n\n⚠️ Parece uma compra parcelada, mas não achei o cartão de crédito dela nos seus cadastros. Foi no cartão de crédito? Se foi, abra o link, escolha o cartão e grave por lá (assim cada parcela cai na fatura certa). Se não foi parcelado, corrija por lá também." );
 			return;
@@ -599,6 +724,42 @@ class Carteiraok_WhatsApp {
 			return;
 		}
 		self::enviar_botoes( $de, $txt, array( 'gravar:' . $doc_id => 'Gravar tudo', 'descartar:' . $doc_id => 'Descartar' ) );
+	}
+
+	/** "-1" / "+1" (ou os botões de mês): muda a fatura do rascunho ou da última compra gravada no cartão. */
+	private static function mudar_mes( $de, $cid, $n, $chave = '' ) {
+		$chave = $chave ? $chave : (string) get_transient( 'carteiraok_mes_ultimo_' . (int) $cid );
+		$p     = $chave ? get_transient( 'carteiraok_mes_' . preg_replace( '/[^a-z0-9]/', '', $chave ) ) : false;
+		if ( ! is_array( $p ) || (int) $p['cid'] !== (int) $cid ) {
+			self::enviar_texto( $de, 'Não achei compra recente no cartão para mudar de fatura. Dá para ajustar no painel: ' . Carteiraok_Painel::url() );
+			return;
+		}
+		if ( ! empty( $p['doc'] ) && empty( $p['ids'] ) ) {
+			$r = Carteiraok_Leitura::ajustar( $cid, (int) $p['doc'], $n );
+			if ( is_wp_error( $r ) ) {
+				self::enviar_texto( $de, $r->get_error_message() );
+				return;
+			}
+			self::resumo_leitura( $de, $cid, (int) $p['doc'], ( $n < 0 ? '◀ Antecipei' : '▶ Adiei' ) . ' ' . abs( $n ) . ' mês. Ainda não gravei:' . "\n\n" );
+			return;
+		}
+		$r = Carteiraok_Leitura::mover_compras( $cid, (array) ( $p['ids'] ?? array() ), $n );
+		if ( is_wp_error( $r ) ) {
+			self::enviar_texto( $de, $r->get_error_message() );
+			return;
+		}
+		self::enviar_botoes( $de, '✅ Mudei: agora ' . self::texto_fatura( substr( $r[0], 0, 7 ) . '-01', substr( $r[1], 0, 7 ) . '-01' ) . '.', self::botoes_mes( $chave, $p['desfazer'] ?? '' ) );
+	}
+
+	/** Botões depois de gravar no cartão: Desfazer (se houver) + mês anterior / seguinte. */
+	private static function botoes_mes( $chave, $desfazer = '' ) {
+		$b = array();
+		if ( $desfazer ) {
+			$b[ 'desfazer:' . $desfazer ] = 'Desfazer';
+		}
+		$b[ 'mes:-1:' . $chave ] = '◀ Mês anterior';
+		$b[ 'mes:1:' . $chave ]  = 'Mês seguinte ▶';
+		return $b;
 	}
 
 	private static function botao( $de, $cid, $uid, $id ) {
@@ -622,7 +783,46 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, $r->get_error_message() );
 				return;
 			}
-			self::enviar_texto( $de, '✅ Gravado: ' . $r['novos'] . ' novo(s)' . ( $r['confirmados'] ? ' e ' . $r['confirmados'] . ' previsto(s) confirmado(s)' : '' ) . ( ! empty( $r['transferencias'] ) ? ' e ' . $r['transferencias'] . ' transferência(s) entre suas contas' : '' ) . ".\n\nSe algum grupo ficou errado, corrija em " . Carteiraok_Painel::url() . ' — da próxima vez eu acerto sozinho.' );
+			$txt   = '✅ Gravado: ' . $r['novos'] . ' novo(s)' . ( $r['confirmados'] ? ' e ' . $r['confirmados'] . ' previsto(s) confirmado(s)' : '' ) . ( ! empty( $r['transferencias'] ) ? ' e ' . $r['transferencias'] . ' transferência(s) entre suas contas' : '' ) . '.';
+			$faixa = 'fatura_cartao' === $doc->dados['tipo_documento'] ? null : Carteiraok_Leitura::faixa_cartao( $cid, $r['ids'] );
+			if ( $faixa ) {
+				// Compra no cartão: dá para mudar de fatura logo depois de gravar, se o cartão fechar diferente.
+				$d = strtolower( wp_generate_password( 8, false, false ) );
+				set_transient( 'carteiraok_desfazer_' . $d, array( 'cid' => $cid, 'ids' => $r['ids'] ), 2 * DAY_IN_SECONDS );
+				$k = self::guardar_mes( $cid, array( 'ids' => $r['ids'], 'desfazer' => $d ), 'd' . (int) $arg );
+				self::enviar_botoes( $de, $txt . ' No cartão: ' . self::texto_fatura( $faixa[0], $faixa[1] ) . ".\n\nSe a sua fatura fechar diferente, toque em um dos botões (ou responda -1 / +1).", self::botoes_mes( $k, $d ) );
+				return;
+			}
+			self::enviar_texto( $de, $txt . "\n\nSe algum grupo ficou errado, corrija em " . Carteiraok_Painel::url() . ' — da próxima vez eu acerto sozinho.' );
+			return;
+		}
+		if ( 'mes' === $acao ) {
+			list( $n, $k ) = array_pad( explode( ':', $arg, 2 ), 2, '' );
+			self::mudar_mes( $de, $cid, max( -2, min( 2, (int) $n ) ), $k );
+			return;
+		}
+		if ( 'meiol' === $acao ) {
+			list( $lid, $meio ) = array_pad( explode( ':', $arg, 2 ), 2, '0' );
+			$r = Carteiraok_Rapido::definir_meio( $cid, (int) $lid, (int) $meio );
+			if ( is_wp_error( $r ) ) {
+				self::enviar_texto( $de, $r->get_error_message() );
+				return;
+			}
+			if ( Carteiraok_Leitura::faixa_cartao( $cid, array( (int) $lid ) ) ) {
+				self::enviar_botoes( $de, $r, self::botoes_mes( self::guardar_mes( $cid, array( 'ids' => array( (int) $lid ) ) ) ) );
+				return;
+			}
+			self::enviar_texto( $de, $r );
+			return;
+		}
+		if ( 'parte' === $acao ) {
+			list( $doc_id, $n, $meio ) = array_pad( explode( ':', $arg, 3 ), 3, '0' );
+			$r = Carteiraok_Leitura::escolher_meio_parte( $cid, (int) $doc_id, (int) $n, (int) $meio );
+			if ( is_wp_error( $r ) ) {
+				self::enviar_texto( $de, $r->get_error_message() );
+				return;
+			}
+			self::resumo_leitura( $de, $cid, (int) $doc_id, '👍 Anotado: ' . self::nome_meio( $cid, (int) $meio ) . ".\n\n" );
 			return;
 		}
 		if ( 'descartar' === $acao ) {

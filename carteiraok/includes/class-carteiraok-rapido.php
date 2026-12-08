@@ -41,6 +41,7 @@ class Carteiraok_Rapido {
 							'titular_id' => array( 'type' => 'INTEGER', 'description' => 'id da pessoa/empresa; 0 se não disser.' ),
 							'meio_id'    => array( 'type' => 'INTEGER', 'description' => 'id do cartão/banco citado; 0 se não disser.' ),
 							'parcelas'   => array( 'type' => 'INTEGER', 'description' => 'Número de parcelas ("10x"), ou 1.' ),
+							'forma'      => array( 'type' => 'STRING', 'enum' => array( 'nao_disse', 'credito', 'debito', 'pix', 'boleto', 'dinheiro' ), 'description' => 'Como pagou, se disser: "no cartão" = credito, "no pix" = pix, "no débito" = debito, "em dinheiro" = dinheiro. nao_disse se não disser.' ),
 							'reembolsavel' => array( 'type' => 'BOOLEAN', 'description' => 'true se disser que a empresa/alguém vai devolver.' ),
 						),
 						'required'   => array( 'tipo', 'valor', 'descricao', 'data' ),
@@ -87,6 +88,7 @@ class Carteiraok_Rapido {
 			. "Valores: \"5 mil\" = 5000; \"1,5k\" = 1500; \"120 conto\" = 120. Parcelado (\"em 10x\"): valor TOTAL e parcelas=10 (se disser \"10x de 360\", valor = 3600).\n"
 			. "Escolha grupo_id, titular_id e meio_id SÓ da lista abaixo (0 se não houver um claro). \"No itaú\", \"no nubank\", \"no pix do bradesco\" indicam meio_id. \"Da Fawkes\"/\"pra empresa\" indicam titular_id da empresa.\n"
 			. "Se for dinheiro passando entre contas da própria pessoa (\"transferi 500 do itaú pro nubank\", \"passei 1 mil do inter pra carteira\", \"saquei 200 do itaú\" = do banco para o dinheiro), intencao=transferir, preencha transferencia e deixe lancamentos vazio. Pagar alguém ou pagar conta NÃO é transferência.\n"
+			. "PAGAMENTO DIVIDIDO: se uma mesma compra foi paga de mais de um jeito (\"paguei 200 no pix e 170 no cartão\", \"metade no débito, metade no crédito\"), faça UM lançamento por forma de pagamento, com a mesma descricao, o valor de cada parte e a forma de cada parte. Se uma parte foi parcelada (\"170 no cartão em 2x\"), parcelas vale só para ela.\n"
 			. "Se a pessoa pedir resumo, saldo, quanto gastou: intencao=resumo. Se pedir ajuda ou cumprimentar: intencao=ajuda.\n"
 			. "Se faltar o valor, entendi=false e faça uma pergunta curta.\n\n"
 			. self::contexto( $carteira_id, $user_id );
@@ -138,6 +140,7 @@ class Carteiraok_Rapido {
 				'titular_id'   => (int) ( $l['titular_id'] ?? 0 ),
 				'meio_id'      => (int) ( $l['meio_id'] ?? 0 ),
 				'parcelas'     => max( 1, min( 48, (int) ( $l['parcelas'] ?? 1 ) ) ),
+				'forma'        => in_array( $l['forma'] ?? '', array( 'credito', 'debito', 'pix', 'boleto', 'dinheiro' ), true ) ? $l['forma'] : '',
 				'reembolsavel' => ! empty( $l['reembolsavel'] ),
 			);
 		}
@@ -150,8 +153,9 @@ class Carteiraok_Rapido {
 	public static function gravar( $carteira_id, $user_id, array $lancamentos, $origem = 'whatsapp' ) {
 		$ids    = array();
 		$linhas = array();
+		$prim   = array(); // índice do pedido → id do 1º lançamento gravado
 		$eu     = self::titular_da_pessoa( $carteira_id, $user_id );
-		foreach ( $lancamentos as $l ) {
+		foreach ( $lancamentos as $k => $l ) {
 			$r = Carteiraok_Lancamentos::gravar( $carteira_id, array(
 				'tipo'              => $l['tipo'],
 				'data'              => $l['data'],
@@ -168,10 +172,71 @@ class Carteiraok_Rapido {
 			if ( is_wp_error( $r ) ) {
 				continue;
 			}
-			$ids      = array_merge( $ids, $r );
-			$linhas[] = self::descrever( $carteira_id, $r[0], $l['parcelas'], $l['valor'] );
+			$ids        = array_merge( $ids, $r );
+			$prim[ $k ] = (int) $r[0];
+			$linhas[]   = self::descrever( $carteira_id, $r[0], $l['parcelas'], $l['valor'] );
 		}
-		return array( 'ids' => $ids, 'texto' => implode( "\n", $linhas ) );
+		return array( 'ids' => $ids, 'texto' => implode( "\n", $linhas ), 'primeiros' => $prim );
+	}
+
+	/**
+	 * Disse a forma ("no cartão", "no pix") mas não o banco/cartão: se só existe um que serve, é ele. Senão 0 (pergunta depois).
+	 */
+	public static function meio_pela_forma( $carteira_id, $forma ) {
+		if ( '' === (string) $forma ) {
+			return 0;
+		}
+		$quer   = 'credito' === $forma ? 'cartao' : ( 'dinheiro' === $forma ? 'dinheiro' : 'banco' );
+		$achados = array();
+		foreach ( Carteiraok_Carteira::meios( $carteira_id ) as $m ) {
+			if ( $m->tipo === $quer ) {
+				$achados[] = (int) $m->id;
+			}
+		}
+		return 1 === count( $achados ) ? $achados[0] : 0;
+	}
+
+	/** Meios que servem para a forma: cartões para crédito; contas e dinheiro para o resto. */
+	public static function meios_da_forma( $carteira_id, $forma ) {
+		return array_values( array_filter( Carteiraok_Carteira::meios( $carteira_id ), function ( $m ) use ( $forma ) {
+			return ( 'credito' === $forma ) === ( 'cartao' === $m->tipo );
+		} ) );
+	}
+
+	/**
+	 * Põe o meio num lançamento já gravado (e nas outras parcelas da compra) e refaz o mês: no cartão, a fatura
+	 * em que a compra cai; fora dele, o mês da data. Devolve o texto "R$ 170,00 · Latam · fatura de janeiro".
+	 */
+	public static function definir_meio( $carteira_id, $id, $meio_id ) {
+		global $wpdb;
+		$t    = Carteiraok_DB::tabela( 'lancamentos' );
+		$meio_id = (int) Carteiraok_Carteira::da_carteira( 'meios', $meio_id, $carteira_id );
+		$l    = Carteiraok_Lancamentos::um( $carteira_id, (int) $id );
+		if ( ! $l || ! $meio_id ) {
+			return new WP_Error( 'meio', 'Não achei esse lançamento ou esse cartão/conta.' );
+		}
+		$meio = null;
+		foreach ( Carteiraok_Carteira::meios( $carteira_id, false ) as $m ) {
+			if ( (int) $m->id === $meio_id ) {
+				$meio = $m;
+			}
+		}
+		$serie = $l->compra_id ? $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t} WHERE carteira_id = %d AND compra_id = %d", $carteira_id, $l->compra_id ) ) : array( $l ); // phpcs:ignore
+		$cartao = 'cartao' === $meio->tipo && $meio->dia_fechamento;
+		$base   = $cartao ? Carteiraok_Util::mes_fatura( $l->data, $meio->dia_fechamento, $meio->dia_vencimento ) : Carteiraok_Util::mes( $l->data );
+		$p0     = max( 1, (int) $l->parcela );
+		foreach ( $serie as $s ) {
+			$wpdb->update( $t, array(
+				'meio_id'       => $meio_id,
+				'competencia'   => Carteiraok_Util::somar_meses( $base, max( 1, (int) $s->parcela ) - $p0 ),
+				'atualizado_em' => Carteiraok_Util::agora(),
+			), array( 'id' => (int) $s->id, 'carteira_id' => (int) $carteira_id ) );
+		}
+		$total = 0;
+		foreach ( $serie as $s ) {
+			$total += (int) $s->valor_centavos;
+		}
+		return self::descrever( $carteira_id, (int) $l->id, max( 1, count( $serie ) ), $l->compra_id ? $total : (int) $l->valor_centavos );
 	}
 
 	public static function titular_da_pessoa( $carteira_id, $user_id ) {

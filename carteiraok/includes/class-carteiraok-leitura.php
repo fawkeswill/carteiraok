@@ -55,6 +55,7 @@ class Carteiraok_Leitura {
 							'sentido'   => array( 'type' => 'STRING', 'enum' => array( 'saiu', 'entrou' ), 'description' => 'Extrato, só em transferencia: saiu = débito desta conta; entrou = crédito nesta conta.' ),
 							'outra_conta' => array( 'type' => 'STRING', 'description' => 'Extrato, só em transferencia: banco/conta do outro lado como está escrito (ex.: "Nubank", "Inter 1234"); vazio se não aparece.' ),
 							'secao'     => array( 'type' => 'STRING', 'enum' => array( 'lancamentos', 'parcelados', 'proximas_faturas' ), 'description' => 'Fatura: seção onde a linha aparece. proximas_faturas = lista de parcelas que vencem nas PRÓXIMAS faturas; parcelados = seção à parte de compras parceladas desta fatura; lancamentos = o resto.' ),
+							'pagamento' => array( 'type' => 'STRING', 'enum' => array( 'nao_informado', 'credito', 'debito', 'pix', 'boleto', 'dinheiro', 'outro' ), 'description' => 'Comprovante/nota/print de compra: como esta parte foi paga (cartão de crédito, débito, Pix, boleto, dinheiro); nao_informado em fatura, extrato ou se não aparecer.' ),
 						),
 						'required'   => array( 'data', 'descricao', 'valor', 'tipo' ),
 					),
@@ -93,6 +94,7 @@ class Carteiraok_Leitura {
 			. "- NOTA FISCAL OU CUPOM: UM item só com o total pago e o nome do estabelecimento (não liste produto a produto).\n"
 			. "- COMPROVANTE (Pix, boleto, transferência, recibo, print de compra em loja/app): um item. Recebido = entrada; pago = saida.\n"
 			. "- COMPRA PARCELADA NO CARTÃO DE CRÉDITO em comprovante, nota ou print de compra (\"5x R$ 35,96\", \"5x de 35,96 sem juros\", \"em 5 vezes\"): UM item com o valor da PARCELA (35,96), parcela=1, parcelas=5; total = valor total da compra (179,80); final_cartao = 4 últimos dígitos do cartão, se aparecerem. À vista, débito, Pix ou boleto: parcela=0, parcelas=0.\n"
+			. "- PAGAMENTO DIVIDIDO em comprovante, nota ou print (ex.: R$ 200,00 no Pix + R$ 170,00 no cartão): UM item por forma de pagamento, mesma descrição e data, cada um com o seu valor e pagamento (pix, credito, debito, boleto, dinheiro); no item do cartão, cartao = 4 últimos dígitos dele e, se parcelado, parcela=1 e parcelas=N com o valor da parcela; total = total da compra. Pagamento de uma forma só: um item, com pagamento preenchido.\n"
 			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia (diga em sentido se saiu ou entrou nesta conta e, em outra_conta, o banco/conta do outro lado como aparece). Ignore linhas de saldo.\n"
 			. "- Datas sem ano: use o ano coerente com o vencimento ou com o período do documento.\n"
 			. "- Valores sempre positivos, em reais, com centavos.\n"
@@ -289,6 +291,7 @@ class Carteiraok_Leitura {
 				'cartao'    => Carteiraok_Util::final4( $i['cartao'] ?? '' ),
 				'portador'  => mb_substr( (string) strtok( sanitize_text_field( (string) ( $i['portador'] ?? '' ) ) . ' ', ' ' ), 0, 30 ),
 				'secao'     => in_array( $i['secao'] ?? '', array( 'parcelados', 'proximas_faturas' ), true ) ? $i['secao'] : 'lancamentos',
+				'pagamento' => in_array( $i['pagamento'] ?? '', array( 'credito', 'debito', 'pix', 'boleto', 'dinheiro', 'outro' ), true ) ? $i['pagamento'] : '',
 				'sentido'   => in_array( $i['sentido'] ?? '', array( 'saiu', 'entrou' ), true ) ? $i['sentido'] : '',
 				'outra_conta' => mb_substr( sanitize_text_field( (string) ( $i['outra_conta'] ?? '' ) ), 0, 60 ),
 			);
@@ -379,10 +382,24 @@ class Carteiraok_Leitura {
 	 * Monta as linhas para a tela de conferência: sugestões de grupo/titular, competência e se já existe.
 	 * $meio_id e $competencia podem vir da tela (o cliente trocou o cartão).
 	 */
-	public static function linhas_conferencia( $carteira_id, $doc, $meio_id = null, $competencia = null ) {
+	/**
+	 * $ajuste: meses a somar na fatura das compras no cartão de comprovante/nota (o cliente avisou que a fatura
+	 * fechou diferente); null = o guardado no rascunho. $meios_item: n => meio_id escolhido na tela (pagamento dividido).
+	 */
+	public static function linhas_conferencia( $carteira_id, $doc, $meio_id = null, $competencia = null, $ajuste = null, array $meios_item = array() ) {
 		$dados   = $doc->dados;
 		$meio_id = null !== $meio_id ? (int) $meio_id : self::meio_sugerido( $carteira_id, $dados );
 		$meio    = $meio_id ? self::meio( $carteira_id, $meio_id ) : null;
+		$fatura  = 'fatura_cartao' === $dados['tipo_documento'];
+		$ajuste  = max( -3, min( 3, null !== $ajuste ? (int) $ajuste : (int) ( $dados['ajuste'] ?? 0 ) ) );
+		$dividido = self::dividido( $dados );
+		if ( ! $meios_item && ! empty( $dados['meios_item'] ) ) {
+			$meios_item = (array) $dados['meios_item']; // escolhido pelo WhatsApp para cada parte do pagamento
+		}
+		$todos   = array();
+		foreach ( Carteiraok_Carteira::meios( $carteira_id ) as $m ) {
+			$todos[ (int) $m->id ] = $m;
+		}
 		if ( ! $competencia && 'fatura_cartao' === $dados['tipo_documento'] && $dados['vencimento'] ) {
 			$competencia = Carteiraok_Util::mes( $dados['vencimento'] );
 		}
@@ -411,13 +428,32 @@ class Carteiraok_Leitura {
 			if ( count( $cartoes ) > 1 && '' !== $cartao && ! empty( $cartoes[ $cartao ]['titular_id'] ) ) {
 				$titular = $cartoes[ $cartao ]['titular_id'];
 			}
-			$comp    = $competencia ? $competencia : ( $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento ? Carteiraok_Util::mes_fatura( $i['data'], $meio->dia_fechamento, $meio->dia_vencimento ) : Carteiraok_Util::mes( $i['data'] ) );
-			$existe  = self::ja_existe( $carteira_id, $i, $meio_id, $comp );
+			// Pagamento dividido (Pix + cartão): cada parte tem o seu meio. Senão, o meio do documento vale para tudo.
+			$mi = $meio_id;
+			if ( isset( $meios_item[ $n ] ) ) {
+				$mi = isset( $todos[ (int) $meios_item[ $n ] ] ) ? (int) $meios_item[ $n ] : 0;
+			} elseif ( $dividido ) {
+				$mi = self::meio_da_parte( $i, $todos, $meio );
+			}
+			$m_item = $mi && isset( $todos[ $mi ] ) ? $todos[ $mi ] : ( $mi === $meio_id ? $meio : null );
+			if ( $competencia ) {
+				$comp = $competencia;
+			} elseif ( $m_item && 'cartao' === $m_item->tipo && $m_item->dia_fechamento ) {
+				$comp = Carteiraok_Util::mes_fatura( $i['data'], $m_item->dia_fechamento, $m_item->dia_vencimento );
+				if ( ! $fatura && $ajuste ) {
+					$comp = Carteiraok_Util::somar_meses( $comp, $ajuste );
+				}
+			} else {
+				$comp = Carteiraok_Util::mes( $i['data'] );
+			}
+			$existe  = self::ja_existe( $carteira_id, $i, $mi, $comp );
 			$linhas[ $n ] = $i + array(
 				'grupo_sugerido'   => $grupo,
 				'titular_sugerido' => $titular,
 				'reembolsa'        => 'saida' === $i['tipo'] && isset( $reemb[ (int) $titular ] ),
 				'competencia'      => $comp,
+				'meio_item'        => (int) $mi,
+				'no_cartao'        => $m_item && 'cartao' === $m_item->tipo,
 				'existe'           => $existe,
 				'aprendido'        => isset( $mem[ $k ] ),
 				'marcar'           => ! $existe['id'] && ! in_array( $i['tipo'], self::IGNORAR, true ),
@@ -429,7 +465,7 @@ class Carteiraok_Leitura {
 			// Vem marcado para gravar: o que é novo, ou a parcela prevista que só será confirmada; nunca o suspeito de repetido.
 			$linhas[ $n ]['incluir'] = '' === $l['suspeito'] && ( $l['marcar'] || ( $l['existe']['id'] && $l['existe']['previsto'] ) );
 		}
-		$conf = array( 'meio_id' => $meio_id, 'competencia' => $competencia, 'linhas' => $linhas, 'cartoes' => $cartoes );
+		$conf = array( 'meio_id' => $meio_id, 'competencia' => $competencia, 'linhas' => $linhas, 'cartoes' => $cartoes, 'ajuste' => $ajuste, 'dividido' => $dividido );
 		return $conf + array( 'somas' => self::somas( $conf['linhas'], $dados ) );
 	}
 
@@ -641,7 +677,115 @@ class Carteiraok_Leitura {
 	 * futuras: numa parcela (8/10), cria também as próximas (9/10, 10/10) como previstas nos meses seguintes.
 	 * Devolve [ 'novos' => int, 'confirmados' => int ] ou WP_Error.
 	 */
-	public static function gravar( $carteira_id, $user_id, $doc_id, $meio_id, $competencia, array $linhas ) {
+	/** Comprovante com mais de uma forma de pagamento (ex.: parte no Pix, parte no cartão)? */
+	public static function dividido( array $dados ) {
+		if ( in_array( $dados['tipo_documento'] ?? '', array( 'fatura_cartao', 'extrato_bancario' ), true ) ) {
+			return false;
+		}
+		$formas = array();
+		foreach ( (array) ( $dados['itens'] ?? array() ) as $i ) {
+			if ( '' !== (string) ( $i['pagamento'] ?? '' ) ) {
+				$formas[ $i['pagamento'] ] = true;
+			}
+		}
+		return count( $formas ) > 1;
+	}
+
+	/**
+	 * Meio de uma parte do pagamento dividido: cartão pelo final impresso (ou o do documento, se for cartão);
+	 * Pix/débito/boleto na conta, quando só há uma conta cadastrada; dinheiro no "dinheiro". Sem certeza: 0 (pergunta).
+	 */
+	private static function meio_da_parte( array $i, array $todos, $meio_doc ) {
+		$final = (string) ( $i['cartao'] ?? '' );
+		if ( 'credito' === ( $i['pagamento'] ?? '' ) ) {
+			foreach ( $todos as $m ) {
+				if ( 'cartao' === $m->tipo && '' !== $final && $m->final4 === $final ) {
+					return (int) $m->id;
+				}
+			}
+			return $meio_doc && 'cartao' === $meio_doc->tipo ? (int) $meio_doc->id : 0;
+		}
+		$quer   = 'dinheiro' === ( $i['pagamento'] ?? '' ) ? 'dinheiro' : 'banco';
+		$achados = array_values( array_filter( $todos, function ( $m ) use ( $quer ) {
+			return $m->tipo === $quer;
+		} ) );
+		if ( $meio_doc && $meio_doc->tipo === $quer ) {
+			return (int) $meio_doc->id;
+		}
+		return 1 === count( $achados ) ? (int) $achados[0]->id : 0;
+	}
+
+	/** Guarda no rascunho o meio escolhido para uma parte do pagamento dividido. */
+	public static function escolher_meio_parte( $carteira_id, $doc_id, $n, $meio_id ) {
+		global $wpdb;
+		$doc = self::documento( $carteira_id, $doc_id );
+		if ( ! $doc || 'lido' !== $doc->status || ! is_array( $doc->dados ) || ! isset( $doc->dados['itens'][ $n ] ) ) {
+			return new WP_Error( 'doc', 'Este envio não está mais esperando conferência.' );
+		}
+		$meio_id = (int) Carteiraok_Carteira::da_carteira( 'meios', $meio_id, $carteira_id );
+		if ( ! $meio_id ) {
+			return new WP_Error( 'meio', 'Não achei esse cartão ou conta.' );
+		}
+		$d                         = $doc->dados;
+		$d['meios_item']           = (array) ( $d['meios_item'] ?? array() );
+		$d['meios_item'][ (int) $n ] = $meio_id;
+		$wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array( 'resumo' => wp_json_encode( $d ) ), array( 'id' => (int) $doc_id, 'carteira_id' => (int) $carteira_id ) );
+		return true;
+	}
+
+	/** Guarda no rascunho o ajuste de mês da fatura (-3 a +3). Devolve o novo ajuste. */
+	public static function ajustar( $carteira_id, $doc_id, $delta ) {
+		global $wpdb;
+		$doc = self::documento( $carteira_id, $doc_id );
+		if ( ! $doc || 'lido' !== $doc->status || ! is_array( $doc->dados ) ) {
+			return new WP_Error( 'doc', 'Este envio não está mais esperando conferência.' );
+		}
+		$d           = $doc->dados;
+		$d['ajuste'] = max( -3, min( 3, (int) ( $d['ajuste'] ?? 0 ) + (int) $delta ) );
+		$wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array( 'resumo' => wp_json_encode( $d ) ), array( 'id' => (int) $doc_id, 'carteira_id' => (int) $carteira_id ) );
+		return $d['ajuste'];
+	}
+
+	/** Lançamentos no cartão desses ids e das séries de parcelas deles. */
+	private static function alvos_cartao( $carteira_id, array $ids ) {
+		global $wpdb;
+		$t   = Carteiraok_DB::tabela( 'lancamentos' );
+		$m   = Carteiraok_DB::tabela( 'meios' );
+		$ids = array_filter( array_map( 'intval', $ids ) );
+		if ( ! $ids ) {
+			return array();
+		}
+		$lista = implode( ',', $ids );
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT l.id FROM {$t} l JOIN {$m} m ON m.id = l.meio_id AND m.tipo = 'cartao' WHERE l.carteira_id = %d AND ( l.id IN ({$lista}) OR l.compra_id IN ( SELECT * FROM ( SELECT compra_id FROM {$t} WHERE carteira_id = %d AND id IN ({$lista}) AND compra_id IS NOT NULL ) x ) )", $carteira_id, $carteira_id ) ) ); // phpcs:ignore
+	}
+
+	/** Primeira e última fatura (AAAA-MM-01) das compras no cartão desses ids; null se nenhuma é no cartão. */
+	public static function faixa_cartao( $carteira_id, array $ids ) {
+		global $wpdb;
+		$alvos = self::alvos_cartao( $carteira_id, $ids );
+		if ( ! $alvos ) {
+			return null;
+		}
+		$r = $wpdb->get_row( 'SELECT MIN(competencia) a, MAX(competencia) b FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' WHERE id IN (' . implode( ',', $alvos ) . ')' ); // phpcs:ignore
+		return array( substr( $r->a, 0, 7 ) . '-01', substr( $r->b, 0, 7 ) . '-01' );
+	}
+
+	/** Muda de fatura (n meses, -3 a +3) as compras no cartão desses ids, com todas as parcelas. Devolve a nova faixa. */
+	public static function mover_compras( $carteira_id, array $ids, $n ) {
+		global $wpdb;
+		$n = (int) $n;
+		if ( ! $n || abs( $n ) > 3 ) {
+			return new WP_Error( 'mover', 'Nada para mudar de fatura.' );
+		}
+		$alvos = self::alvos_cartao( $carteira_id, $ids );
+		if ( ! $alvos ) {
+			return new WP_Error( 'mover', 'Só dá para mudar de fatura compra feita no cartão de crédito.' );
+		}
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' SET competencia = DATE_ADD( competencia, INTERVAL %d MONTH ), atualizado_em = %s WHERE carteira_id = %d AND id IN (' . implode( ',', $alvos ) . ')', $n, Carteiraok_Util::agora(), $carteira_id ) ); // phpcs:ignore
+		return self::faixa_cartao( $carteira_id, $alvos );
+	}
+
+	public static function gravar( $carteira_id, $user_id, $doc_id, $meio_id, $competencia, array $linhas, $ajuste = null ) {
 		global $wpdb;
 		$doc = self::documento( $carteira_id, $doc_id );
 		if ( ! $doc || 'lido' !== $doc->status || ! is_array( $doc->dados ) ) {
@@ -649,10 +793,17 @@ class Carteiraok_Leitura {
 		}
 		$meio_id     = $meio_id ? Carteiraok_Carteira::da_carteira( 'meios', $meio_id, $carteira_id ) : null;
 		$competencia = $competencia && preg_match( '/^\d{4}-\d{2}$/', $competencia ) ? $competencia . '-01' : null;
-		$conf        = self::linhas_conferencia( $carteira_id, $doc, (int) $meio_id, $competencia );
+		$meios_item  = array();
+		foreach ( $linhas as $n => $f ) {
+			if ( isset( $f['meio_id'] ) ) {
+				$meios_item[ $n ] = (int) $f['meio_id'];
+			}
+		}
+		$conf        = self::linhas_conferencia( $carteira_id, $doc, (int) $meio_id, $competencia, $ajuste, $meios_item );
 		$origem      = 'fatura_cartao' === $doc->dados['tipo_documento'] ? 'fatura' : ( 'extrato_bancario' === $doc->dados['tipo_documento'] ? 'extrato' : ( 'whatsapp' === $doc->canal ? 'whatsapp' : 'manual' ) );
 		$novos       = 0;
 		$confirmados = 0;
+		$ids_novos   = array();
 		foreach ( $conf['linhas'] as $n => $base ) {
 			$f = $linhas[ $n ] ?? array();
 			if ( empty( $f['incluir'] ) ) {
@@ -684,7 +835,7 @@ class Carteiraok_Leitura {
 				'descricao'         => $desc,
 				'grupo_id'          => $grupo,
 				'titular_id'        => $titular,
-				'meio_id'           => $meio_id,
+				'meio_id'           => $base['meio_item'] ? $base['meio_item'] : null,
 				'parcelas'          => $base['parcelas'] ? $base['parcelas'] : 1,
 				'parcela_inicial'   => $base['parcela'] ? $base['parcela'] : 1,
 				'valor_eh_parcela'  => true,
@@ -696,6 +847,7 @@ class Carteiraok_Leitura {
 			), $user_id );
 			if ( ! is_wp_error( $r ) ) {
 				$novos++;
+				$ids_novos[] = (int) ( is_array( $r ) ? reset( $r ) : $r );
 			}
 		}
 		// Extrato: transferência entre contas suas vira transferência (só mexe nos saldos), sem repetir a que o
@@ -717,7 +869,7 @@ class Carteiraok_Leitura {
 				'transferencias' => $transferidas,
 			) ),
 		), array( 'id' => (int) $doc_id, 'carteira_id' => (int) $carteira_id ) );
-		return array( 'novos' => $novos, 'confirmados' => $confirmados, 'transferencias' => $transferidas );
+		return array( 'novos' => $novos, 'confirmados' => $confirmados, 'transferencias' => $transferidas, 'ids' => array_filter( $ids_novos ) );
 	}
 
 	/** Linhas de transferência do extrato da conta $meio → registros de transferência. Devolve quantas gravou. */

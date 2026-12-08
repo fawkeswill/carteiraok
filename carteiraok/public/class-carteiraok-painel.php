@@ -249,7 +249,7 @@ class Carteiraok_Painel {
 				$h .= self::aba_editar( $cid, (int) ( $g['id'] ?? 0 ) );
 				break;
 			case 'conferir':
-				$h .= self::aba_conferir( $cid, (int) ( $g['doc'] ?? 0 ), isset( $g['meio'] ) ? (int) $g['meio'] : null, isset( $g['comp'] ) ? (string) $g['comp'] : '' );
+				$h .= self::aba_conferir( $cid, (int) ( $g['doc'] ?? 0 ), isset( $g['meio'] ) ? (int) $g['meio'] : null, isset( $g['comp'] ) ? (string) $g['comp'] : '', isset( $g['ajuste'] ) && '' !== $g['ajuste'] ? (int) $g['ajuste'] : null );
 				break;
 			case 'ano':
 				if ( isset( $g['ano'] ) ) {
@@ -465,7 +465,7 @@ class Carteiraok_Painel {
 		return $h . '</div>';
 	}
 
-	private static function aba_conferir( $cid, $doc_id, $meio, $comp ) {
+	private static function aba_conferir( $cid, $doc_id, $meio, $comp, $ajuste = null ) {
 		$doc = Carteiraok_Leitura::documento( $cid, $doc_id );
 		if ( $doc && 'lendo' === $doc->status ) {
 			$seg = max( 0, strtotime( Carteiraok_Util::agora() ) - strtotime( $doc->criado_em ) );
@@ -486,7 +486,21 @@ class Carteiraok_Painel {
 		}
 		$d    = $doc->dados;
 		$comp = preg_match( '/^\d{4}-\d{2}$/', $comp ) ? $comp . '-01' : null;
-		$conf = Carteiraok_Leitura::linhas_conferencia( $cid, $doc, $meio, $comp );
+		$conf = Carteiraok_Leitura::linhas_conferencia( $cid, $doc, $meio, $comp, $ajuste );
+		$mes_c = function ( $m ) {
+			$n = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
+			return $n[ (int) substr( (string) $m, 5, 2 ) ] . '/' . substr( (string) $m, 2, 2 );
+		};
+		// Compra no cartão (fora da fatura): mês da fatura em que cai, com ajuste se o cartão fechar diferente.
+		$base_cartao = '';
+		foreach ( $conf['linhas'] as $l ) {
+			if ( $l['no_cartao'] && $l['competencia'] && ! $base_cartao ) {
+				$base_cartao = Carteiraok_Util::somar_meses( $l['competencia'], -(int) $conf['ajuste'] );
+			}
+		}
+		if ( 'fatura_cartao' === $d['tipo_documento'] ) {
+			$base_cartao = '';
+		}
 		$nomes = array( 'fatura_cartao' => 'Fatura de cartão', 'nota_fiscal' => 'Nota fiscal', 'comprovante' => 'Comprovante', 'extrato_bancario' => 'Extrato bancário', 'outro' => 'Documento' );
 		$rot_tipo = array( 'pagamento_fatura' => 'pagamento de fatura (não é gasto)', 'transferencia' => 'transferência entre contas (não é gasto)', 'estorno' => 'estorno: desconta do gasto', 'encargo' => 'juros/tarifa', 'entrada' => 'entrada' );
 
@@ -503,13 +517,30 @@ class Carteiraok_Painel {
 		if ( 'fatura_cartao' === $d['tipo_documento'] ) {
 			$h .= '<label>Fatura de <input type="month" name="comp" value="' . esc_attr( $conf['competencia'] ? substr( $conf['competencia'], 0, 7 ) : '' ) . '"></label>';
 		}
+		if ( $base_cartao ) {
+			$parc = false;
+			foreach ( $conf['linhas'] as $l ) {
+				$parc = $parc || ( $l['no_cartao'] && Carteiraok_Leitura::multiplo( $l, $d ) > 1 );
+			}
+			$h .= '<label>' . ( $parc ? '1ª parcela na fatura de' : 'Cai na fatura de' ) . ' <select name="ajuste">';
+			for ( $a = -2; $a <= 2; $a++ ) {
+				$h .= '<option value="' . $a . '"' . selected( (int) $conf['ajuste'], $a, false ) . '>' . esc_html( $mes_c( Carteiraok_Util::somar_meses( $base_cartao, $a ) ) . ( 0 === $a ? ' (pelo fechamento do cartão)' : '' ) ) . '</option>';
+			}
+			$h .= '</select></label>';
+		}
 		$h .= '<button class="cok-mini">Atualizar</button></form>';
+		if ( $base_cartao ) {
+			$h .= '<p class="cok-nota">A fatura é calculada pelo dia de fechamento do cartão. Se a sua fechar diferente, escolha o mês certo acima e toque em Atualizar.</p>';
+		}
+		if ( $conf['dividido'] ) {
+			$h .= '<p class="cok-nota">💳 Compra paga de mais de um jeito: cada parte vira um lançamento no seu cartão ou conta (escolha em cada item abaixo). A soma das partes confere com o total.</p>';
+		}
 		if ( ! $conf['meio_id'] && in_array( $d['tipo_documento'], array( 'fatura_cartao', 'extrato_bancario' ), true ) ) {
 			$h .= '<p class="cok-nota cok-neg">Escolha o cartão ou banco e toque em Atualizar: sem isso as parcelas não caem na fatura certa e não dá para evitar lançamento repetido. Se ele não existe, cadastre em <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">Cadastros</a>.</p>';
 		}
 
 		$h .= self::form_inicio( 'gravar_leitura', 'cok-conferir' );
-		$h .= '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><input type="hidden" name="meio" value="' . (int) $conf['meio_id'] . '"><input type="hidden" name="comp" value="' . esc_attr( $conf['competencia'] ? substr( $conf['competencia'], 0, 7 ) : '' ) . '">';
+		$h .= '<input type="hidden" name="doc" value="' . (int) $doc_id . '"><input type="hidden" name="meio" value="' . (int) $conf['meio_id'] . '"><input type="hidden" name="comp" value="' . esc_attr( $conf['competencia'] ? substr( $conf['competencia'], 0, 7 ) : '' ) . '"><input type="hidden" name="ajuste" value="' . (int) $conf['ajuste'] . '">';
 		$h .= self::de_quem_todos( $cid, $conf['cartoes'] );
 		$varios = count( $conf['cartoes'] ) > 1;
 		$h .= '<ul class="cok-lista cok-lista-conferir">';
@@ -529,6 +560,10 @@ class Carteiraok_Painel {
 			if ( $l['existe']['id'] ) {
 				$tags .= ' <span class="cok-tag cok-tag-previsto">' . ( $l['existe']['previsto'] ? 'já previsto: será confirmado' : 'já lançado' ) . '</span>';
 			}
+			if ( $base_cartao && $l['no_cartao'] && $l['competencia'] ) {
+				$mult  = Carteiraok_Leitura::multiplo( $l, $d );
+				$tags .= ' <span class="cok-tag">' . esc_html( $mult > 1 ? $mult . 'x · fatura de ' . $mes_c( $l['competencia'] ) . ' a ' . $mes_c( Carteiraok_Util::somar_meses( $l['competencia'], $mult - 1 ) ) : 'fatura de ' . $mes_c( $l['competencia'] ) ) . '</span>';
+			}
 			if ( $l['aprendido'] ) {
 				$tags .= ' <span class="cok-tag">como da última vez</span>';
 			}
@@ -543,6 +578,10 @@ class Carteiraok_Painel {
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[valor]" value="' . esc_attr( ( 'estorno' === $l['tipo'] ? '-' : '' ) . number_format( $l['valor'] / 100, 2, ',', '.' ) ) . '" inputmode="decimal" class="cok-conf-valor" aria-label="Valor">';
 			$h .= self::select_grupos( $cid, $pfx . '[grupo_id]', (int) $l['grupo_sugerido'] );
 			$h .= self::select_titulares( $cid, $pfx . '[titular_id]', (int) $l['titular_sugerido'] );
+			if ( $conf['dividido'] ) {
+				$formas = array( 'credito' => 'cartão de crédito', 'debito' => 'débito', 'pix' => 'Pix', 'boleto' => 'boleto', 'dinheiro' => 'dinheiro', 'outro' => 'outro' );
+				$h     .= '<label class="cok-conf-meio">' . esc_html( ( $formas[ $l['pagamento'] ?? '' ] ?? 'Pago' ) . ':' ) . ' ' . self::select_meios( $cid, $pfx . '[meio_id]', (int) $l['meio_item'] ) . '</label>';
+			}
 			$h .= '<div class="cok-conf-extras">';
 			if ( $l['parcelas'] && $l['parcela'] < $l['parcelas'] && ! $l['existe']['id'] && 'estorno' !== $l['tipo'] ) {
 				$falta = (int) $l['parcelas'] - (int) $l['parcela'];
@@ -1552,7 +1591,7 @@ class Carteiraok_Painel {
 				exit;
 
 			case 'gravar_leitura':
-				$r = Carteiraok_Leitura::gravar( $cid, $uid, (int) ( $p['doc'] ?? 0 ), (int) ( $p['meio'] ?? 0 ), (string) ( $p['comp'] ?? '' ), isset( $p['l'] ) && is_array( $p['l'] ) ? $p['l'] : array() );
+				$r = Carteiraok_Leitura::gravar( $cid, $uid, (int) ( $p['doc'] ?? 0 ), (int) ( $p['meio'] ?? 0 ), (string) ( $p['comp'] ?? '' ), isset( $p['l'] ) && is_array( $p['l'] ) ? $p['l'] : array(), isset( $p['ajuste'] ) ? (int) $p['ajuste'] : null );
 				if ( is_wp_error( $r ) ) {
 					self::voltar_erro( 'lancar', $r->get_error_message() );
 				}
