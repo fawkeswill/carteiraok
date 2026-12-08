@@ -274,7 +274,7 @@ class Carteiraok_WhatsApp {
 		$wpdb->update( Carteiraok_DB::tabela( 'membros' ), array( 'wa_ultima' => Carteiraok_Util::agora() ), array( 'id' => (int) $membro->id ) );
 
 		if ( 'interactive' === $tipo || 'button' === $tipo ) {
-			$id = (string) ( $m['interactive']['button_reply']['id'] ?? ( $m['button']['payload'] ?? '' ) );
+			$id = (string) ( $m['interactive']['button_reply']['id'] ?? ( $m['interactive']['list_reply']['id'] ?? ( $m['button']['payload'] ?? '' ) ) );
 			self::botao( $de, $cid, $uid, $id );
 			return;
 		}
@@ -306,7 +306,7 @@ class Carteiraok_WhatsApp {
 				self::agenda( $de, $cid, $uid );
 				return;
 			}
-			self::frase( $de, $cid, $uid, $texto );
+			self::frase( $de, $cid, $uid, $texto, null, self::e_quitacao( $norm ) );
 			return;
 		}
 		self::enviar_texto( $de, 'Por aqui eu entendo texto, áudio, foto e PDF. Mande "ajuda" para ver exemplos.' );
@@ -322,13 +322,14 @@ class Carteiraok_WhatsApp {
 		return 'Oi' . ( $u ? ', ' . strtok( $u->display_name, ' ' ) : '' ) . "! Eu lanço tudo para você. Pode mandar:\n\n"
 			. "✍️ *Texto ou áudio:* \"posto 120 no itaú\", \"recebi 5 mil da Roda\", \"geladeira 3600 em 10x no nubank\", \"almoço 45 pago pela Fawkes\"\n"
 			. "📄 *Foto ou PDF:* fatura do cartão, nota fiscal, comprovante de Pix ou extrato do banco\n"
+			. "💸 *Paguei / recebi:* \"paguei a luz 180\", \"recebi o salário\": se a conta já estava prevista, eu marco como paga em vez de lançar de novo (e pergunto por onde foi, se você não disser)\n"
 			. "☀️ *bom dia:* o que vence hoje e amanhã (todo dia de manhã eu também aviso sozinho)\n"
 			. "📊 *resumo:* como está o mês\n\n"
 			. 'Tudo aparece em ' . Carteiraok_Painel::url();
 	}
 
 	/** Texto ou áudio → lança na hora → botão Desfazer. */
-	private static function frase( $de, $cid, $uid, $texto, $audio = null ) {
+	private static function frase( $de, $cid, $uid, $texto, $audio = null, $quitar = null ) {
 		$r = Carteiraok_Rapido::interpretar( $cid, $uid, $texto, $audio );
 		if ( is_wp_error( $r ) ) {
 			self::enviar_texto( $de, $r->get_error_message() );
@@ -346,15 +347,150 @@ class Carteiraok_WhatsApp {
 			self::enviar_texto( $de, $r['pergunta'] ? $r['pergunta'] : 'Não entendi o valor. Tente assim: posto 120 no itaú.' );
 			return;
 		}
-		$g = Carteiraok_Rapido::gravar( $cid, $uid, $r['lancamentos'] );
-		if ( ! $g['ids'] ) {
+		if ( null === $quitar ) {
+			$quitar = self::e_quitacao( remove_accents( mb_strtolower( $r['transcricao'] ) ) );
+		}
+		// "Paguei ..." / "recebi ...": o que já estava previsto é marcado como pago; o resto é lançado como novo.
+		$novos    = $r['lancamentos'];
+		$quitados = array();
+		if ( $quitar ) {
+			Carteiraok_Lancamentos::gerar_fixas( $cid );
+			$novos = array();
+			foreach ( $r['lancamentos'] as $l ) {
+				$p = $l['parcelas'] > 1 ? null : Carteiraok_Lancamentos::previsto_parecido( $cid, $l['tipo'], $l['valor'], $l['descricao'], $l['grupo_id'], $l['data'] );
+				if ( $p ) {
+					$quitados[] = array( $p, $l );
+				} else {
+					$novos[] = $l;
+				}
+			}
+		}
+		$ids    = array();
+		$voltar = array();
+		$linhas = array();
+		$perg   = array();
+		foreach ( $quitados as $q ) {
+			list( $p, $l ) = $q;
+			if ( $l['meio_id'] ) {
+				$antes = Carteiraok_Lancamentos::pagar_previsto( $cid, (int) $p->id, $l['valor'], $l['meio_id'], $l['data'] );
+				if ( ! is_wp_error( $antes ) ) {
+					$voltar[ (int) $p->id ] = $antes;
+					$linhas[]               = self::texto_pago( $cid, (int) $p->id, $antes );
+				}
+			} else {
+				$perg[] = array( $p, $l ); // não disse por onde: pergunta antes de confirmar
+			}
+		}
+		if ( $novos ) {
+			$g      = Carteiraok_Rapido::gravar( $cid, $uid, $novos );
+			$ids    = $g['ids'];
+			$linhas = array_merge( $linhas, array_filter( explode( "\n", $g['texto'] ) ) );
+		}
+		$eco = $r['transcricao'] ? '🎤 "' . $r['transcricao'] . "\"\n\n" : '';
+		if ( $ids || $voltar ) {
+			$chave = strtolower( wp_generate_password( 8, false, false ) );
+			set_transient( 'carteiraok_desfazer_' . $chave, array( 'cid' => $cid, 'ids' => $ids, 'voltar' => $voltar ), 2 * DAY_IN_SECONDS );
+			self::enviar_botoes( $de, $eco . implode( "\n", $linhas ), array( 'desfazer:' . $chave => 'Desfazer' ) );
+			$eco = '';
+		} elseif ( ! $perg ) {
 			self::enviar_texto( $de, 'Não consegui lançar agora. Tente de novo em instantes.' );
 			return;
 		}
+		foreach ( $perg as $q ) {
+			self::perguntar_meio( $de, $cid, $q[0], $q[1]['valor'], $q[1]['data'], $q[1], $eco );
+			$eco = '';
+		}
+	}
+
+	/** A mensagem começa com a palavra-chave de "já paguei/recebi"? */
+	private static function e_quitacao( $norm ) {
+		return (bool) preg_match( '/^\W*(paguei|quitei|recebi|ja paguei|ja recebi|caiu)\b/', (string) $norm );
+	}
+
+	/**
+	 * "Por onde você pagou?": guarda o pedido por 2 dias e manda os meios como botões (até 3 opções) ou lista (até 10).
+	 * $novo = o lançamento entendido na frase, para a opção "Não é essa conta" (null quando veio do botão da agenda).
+	 */
+	private static function perguntar_meio( $de, $cid, $p, $valor, $data, $novo = null, $eco = '' ) {
 		$chave = strtolower( wp_generate_password( 8, false, false ) );
-		set_transient( 'carteiraok_desfazer_' . $chave, array( 'cid' => $cid, 'ids' => $g['ids'] ), 2 * DAY_IN_SECONDS );
-		$txt = ( $r['transcricao'] ? '🎤 "' . $r['transcricao'] . "\"\n\n" : '' ) . $g['texto'];
-		self::enviar_botoes( $de, $txt, array( 'desfazer:' . $chave => 'Desfazer' ) );
+		set_transient( 'carteiraok_pagar_' . $chave, array( 'cid' => $cid, 'id' => (int) $p->id, 'valor' => (int) $valor, 'data' => $data, 'novo' => $novo ), 2 * DAY_IN_SECONDS );
+		$entrada = 'entrada' === $p->tipo;
+		$opcoes  = array();
+		$meios   = Carteiraok_Carteira::meios( $cid );
+		usort( $meios, function ( $a, $b ) use ( $p ) {
+			return ( (int) $b->id === (int) $p->meio_id ) <=> ( (int) $a->id === (int) $p->meio_id ); // o de sempre primeiro
+		} );
+		foreach ( $meios as $m ) {
+			if ( $entrada && 'cartao' === $m->tipo ) {
+				continue; // ninguém recebe no cartão de crédito
+			}
+			$nome = $m->apelido . ( $m->final4 ? ' ' . $m->final4 : '' );
+			$opcoes[ 'pagoem:' . $chave . ':' . (int) $m->id ] = array( $nome, (int) $m->id === (int) $p->meio_id ? 'o de sempre' : array( 'banco' => 'conta', 'dinheiro' => 'dinheiro', 'cartao' => 'cartão de crédito' )[ $m->tipo ] ?? '' );
+		}
+		$opcoes = array_slice( $opcoes, 0, $novo ? 8 : 9, true );
+		$opcoes[ 'pagoem:' . $chave . ':0' ] = array( 'Não sei / outro', 'marca como pago sem a conta' );
+		if ( $novo ) {
+			$opcoes[ 'outra:' . $chave ] = array( 'Não é essa conta', 'lança como gasto novo' );
+		}
+		$valor_txt = Carteiraok_Util::moeda( $valor ? (int) $valor : (int) $p->valor_centavos );
+		$txt       = $eco . '💡 Achei ' . ( $entrada ? 'a entrada prevista' : 'a conta prevista' ) . ' *' . $p->descricao . '* (' . Carteiraok_Util::moeda( (int) $p->valor_centavos ) . ', ' . date_i18n( 'd/m', strtotime( $p->data ) ) . ").\n\n"
+			. ( $entrada ? 'Em qual conta caíram os ' . $valor_txt . '?' : 'Por onde você pagou os ' . $valor_txt . '?' );
+		if ( count( $opcoes ) <= 3 ) {
+			$b = array();
+			foreach ( $opcoes as $id => $o ) {
+				$b[ $id ] = $o[0];
+			}
+			self::enviar_botoes( $de, $txt, $b );
+			return;
+		}
+		self::enviar_lista( $de, $txt, 'Escolher', $opcoes );
+	}
+
+	/** Lista de opções (até 10): id => [título até 24, descrição até 72]. */
+	public static function enviar_lista( $para, $texto, $botao, array $opcoes ) {
+		$linhas = array();
+		foreach ( array_slice( $opcoes, 0, 10, true ) as $id => $o ) {
+			$l = array( 'id' => (string) $id, 'title' => mb_substr( (string) $o[0], 0, 24 ) );
+			if ( ! empty( $o[1] ) ) {
+				$l['description'] = mb_substr( (string) $o[1], 0, 72 );
+			}
+			$linhas[] = $l;
+		}
+		$r = self::chamar( 'POST', rawurlencode( Carteiraok_Util::config( 'whatsapp_phone_id' ) ) . '/messages', array(
+			'messaging_product' => 'whatsapp',
+			'to'                => preg_replace( '/\D/', '', (string) $para ),
+			'type'              => 'interactive',
+			'interactive'       => array(
+				'type'   => 'list',
+				'body'   => array( 'text' => mb_substr( (string) $texto, 0, 1024 ) ),
+				'action' => array(
+					'button'   => mb_substr( (string) $botao, 0, 20 ),
+					'sections' => array( array( 'title' => 'Opções', 'rows' => $linhas ) ),
+				),
+			),
+		) );
+		if ( is_wp_error( $r ) ) {
+			Carteiraok_Log::aviso( 'WhatsApp: lista não saiu (' . $r->get_error_message() . ').' );
+			return self::enviar_texto( $para, $texto . "\n\nMarque como paga no painel: " . Carteiraok_Painel::url() );
+		}
+		return $r;
+	}
+
+	/** "✅ Paga: Energia R$ 180,00 · Itaú (prevista R$ 175,00)" */
+	private static function texto_pago( $cid, $id, array $antes ) {
+		$l = Carteiraok_Lancamentos::um( $cid, $id );
+		if ( ! $l ) {
+			return '';
+		}
+		$meio = '';
+		foreach ( Carteiraok_Carteira::meios( $cid, false ) as $m ) {
+			if ( (int) $m->id === (int) $l->meio_id ) {
+				$meio = $m->apelido;
+			}
+		}
+		$rot = 'entrada' === $l->tipo ? 'Recebida' : 'Paga';
+		$dif = (int) $antes['valor_centavos'] !== (int) $l->valor_centavos ? ' (prevista ' . Carteiraok_Util::moeda( (int) $antes['valor_centavos'] ) . ')' : '';
+		return '✅ ' . $rot . ': ' . $l->descricao . ' ' . Carteiraok_Util::moeda( (int) $l->valor_centavos ) . ( $meio ? ' · ' . $meio : '' ) . $dif;
 	}
 
 	/** Foto ou PDF → leitura → resumo com "Gravar tudo" ou link para conferir. */
@@ -447,10 +583,41 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, 'Não achei essa conta. Veja no painel: ' . Carteiraok_Painel::url() );
 				return;
 			}
-			if ( 'previsto' === $l->status ) {
-				Carteiraok_Lancamentos::confirmar( $cid, (int) $l->id );
+			if ( 'previsto' !== $l->status ) {
+				self::enviar_texto( $de, '✅ ' . $l->descricao . ' (' . Carteiraok_Util::moeda( (int) $l->valor_centavos ) . ') já estava marcada como paga.' );
+				return;
 			}
-			self::enviar_texto( $de, '✅ ' . $l->descricao . ' (' . Carteiraok_Util::moeda( (int) $l->valor_centavos ) . ') marcada como paga.' );
+			self::perguntar_meio( $de, $cid, $l, (int) $l->valor_centavos, Carteiraok_Util::agora( 'Y-m-d' ) );
+			return;
+		}
+		if ( 'pagoem' === $acao || 'outra' === $acao ) {
+			list( $k, $meio ) = array_pad( explode( ':', $arg, 2 ), 2, '0' );
+			$chave = 'carteiraok_pagar_' . preg_replace( '/[^a-z0-9]/', '', $k );
+			$p     = get_transient( $chave );
+			if ( ! is_array( $p ) || (int) $p['cid'] !== $cid ) {
+				self::enviar_texto( $de, 'Essa pergunta já foi respondida ou expirou. Confira no painel: ' . Carteiraok_Painel::url() );
+				return;
+			}
+			delete_transient( $chave );
+			if ( 'outra' === $acao ) {
+				$g = $p['novo'] ? Carteiraok_Rapido::gravar( $cid, $uid, array( $p['novo'] ) ) : array( 'ids' => array() );
+				if ( ! $g['ids'] ) {
+					self::enviar_texto( $de, 'Não consegui lançar agora. Tente de novo em instantes.' );
+					return;
+				}
+				$d = strtolower( wp_generate_password( 8, false, false ) );
+				set_transient( 'carteiraok_desfazer_' . $d, array( 'cid' => $cid, 'ids' => $g['ids'] ), 2 * DAY_IN_SECONDS );
+				self::enviar_botoes( $de, $g['texto'], array( 'desfazer:' . $d => 'Desfazer' ) );
+				return;
+			}
+			$antes = Carteiraok_Lancamentos::pagar_previsto( $cid, (int) $p['id'], (int) $p['valor'], (int) $meio, $p['data'] );
+			if ( is_wp_error( $antes ) ) {
+				self::enviar_texto( $de, $antes->get_error_message() );
+				return;
+			}
+			$d = strtolower( wp_generate_password( 8, false, false ) );
+			set_transient( 'carteiraok_desfazer_' . $d, array( 'cid' => $cid, 'ids' => array(), 'voltar' => array( (int) $p['id'] => $antes ) ), 2 * DAY_IN_SECONDS );
+			self::enviar_botoes( $de, self::texto_pago( $cid, (int) $p['id'], $antes ), array( 'desfazer:' . $d => 'Desfazer' ) );
 			return;
 		}
 		if ( 'desfazer' === $acao ) {
@@ -462,6 +629,9 @@ class Carteiraok_WhatsApp {
 			}
 			foreach ( (array) $d['ids'] as $lid ) {
 				Carteiraok_Lancamentos::apagar( $cid, (int) $lid );
+			}
+			foreach ( (array) ( $d['voltar'] ?? array() ) as $lid => $antes ) {
+				Carteiraok_Lancamentos::voltar( $cid, (int) $lid, (array) $antes ); // conta paga volta a ficar prevista
 			}
 			delete_transient( $chave );
 			self::enviar_texto( $de, '↩️ Desfeito.' );

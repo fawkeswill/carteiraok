@@ -215,6 +215,112 @@ class Carteiraok_Lancamentos {
 		return (bool) $wpdb->update( self::t( 'lancamentos' ), $dados, array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
 	}
 
+	/**
+	 * "Paguei a luz 180" / "recebi o salário": acha a conta PREVISTA que combina (mesmo tipo, mês da data, o anterior
+	 * ou o seguinte). Combina se o nome tem palavra em comum, ou se é o mesmo grupo com valor até 20% diferente.
+	 * Entre várias, fica a de mais pontos e, empatando, a de vencimento mais perto. Devolve a linha ou null.
+	 */
+	public static function previsto_parecido( $carteira_id, $tipo, $valor_centavos, $descricao, $grupo_id, $data ) {
+		global $wpdb;
+		$base = self::data_valida( $data ) ? $data : Carteiraok_Util::agora( 'Y-m-d' );
+		$mes  = Carteiraok_Util::mes( $base );
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			'SELECT * FROM ' . self::t( 'lancamentos' ) . " WHERE carteira_id = %d AND status = 'previsto' AND tipo = %s
+			 AND competencia BETWEEN %s AND %s AND valor_centavos > 0",
+			$carteira_id,
+			$tipo,
+			Carteiraok_Util::somar_meses( $mes, -1 ),
+			Carteiraok_Util::somar_meses( $mes, 1 )
+		) );
+		$palavras = self::palavras( $descricao );
+		$melhor   = null;
+		$pontos   = 0;
+		$dist     = PHP_INT_MAX;
+		foreach ( $rows as $l ) {
+			if ( $l->competencia > $mes && strtotime( $l->data ) - strtotime( $base ) > 10 * DAY_IN_SECONDS ) {
+				continue; // a do mês que vem só se já está vencendo (senão "paguei a luz" duas vezes pagaria a próxima)
+			}
+			$nome  = (bool) array_intersect( $palavras, self::palavras( $l->descricao ) );
+			$grupo = $grupo_id && (int) $l->grupo_id === (int) $grupo_id;
+			$dif   = abs( (int) $l->valor_centavos - (int) $valor_centavos ) / max( 1, (int) $l->valor_centavos );
+			if ( ! $nome && ! ( $grupo && $dif <= 0.2 ) ) {
+				continue;
+			}
+			$p = ( $nome ? 3 : 0 ) + ( $grupo ? 3 : 0 ) + ( $dif < 0.005 ? 3 : ( $dif <= 0.2 ? 2 : ( $dif <= 0.5 ? 1 : 0 ) ) );
+			$d = abs( strtotime( $l->data ) - strtotime( $base ) );
+			if ( $p > $pontos || ( $p === $pontos && $d < $dist ) ) {
+				$melhor = $l;
+				$pontos = $p;
+				$dist   = $d;
+			}
+		}
+		return $melhor;
+	}
+
+	/** Palavras que dizem algo ("Conta de luz" → ["luz"]), sem acento. */
+	private static function palavras( $texto ) {
+		$vazias = array( 'paguei', 'pago', 'paga', 'pagamento', 'quitei', 'recebi', 'caiu', 'conta', 'contas', 'boleto', 'fatura', 'mes', 'para', 'pra', 'com', 'dos', 'das', 'que', 'reais', 'real' );
+		$p      = preg_split( '/[^a-z0-9]+/', remove_accents( mb_strtolower( (string) $texto ) ), -1, PREG_SPLIT_NO_EMPTY );
+		return array_values( array_diff( array_filter( $p, function ( $w ) {
+			return strlen( $w ) >= 3 && ! ctype_digit( $w );
+		} ), $vazias ) );
+	}
+
+	/**
+	 * Marca uma conta prevista como paga/recebida, com o valor, o meio e a data informados.
+	 * Devolve o estado anterior (para o Desfazer) ou WP_Error se ela não está mais prevista.
+	 */
+	public static function pagar_previsto( $carteira_id, $id, $valor_centavos, $meio_id, $data ) {
+		global $wpdb;
+		$l = self::um( $carteira_id, $id );
+		if ( ! $l || 'previsto' !== $l->status ) {
+			return new WP_Error( 'pago', 'Essa conta já estava marcada como paga.' );
+		}
+		$antes   = array(
+			'status'         => $l->status,
+			'valor_centavos' => (int) $l->valor_centavos,
+			'meio_id'        => $l->meio_id ? (int) $l->meio_id : null,
+			'data'           => $l->data,
+			'competencia'    => $l->competencia,
+			'origem'         => $l->origem,
+		);
+		$meio_id = Carteiraok_Carteira::da_carteira( 'meios', $meio_id, $carteira_id );
+		$meio    = $meio_id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'meios' ) . ' WHERE id = %d', $meio_id ) ) : null;
+		$data    = self::data_valida( $data ) ? $data : $l->data;
+		if ( $l->recorrente_id ) {
+			$comp = $l->competencia; // conta fixa continua no mês dela, mesmo paga antes ou depois
+		} elseif ( $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento && $meio->dia_vencimento ) {
+			$comp = Carteiraok_Util::mes_fatura( $data, $meio->dia_fechamento, $meio->dia_vencimento );
+		} else {
+			$comp = Carteiraok_Util::mes( $data );
+		}
+		$valor = (int) $valor_centavos > 0 ? abs( (int) $valor_centavos ) : (int) $l->valor_centavos;
+		$novo  = array(
+			'status'         => 'confirmado',
+			'valor_centavos' => $valor,
+			'meio_id'        => $meio_id,
+			'data'           => $data,
+			'competencia'    => $comp,
+			'atualizado_em'  => Carteiraok_Util::agora(),
+		);
+		if ( $valor !== (int) $l->valor_centavos && self::percentual_da_fixa( $carteira_id, $l ) > 0 ) {
+			$novo['origem'] = 'manual'; // dízimo pago com outro valor: para de acompanhar as entradas
+		}
+		$wpdb->update( self::t( 'lancamentos' ), $novo, array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+		return $antes;
+	}
+
+	/** Desfaz o pagar_previsto: volta a linha ao estado guardado. */
+	public static function voltar( $carteira_id, $id, array $antes ) {
+		global $wpdb;
+		$ok = array_intersect_key( $antes, array_flip( array( 'status', 'valor_centavos', 'meio_id', 'data', 'competencia', 'origem' ) ) );
+		if ( ! $ok ) {
+			return false;
+		}
+		$ok['atualizado_em'] = Carteiraok_Util::agora();
+		return (bool) $wpdb->update( self::t( 'lancamentos' ), $ok, array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+	}
+
 	/* ---------------- Contas fixas ---------------- */
 
 	public static function salvar_fixa( $carteira_id, array $d, $id = 0 ) {
