@@ -521,6 +521,12 @@ class Carteiraok_WhatsApp {
 	}
 
 	/** Foto ou PDF → leitura → resumo com "Gravar tudo" ou link para conferir. */
+	/** "jan/27" a partir de "2027-01-01". */
+	private static function mes_curto( $mes ) {
+		$n = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
+		return $n[ (int) substr( (string) $mes, 5, 2 ) ] . '/' . substr( (string) $mes, 2, 2 );
+	}
+
 	private static function arquivo( $de, $cid, $uid, array $midia_info ) {
 		self::enviar_texto( $de, '📄 Recebi. Lendo… (até 1 minuto)' );
 		$midia = self::baixar_midia( (string) ( $midia_info['id'] ?? '' ) );
@@ -537,14 +543,25 @@ class Carteiraok_WhatsApp {
 		$doc  = Carteiraok_Leitura::documento( $cid, $doc_id );
 		$conf = Carteiraok_Leitura::linhas_conferencia( $cid, $doc );
 		$d    = $doc->dados;
-		$nomes = array( 'fatura_cartao' => 'fatura do cartão', 'nota_fiscal' => 'nota fiscal', 'comprovante' => 'comprovante', 'extrato_bancario' => 'extrato', 'outro' => 'documento' );
+		$nomes = array( 'fatura_cartao' => 'a fatura do cartão', 'nota_fiscal' => 'a nota fiscal', 'comprovante' => 'o comprovante', 'extrato_bancario' => 'o extrato', 'outro' => 'o documento' );
 		$marcados = 0;
+		$parc_txt = '';
+		$parc_sem_cartao = false;
 		$soma     = 0;
 		$ja       = 0;
 		foreach ( $conf['linhas'] as $l ) {
 			if ( $l['incluir'] && ! $l['existe']['id'] ) {
 				$marcados++;
-				$soma += Carteiraok_Leitura::sinal( $l['tipo'] ) * $l['valor'];
+				$mult  = Carteiraok_Leitura::multiplo( $l, $d );
+				$soma += Carteiraok_Leitura::sinal( $l['tipo'] ) * $l['valor'] * $mult;
+				if ( $mult > 1 ) {
+					// Compra parcelada no comprovante: uma parcela em cada fatura, a partir da fatura em que a compra cai.
+					$ini       = (string) $l['competencia'];
+					$fim       = $ini ? Carteiraok_Util::somar_meses( $ini, $mult - 1 ) : '';
+					$parc_txt .= '• Compra parcelada: ' . $l['parcelas'] . 'x de ' . Carteiraok_Util::moeda( $l['valor'] ) . ' (total ' . Carteiraok_Util::moeda( $l['valor'] * $l['parcelas'] ) . ')'
+						. ( $ini ? ', uma em cada fatura de ' . self::mes_curto( $ini ) . ' a ' . self::mes_curto( $fim ) : '' ) . "\n";
+					$parc_sem_cartao = true;
+				}
 			} elseif ( $l['existe']['id'] && '' === $l['suspeito'] ) {
 				$ja++;
 			}
@@ -557,14 +574,26 @@ class Carteiraok_WhatsApp {
 			}
 		}
 		$link = Carteiraok_Painel::url( array( 'aba' => 'conferir', 'doc' => $doc_id ) );
-		$txt  = 'Li a ' . $nomes[ $d['tipo_documento'] ] . ( $d['emissor'] ? ' (' . $d['emissor'] . ')' : '' ) . ":\n"
+		$e_cartao = false;
+		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+			if ( (int) $m->id === (int) $conf['meio_id'] && 'cartao' === $m->tipo ) {
+				$e_cartao = true;
+			}
+		}
+		$parc_sem_cartao = $parc_sem_cartao && ! $e_cartao;
+		$txt  = 'Li ' . $nomes[ $d['tipo_documento'] ] . ( $d['emissor'] ? ' (' . $d['emissor'] . ')' : '' ) . ":\n"
 			. '• ' . $marcados . ' lançamento' . ( 1 === $marcados ? '' : 's' ) . ' novo' . ( 1 === $marcados ? '' : 's' ) . ': ' . Carteiraok_Util::moeda( $soma ) . "\n"
+			. $parc_txt
 			. ( $ja ? '• ' . $ja . ' já estava' . ( 1 === $ja ? '' : 'm' ) . " lançado(s) ou previsto(s)\n" : '' )
 			. ( $meio ? '• Cartão/conta: ' . $meio . "\n" : '' )
-			. ( $s['confere'] ? '• Total do PDF: ' . Carteiraok_Util::moeda( $s['total'] ) . ( abs( $s['diferenca'] ) <= 1 ? ' ✓ bateu com a soma' : ' ⚠️ a soma deu ' . Carteiraok_Util::moeda( $s['total'] - $s['diferenca'] ) . ' (diferença de ' . Carteiraok_Util::moeda( abs( $s['diferenca'] ) ) . ')' ) . "\n" : '' )
+			. ( $s['confere'] ? '• ' . $s['rotulo'] . ': ' . Carteiraok_Util::moeda( $s['total'] ) . ( $s['bateu'] ? ' ✓ bateu com a soma' : ' ⚠️ a soma deu ' . Carteiraok_Util::moeda( $s['total'] - $s['diferenca'] ) . ' (diferença de ' . Carteiraok_Util::moeda( abs( $s['diferenca'] ) ) . ')' ) . "\n" : '' )
 			. ( $s['repetidos'] ? '• Deixei de fora ' . $s['repetidos'] . ( 1 === $s['repetidos'] ? ' item que parece repetido' : ' itens que parecem repetidos' ) . ' (seção de parcelados); dá para incluir pelo link' . "\n" : '' )
 			. "\nConferir item por item: " . $link;
 		$precisa_meio = in_array( $d['tipo_documento'], array( 'fatura_cartao', 'extrato_bancario' ), true ) && ! $conf['meio_id'];
+		if ( $parc_sem_cartao ) {
+			self::enviar_texto( $de, $txt . "\n\n⚠️ Parece uma compra parcelada, mas não achei o cartão de crédito dela nos seus cadastros. Foi no cartão de crédito? Se foi, abra o link, escolha o cartão e grave por lá (assim cada parcela cai na fatura certa). Se não foi parcelado, corrija por lá também." );
+			return;
+		}
 		if ( $precisa_meio ) {
 			self::enviar_texto( $de, $txt . "\n\n⚠️ Não achei esse cartão/conta nos seus cadastros. Abra o link, escolha o cartão e grave por lá." );
 			return;
@@ -584,7 +613,8 @@ class Carteiraok_WhatsApp {
 			$linhas = array();
 			foreach ( $conf['linhas'] as $n => $l ) {
 				if ( $l['incluir'] ) {
-					$linhas[ $n ] = array( 'incluir' => 1 );
+					// Igual ao padrão da tela de conferência: compra parcelada grava também as próximas parcelas, como previstas.
+					$linhas[ $n ] = array( 'incluir' => 1, 'futuras' => 1 );
 				}
 			}
 			$r = Carteiraok_Leitura::gravar( $cid, $uid, (int) $arg, (int) $conf['meio_id'], $conf['competencia'] ? substr( $conf['competencia'], 0, 7 ) : '', $linhas );

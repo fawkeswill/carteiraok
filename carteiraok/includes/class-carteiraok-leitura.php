@@ -91,7 +91,8 @@ class Carteiraok_Leitura {
 			. "total = \"total desta fatura\" (o valor a pagar desta fatura, não o mínimo nem o total financiado). "
 			. "Traga TODAS as linhas de compra como aparecem, mesmo quando a mesma compra se repete em outra seção (o app confere os repetidos com o cliente), e diga a seção em secao: lista de parcelas das próximas faturas (\"compras parceladas - próximas faturas\", \"lançamentos futuros\") = proximas_faturas; seção à parte de compras parceladas desta fatura = parcelados; o resto = lancamentos. Não traga as linhas de subtotal (\"próxima fatura\", \"demais faturas\", \"total para próximas faturas\").\n"
 			. "- NOTA FISCAL OU CUPOM: UM item só com o total pago e o nome do estabelecimento (não liste produto a produto).\n"
-			. "- COMPROVANTE (Pix, boleto, transferência, recibo): um item. Recebido = entrada; pago = saida.\n"
+			. "- COMPROVANTE (Pix, boleto, transferência, recibo, print de compra em loja/app): um item. Recebido = entrada; pago = saida.\n"
+			. "- COMPRA PARCELADA NO CARTÃO DE CRÉDITO em comprovante, nota ou print de compra (\"5x R$ 35,96\", \"5x de 35,96 sem juros\", \"em 5 vezes\"): UM item com o valor da PARCELA (35,96), parcela=1, parcelas=5; total = valor total da compra (179,80); final_cartao = 4 últimos dígitos do cartão, se aparecerem. À vista, débito, Pix ou boleto: parcela=0, parcelas=0.\n"
 			. "- EXTRATO BANCÁRIO: um item por movimento. Crédito = entrada; débito = saida. Pagamento de fatura de cartão = pagamento_fatura. Transferência entre contas do mesmo titular ou aplicação/resgate = transferencia (diga em sentido se saiu ou entrou nesta conta e, em outra_conta, o banco/conta do outro lado como aparece). Ignore linhas de saldo.\n"
 			. "- Datas sem ano: use o ano coerente com o vencimento ou com o período do documento.\n"
 			. "- Valores sempre positivos, em reais, com centavos.\n"
@@ -513,6 +514,18 @@ class Carteiraok_Leitura {
 	}
 
 	/**
+	 * Quantas vezes o valor do item entra no total do documento. Na fatura, cada linha já é o que cai nela (1).
+	 * No comprovante/nota de compra parcelada (1/5 de 35,96), o total impresso é a compra inteira: a parcela
+	 * desta vez e as que faltam (5 × 35,96 = 179,80), que são gravadas juntas como previstas.
+	 */
+	public static function multiplo( array $l, array $dados ) {
+		if ( 'fatura_cartao' === ( $dados['tipo_documento'] ?? '' ) || empty( $l['parcelas'] ) ) {
+			return 1;
+		}
+		return max( 1, (int) $l['parcelas'] - max( 1, (int) $l['parcela'] ) + 1 );
+	}
+
+	/**
 	 * Conferência com o PDF: total do documento × soma do que vai ser gravado (marcados) e do que já estava lançado.
 	 * Só faz sentido em fatura, nota e comprovante (o extrato não tem um "total" que feche).
 	 */
@@ -521,8 +534,11 @@ class Carteiraok_Leitura {
 		$ja       = 0;
 		$fora     = 0;
 		$qtd_fora = 0;
+		$tol      = 1;
 		foreach ( $linhas as $l ) {
-			$v = self::sinal( $l['tipo'] ) * $l['valor'];
+			$mult = self::multiplo( $l, $dados );
+			$v    = self::sinal( $l['tipo'] ) * $l['valor'] * $mult;
+			$tol  = max( $tol, $mult ); // 100,00 em 3x = 33,33 × 3: até 1 centavo por parcela
 			if ( $l['incluir'] ) {
 				$marcados += $v;
 			} elseif ( $l['existe']['id'] && '' === $l['suspeito'] ) {
@@ -532,14 +548,19 @@ class Carteiraok_Leitura {
 				$qtd_fora++;
 			}
 		}
-		$total = (int) ( $dados['total'] ?? 0 );
-		$confere = $total > 0 && 'extrato_bancario' !== ( $dados['tipo_documento'] ?? '' );
+		$total   = (int) ( $dados['total'] ?? 0 );
+		$tipo    = (string) ( $dados['tipo_documento'] ?? '' );
+		$confere = $total > 0 && 'extrato_bancario' !== $tipo;
+		$rotulos = array( 'fatura_cartao' => 'Total da fatura', 'nota_fiscal' => 'Total da nota', 'comprovante' => 'Total do comprovante' );
 		return array(
 			'confere'   => $confere,
+			'rotulo'    => $rotulos[ $tipo ] ?? 'Total do documento',
+			'tolerancia' => $tol,
 			'total'     => $total,
 			'marcados'  => $marcados,
 			'ja'        => $ja,
 			'diferenca' => $confere ? $total - $marcados - $ja : 0,
+			'bateu'     => $confere && abs( $total - $marcados - $ja ) <= $tol,
 			'repetidos' => $qtd_fora,
 			'fora'      => $fora,
 		);

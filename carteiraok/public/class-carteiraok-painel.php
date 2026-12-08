@@ -536,7 +536,7 @@ class Carteiraok_Painel {
 				$tags .= ' <span class="cok-tag cok-tag-repetido">⚠ ' . esc_html( $l['suspeito'] ) . '</span>';
 			}
 			$ja_lancado = $l['existe']['id'] && ! $l['existe']['previsto'] && '' === $l['suspeito'];
-			$h .= '<li class="cok-conf-item' . ( $l['incluir'] ? '' : ' cok-desmarcado' ) . ( '' !== $l['suspeito'] ? ' cok-conf-repetido' : '' ) . '" data-cartao="' . esc_attr( $cartao ) . '" data-tipo="' . esc_attr( $l['tipo'] ) . '" data-sinal="' . (int) Carteiraok_Leitura::sinal( $l['tipo'] ) . '" data-ja="' . ( $ja_lancado ? '1' : '0' ) . '">';
+			$h .= '<li class="cok-conf-item' . ( $l['incluir'] ? '' : ' cok-desmarcado' ) . ( '' !== $l['suspeito'] ? ' cok-conf-repetido' : '' ) . '" data-cartao="' . esc_attr( $cartao ) . '" data-tipo="' . esc_attr( $l['tipo'] ) . '" data-sinal="' . (int) Carteiraok_Leitura::sinal( $l['tipo'] ) . '" data-mult="' . (int) Carteiraok_Leitura::multiplo( $l, $d ) . '" data-ja="' . ( $ja_lancado ? '1' : '0' ) . '">';
 			$h .= '<label class="cok-check cok-conf-incluir"><input type="checkbox" name="' . esc_attr( $pfx ) . '[incluir]" value="1"' . checked( $l['incluir'], true, false ) . '> <span>' . esc_html( gmdate( 'd/m', strtotime( $l['data'] ) ) ) . $tags . '</span></label>';
 			$h .= '<div class="cok-conf-campos">';
 			$h .= '<input type="text" name="' . esc_attr( $pfx ) . '[descricao]" value="' . esc_attr( $l['descricao'] ) . '" maxlength="160" aria-label="Descrição">';
@@ -563,16 +563,16 @@ class Carteiraok_Painel {
 	 */
 	private static function caixa_conferencia( array $s, $curta = false ) {
 		$dif = (int) $s['diferenca'];
-		$ok  = abs( $dif ) <= 1;
-		$h   = '<div class="cok-conferencia' . ( $curta ? ' cok-conferencia-curta' : '' ) . ( $s['confere'] ? ( $ok ? ' cok-bateu' : ' cok-nao-bateu' ) : '' ) . '" data-total="' . (int) $s['total'] . '" data-confere="' . ( $s['confere'] ? '1' : '0' ) . '">';
+		$ok  = ! empty( $s['bateu'] );
+		$h   = '<div class="cok-conferencia' . ( $curta ? ' cok-conferencia-curta' : '' ) . ( $s['confere'] ? ( $ok ? ' cok-bateu' : ' cok-nao-bateu' ) : '' ) . '" data-total="' . (int) $s['total'] . '" data-tol="' . (int) $s['tolerancia'] . '" data-confere="' . ( $s['confere'] ? '1' : '0' ) . '">';
 		if ( $s['confere'] ) {
-			$h .= '<div><span>Total da fatura (PDF)</span><strong>' . self::m( $s['total'] ) . '</strong></div>';
+			$h .= '<div><span>' . esc_html( $s['rotulo'] ) . '</span><strong>' . self::m( $s['total'] ) . '</strong></div>';
 		}
 		$h .= '<div><span>Soma dos marcados</span><strong data-soma="marcados">' . self::m( $s['marcados'] ) . '</strong></div>';
 		$h .= '<div' . ( $s['ja'] ? '' : ' hidden' ) . '><span>Já lançados antes</span><strong data-soma="ja">' . self::m( $s['ja'] ) . '</strong></div>';
 		if ( $s['confere'] ) {
 			$h .= '<div><span>Diferença</span><strong data-soma="dif">' . self::m( $dif ) . '</strong></div>';
-			$h .= '<p class="cok-conferencia-msg" data-soma="msg">' . esc_html( self::msg_conferencia( $dif ) ) . '</p>';
+			$h .= '<p class="cok-conferencia-msg" data-soma="msg">' . esc_html( self::msg_conferencia( $dif, $ok ) ) . '</p>';
 		}
 		if ( ! $curta && $s['repetidos'] ) {
 			$h .= '<p class="cok-conferencia-msg">' . (int) $s['repetidos'] . ( 1 === (int) $s['repetidos'] ? ' item parece repetido e veio desmarcado' : ' itens parecem repetidos e vieram desmarcados' ) . ' (marcados com ⚠ na lista). Se for compra de verdade, é só marcar.</p>';
@@ -581,9 +581,9 @@ class Carteiraok_Painel {
 	}
 
 	/** Mesmo texto que o JS mostra (carteiraok.js, conferência). */
-	private static function msg_conferencia( $dif ) {
-		if ( abs( $dif ) <= 1 ) {
-			return '✓ Bateu com o total da fatura.';
+	private static function msg_conferencia( $dif, $ok ) {
+		if ( $ok ) {
+			return '✓ Bateu com o total do documento.';
 		}
 		return $dif > 0
 			? 'Faltam ' . Carteiraok_Util::moeda( $dif ) . ' para chegar ao total: veja se ficou de fora alguma linha (ou um item desmarcado que é de verdade).'

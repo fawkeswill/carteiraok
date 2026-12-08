@@ -843,9 +843,12 @@ document.addEventListener( 'change', function ( ev ) {
 		var ja = 0;
 		document.querySelectorAll( '.cok-conf-item' ).forEach( function ( li ) {
 			var sinal = parseInt( li.getAttribute( 'data-sinal' ), 10 ) || 0;
+			// Comprovante de compra parcelada: o total é a compra inteira (esta parcela e as próximas, se forem lançadas).
+			var fut   = li.querySelector( 'input[name$="[futuras]"]' );
+			var mult  = fut && ! fut.checked ? 1 : ( parseInt( li.getAttribute( 'data-mult' ), 10 ) || 1 );
 			var cx    = li.querySelector( '.cok-conf-incluir input' );
 			var valor = li.querySelector( '.cok-conf-valor' );
-			var v     = sinal * centavos( valor && valor.value );
+			var v     = sinal * centavos( valor && valor.value ) * mult;
 			if ( cx && cx.checked ) {
 				marcados += v;
 			} else if ( li.getAttribute( 'data-ja' ) === '1' ) {
@@ -855,7 +858,7 @@ document.addEventListener( 'change', function ( ev ) {
 		caixas.forEach( function ( cx ) {
 			var total = parseInt( cx.getAttribute( 'data-total' ), 10 ) || 0;
 			var dif   = total - marcados - ja;
-			var ok    = Math.abs( dif ) <= 1;
+			var ok    = Math.abs( dif ) <= ( parseInt( cx.getAttribute( 'data-tol' ), 10 ) || 1 );
 			var put   = function ( k, t ) {
 				var el = cx.querySelector( '[data-soma="' + k + '"]' );
 				if ( el ) {
@@ -870,7 +873,7 @@ document.addEventListener( 'change', function ( ev ) {
 			}
 			if ( cx.getAttribute( 'data-confere' ) === '1' ) {
 				put( 'dif', moeda( dif ) );
-				put( 'msg', ok ? '✓ Bateu com o total da fatura.' : ( dif > 0
+				put( 'msg', ok ? '✓ Bateu com o total do documento.' : ( dif > 0
 					? 'Faltam ' + moeda( dif ) + ' para chegar ao total: veja se ficou de fora alguma linha (ou um item desmarcado que é de verdade).'
 					: 'Passou ' + moeda( -dif ) + ' do total: veja se há algum item repetido marcado.' ) );
 				cx.classList.toggle( 'cok-bateu', ok );
