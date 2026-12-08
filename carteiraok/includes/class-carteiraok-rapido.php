@@ -184,11 +184,11 @@ class Carteiraok_Rapido {
 		return 0;
 	}
 
-	/** "✅ Saída R$ 120,00 · Posto · Combustível · Itaú (Roni)" */
+	/** "✅ Saída R$ 120,00 · Posto · Combustível · Itaú · fatura de janeiro · Roni" */
 	private static function descrever( $carteira_id, $id, $parcelas, $total ) {
 		global $wpdb;
 		$l = $wpdb->get_row( $wpdb->prepare(
-			'SELECT l.*, g.nome AS grupo, t.nome AS titular, m.apelido AS meio FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' l
+			'SELECT l.*, g.nome AS grupo, t.nome AS titular, t.tipo AS titular_tipo, m.apelido AS meio, m.tipo AS meio_tipo FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' l
 			 LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' g ON g.id = l.grupo_id
 			 LEFT JOIN ' . Carteiraok_DB::tabela( 'titulares' ) . ' t ON t.id = l.titular_id
 			 LEFT JOIN ' . Carteiraok_DB::tabela( 'meios' ) . ' m ON m.id = l.meio_id
@@ -201,7 +201,17 @@ class Carteiraok_Rapido {
 		}
 		$rot  = array( 'saida' => 'Saída', 'entrada' => 'Entrada', 'investimento' => 'Investimento' );
 		$val  = Carteiraok_Util::moeda( $total ) . ( $parcelas > 1 ? ' em ' . (int) $parcelas . 'x' : '' );
-		$info = array_filter( array( $l->descricao, $l->grupo ? $l->grupo : 'sem grupo', $l->meio, $l->titular ) );
+		$fatura = '';
+		if ( 'cartao' === $l->meio_tipo && $l->competencia ) {
+			$meses  = array( 1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro' );
+			$fatura = ( $parcelas > 1 ? '1ª parcela na fatura de ' : 'fatura de ' ) . $meses[ (int) substr( $l->competencia, 5, 2 ) ];
+		}
+		// Pessoa: só o primeiro nome (empresa fica com o nome inteiro).
+		$quem = $l->titular;
+		if ( $quem && 'pessoa' === $l->titular_tipo ) {
+			$quem = strtok( trim( $quem ), ' ' );
+		}
+		$info = array_filter( array( $l->descricao, $l->grupo ? $l->grupo : 'sem grupo', $l->meio, $fatura, $quem ) );
 		return '✅ ' . $rot[ $l->tipo ] . ' ' . $val . ' · ' . implode( ' · ', $info );
 	}
 
