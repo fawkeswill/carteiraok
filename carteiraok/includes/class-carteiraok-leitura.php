@@ -219,6 +219,8 @@ class Carteiraok_Leitura {
 			return $falha( $r['mensagem'] );
 		}
 		$dados = self::limpar( $r['dados'] );
+		// O que o cliente escreveu junto ("cartão 0909", "no nubank") vale mais do que o papel.
+		$dados['meio_cliente'] = self::meio_do_texto( $carteira_id, $observacao );
 		if ( ! $dados['itens'] ) {
 			return $falha( 'Não encontrei lançamentos neste arquivo.' . ( $dados['aviso'] ? ' (' . $dados['aviso'] . ')' : '' ) );
 		}
@@ -323,6 +325,9 @@ class Carteiraok_Leitura {
 
 	/** Cartão ou banco que combina com o documento (pelo final e pelo emissor). */
 	public static function meio_sugerido( $carteira_id, array $dados ) {
+		if ( ! empty( $dados['meio_cliente'] ) && Carteiraok_Carteira::da_carteira( 'meios', (int) $dados['meio_cliente'], $carteira_id ) ) {
+			return (int) $dados['meio_cliente'];
+		}
 		$tipo_meio = 'fatura_cartao' === $dados['tipo_documento'] ? 'cartao' : ( 'extrato_bancario' === $dados['tipo_documento'] ? 'banco' : '' );
 		$melhor    = 0;
 		$pontos    = 0;
@@ -343,6 +348,42 @@ class Carteiraok_Leitura {
 			}
 		}
 		return $pontos >= 3 ? $melhor : 0;
+	}
+
+	/**
+	 * Conta ou cartão citado no texto do cliente: final de 4 dígitos, apelido ou banco.
+	 * Só aceita quando um único meio combina (dois possíveis = não adivinha).
+	 */
+	public static function meio_do_texto( $carteira_id, $texto ) {
+		$txt = ' ' . self::norm( $texto ) . ' ';
+		if ( '  ' === $txt ) {
+			return 0;
+		}
+		$meios = Carteiraok_Carteira::meios( $carteira_id );
+		// Do mais seguro ao mais solto: final do cartão, apelido inteiro, primeira palavra do apelido ou banco.
+		foreach ( array( 'final', 'apelido', 'banco' ) as $passo ) {
+			$achou = array();
+			foreach ( $meios as $m ) {
+				$ap = self::norm( $m->apelido );
+				if ( 'final' === $passo ) {
+					$nomes = array( (string) $m->final4 );
+				} elseif ( 'apelido' === $passo ) {
+					$nomes = false !== strpos( $ap, ' ' ) ? array( $ap ) : array();
+				} else {
+					$nomes = array( strtok( $ap, ' ' ), $m->instituicao && 'outro' !== $m->instituicao ? $m->instituicao : '' );
+				}
+				foreach ( array_filter( $nomes ) as $n ) {
+					if ( strlen( $n ) >= 3 && false !== strpos( $txt, ' ' . $n . ' ' ) ) {
+						$achou[ (int) $m->id ] = true;
+						break;
+					}
+				}
+			}
+			if ( $achou ) {
+				return 1 === count( $achou ) ? (int) key( $achou ) : 0;
+			}
+		}
+		return 0;
 	}
 
 	private static function norm( $t ) {
@@ -811,6 +852,9 @@ class Carteiraok_Leitura {
 			}
 			$grupo   = $f['grupo_id'] ?? $base['grupo_sugerido'];
 			$titular = $f['titular_id'] ?? $base['titular_sugerido'];
+			if ( ! $titular && ! isset( $f['titular_id'] ) ) {
+				$titular = Carteiraok_Rapido::titular_da_pessoa( $carteira_id, $user_id ); // sem pista: é de quem mandou
+			}
 			$valor   = isset( $f['valor'] ) && '' !== $f['valor'] ? abs( Carteiraok_Util::para_centavos( $f['valor'] ) ) : $base['valor'];
 			$desc    = isset( $f['descricao'] ) ? $f['descricao'] : $base['descricao'];
 			if ( $base['existe']['id'] ) {

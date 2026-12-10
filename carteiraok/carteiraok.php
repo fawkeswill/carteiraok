@@ -3,7 +3,7 @@
  * Plugin Name:       Carteiraok – finanças do dono de pequeno negócio (por Visão e Comando)
  * Plugin URI:        https://carteiraok.com.br
  * Description:       Controle financeiro pessoal e da empresa, sem misturar: mande nota, fatura ou extrato pelo WhatsApp e a IA lança tudo. Visão do mês e do ano.
- * Version:     0.28.1
+ * Version:     0.28.2
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Visão e Comando
