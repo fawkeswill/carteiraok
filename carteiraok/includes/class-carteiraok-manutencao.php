@@ -8,11 +8,12 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * A Hostinger publica as manutenções na página de status (statuspage.hostinger.com, Atlassian Statuspage),
  * com uma consulta pública em JSON que funciona mesmo quando a página fica fora do ar. A lista é de TODOS os
- * clientes deles (registros de domínio, VPS, outros países); aqui fica só o que atinge o nosso servidor,
- * descoberto pelo nome da máquina (ex.: us-phx-web1137 = hospedagem compartilhada nos EUA, Phoenix).
+ * clientes deles (registros de domínio, VPS, outros países); aqui a faixa só aparece para manutenções CERTAS
+ * que atingem o nosso servidor (descoberto por gethostname(), ex.: us-phx-web1137) ou toda a hospedagem
+ * compartilhada/banco de dados. Avisos genéricos de "alguns servidores da região" ('possivel') NÃO mostram
+ * faixa — ficam apenas no arquivo JSON para a página db-error.php caso o banco caia.
  *
- * Lembretes no painel: 7 dias antes, 2 dias antes, 1 dia antes e no dia (horário de Brasília); manutenção
- * anunciada em cima da hora aparece também no dia em que foi descoberta. Durante a janela: "em andamento".
+ * Lembretes no painel: na véspera (1 dia antes), no dia e durante (horário de Brasília).
  *
  * Quando o banco de dados cai (como na manutenção de 07/12/2026), o WordPress não consegue nem abrir o plugin:
  * por isso o plugin copia uma página própria para wp-content/db-error.php, que o WordPress mostra no lugar do
@@ -24,7 +25,7 @@ class Carteiraok_Manutencao {
 	const API       = 'https://statuspage.hostinger.com/api/v2/scheduled-maintenances.json';
 	const OPCAO     = 'carteiraok_manutencoes';
 	const GANCHO    = 'carteiraok_manutencao_buscar';
-	const LEMBRETES = array( 7, 2, 1, 0 );
+	const LEMBRETES = array( 1, 0 );
 	const ARQ_JSON  = 'manutencao-hospedagem.json';
 	const MARCA_PAG = 'carteiraok-db-error'; // marca na página db-error.php: só trocamos a página se ela for nossa
 
@@ -92,13 +93,21 @@ class Carteiraok_Manutencao {
 	}
 
 	/**
-	 * A manutenção atinge o nosso servidor? 'certa', 'possivel' (alguns servidores da nossa região) ou '' (não).
+	 * A manutenção atinge o nosso servidor?
+	 * - 'certa': nosso servidor citado pelo nome, ou manutenção geral em todos os servidores da hospedagem/região.
+	 *   (Única que mostra faixa no painel.)
+	 * - 'possivel': "alguns servidores" na nossa região (ex.: manutenção rotineira de madrugada nos EUA).
+	 *   (NÃO mostra faixa; fica só no JSON para a página db-error.php caso o banco realmente caia.)
+	 * - '': não atinge o site (domínios, VPS, outros países, outros servidores, hPanel sem queda).
 	 * Público para teste: classificar( texto, 'us-phx-web1137' ).
 	 */
 	public static function classificar( $texto, $servidor ) {
 		$t = ' ' . strtolower( preg_replace( '/\s+/', ' ', (string) $texto ) ) . ' ';
 		if ( false !== strpos( $t, 'registry' ) ) {
 			return ''; // registro de domínio (.com, .org...): não derruba o site
+		}
+		if ( preg_match( '/(websites?|sites?)\s+will\s+(stay|remain)\s+online|no\s+(expected\s+)?downtime|without\s+downtime/', $t ) ) {
+			return ''; // a própria Hostinger garante que os sites ficam no ar (ex.: hPanel)
 		}
 		$num = preg_match( '/web(\d+)/', $servidor, $m ) ? $m[1] : '';
 		if ( ( '' !== $num && preg_match( '/\bweb' . $num . '\b/', $t ) ) || false !== strpos( $t, $servidor ) ) {
@@ -108,21 +117,27 @@ class Carteiraok_Manutencao {
 		if ( preg_match( '/\b(web\d+|node\d+|[a-z]{2}-\d{2,}|[a-z]{2}-[a-z0-9]+-(web|pve|srv)[\w-]*)\b/', $t ) ) {
 			return '';
 		}
-		$de_site = preg_match( '/website|shared|web hosting|cloud and agency/', $t );
-		if ( ! $de_site ) {
+		if ( ! preg_match( '/website|shared|web hosting|cloud and agency|database/', $t ) ) {
 			return ''; // só VPS, 1-click apps, e-mail...
 		}
-		$todas = array( 'north america', 'united states', 'usa', 'brazil', 'europe', 'asia', 'india', 'singapore', 'malaysia', 'indonesia', 'netherlands', 'united kingdom', 'lithuania', 'france', 'germany' );
-		$cita  = array_filter( $todas, function ( $r ) use ( $t ) {
+		if ( false !== strpos( $t, 'hpanel' ) && ! preg_match( '/database|shared|all (our )?(web )?hosting/', $t ) ) {
+			return ''; // manutenção restrita ao painel administrativo da Hostinger
+		}
+		$parcial = (bool) preg_match( '/some servers|alguns servidores|certain servers|selected servers/', $t );
+		$todas   = array( 'north america', 'united states', 'usa', 'brazil', 'europe', 'asia', 'india', 'singapore', 'malaysia', 'indonesia', 'netherlands', 'united kingdom', 'lithuania', 'france', 'germany' );
+		$cita    = array_filter( $todas, function ( $r ) use ( $t ) {
 			return false !== strpos( $t, $r );
 		} );
 		if ( ! $cita ) {
-			return preg_match( '/shared|all (our )?(web )?hosting/', $t ) ? 'certa' : '';
+			if ( ! preg_match( '/shared|all (our )?(web )?hosting|cloud and agency/', $t ) ) {
+				return '';
+			}
+			return $parcial ? 'possivel' : 'certa';
 		}
 		if ( ! array_intersect( $cita, self::regiao( $servidor ) ) ) {
 			return '';
 		}
-		return preg_match( '/some servers|alguns servidores/', $t ) ? 'possivel' : 'certa';
+		return $parcial ? 'possivel' : 'certa';
 	}
 
 	/** Lê a página de status da Hostinger e guarda só o que nos atinge e ainda não terminou. */
@@ -200,19 +215,17 @@ class Carteiraok_Manutencao {
 		}
 		$hoje = new DateTime( self::dia( $agora ) );
 		foreach ( $lista as $m ) {
-			if ( $m['fim'] <= $agora ) {
+			if ( 'certa' !== ( $m['certeza'] ?? '' ) || $m['fim'] <= $agora ) {
 				continue;
 			}
 			$dias = (int) $hoje->diff( new DateTime( self::dia( $m['inicio'] ) ) )->format( '%r%a' );
-			$novo = self::dia( (int) $m['visto_em'] ) === self::dia( $agora ) && $dias > 0 && $dias < 7;
-			if ( $m['inicio'] > $agora && ! in_array( $dias, self::LEMBRETES, true ) && ! $novo ) {
+			if ( $m['inicio'] > $agora && ! in_array( $dias, self::LEMBRETES, true ) ) {
 				continue;
 			}
 			$semana = array( 'domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado' );
 			$data   = $semana[ (int) wp_date( 'w', $m['inicio'], new DateTimeZone( 'America/Bahia' ) ) ] . ', ' . wp_date( 'd/m', $m['inicio'], new DateTimeZone( 'America/Bahia' ) );
 			$fim_dt = self::dia( $m['fim'] ) !== self::dia( $m['inicio'] ) ? ' de ' . wp_date( 'd/m', $m['fim'], new DateTimeZone( 'America/Bahia' ) ) : '';
 			$janela = 'das ' . self::hora( $m['inicio'] ) . ' às ' . self::hora( $m['fim'] ) . $fim_dt . ' (horário de Brasília)';
-			$pode   = 'possivel' === $m['certeza'] ? 'pode passar por manutenção' : 'passa por manutenção programada';
 			if ( $m['inicio'] <= $agora ) {
 				return array(
 					'id'     => $m['id'],
@@ -226,7 +239,7 @@ class Carteiraok_Manutencao {
 				'id'     => $m['id'],
 				'quando' => 0 === $dias ? 'hoje' : ( 1 === $dias ? 'amanha' : 'dias' ),
 				'dias'   => $dias,
-				'texto'  => $quando . ' (' . $data . '), ' . $janela . ', a nossa hospedagem ' . $pode . '. O Carteiraok pode ficar fora do ar por alguns minutos nesse período. Seus dados ficam guardados com segurança.',
+				'texto'  => $quando . ' (' . $data . '), ' . $janela . ', a nossa hospedagem passa por manutenção programada. O Carteiraok pode ficar fora do ar por alguns minutos nesse período. Seus dados ficam guardados com segurança.',
 			);
 		}
 		return null;
