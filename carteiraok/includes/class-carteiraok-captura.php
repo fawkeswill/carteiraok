@@ -147,6 +147,9 @@ class Carteiraok_Captura {
 		if ( preg_match( '/(?:R\$|BRL)\s*(\d+[.,]\d{1,2}(?!\d)|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+)/iu', $t, $m ) ) {
 			$valor = abs( Carteiraok_Util::para_centavos( $m[1] ) ); // 45,90 · 45.90 (iPhone em inglês) · 1.234,56
 		}
+		if ( ! $valor && preg_match( '/(?<![\d.,])(\d{1,3}(?:\.\d{3})*,\d{2})(?![\d,])/u', $t, $m ) ) {
+			$valor = abs( Carteiraok_Util::para_centavos( $m[1] ) ); // "Compra 45,90 em ..." (sem o R$)
+		}
 		$final = '';
 		if ( preg_match( '/(?:final|termina(?:do)?\s+em|cart[aã]o(?:\s+\w+){0,3}?)\s*[:\-]?\s*(?:[•*x.]+\s*)?(\d{4})\b/iu', $t, $m )
 			|| preg_match( '/(?:[•*]{1,4}|x{4})\s*(\d{4})\b/iu', $t, $m ) ) {

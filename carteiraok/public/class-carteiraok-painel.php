@@ -1375,18 +1375,27 @@ class Carteiraok_Painel {
 			$h .= '<p><strong>Endereço:</strong><br><input type="text" readonly value="' . esc_attr( Carteiraok_Captura::url() ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></p></div>';
 		}
 		if ( $desde || $nova ) {
-			$h .= '<p>Ligado' . ( $desde ? ' desde ' . esc_html( mysql2date( 'd/m/Y', $desde ) ) : '' ) . '.</p>';
-			$h .= '<details><summary>Como ligar no iPhone (Atalhos)</summary>';
-			$h .= '<p><strong>1. Pagamentos por aproximação (Apple Pay)</strong></p><ol>';
-			$h .= '<li>Abra o app <strong>Atalhos</strong> › <strong>Automação</strong> › <strong>+</strong> › <strong>Transação</strong>. Escolha os cartões, marque <strong>Executar Imediatamente</strong> e toque em Seguinte › <strong>Nova Automação em Branco</strong>.</li>';
-			$h .= '<li>Adicione a ação <strong>Texto</strong> e escreva: <code>Compra aprovada</code> + a variável <strong>Valor</strong>, depois <code>em</code> + <strong>Comerciante</strong>, depois <code>cartão</code> + <strong>Cartão</strong> (as variáveis aparecem acima do teclado, em "Entrada do Atalho").</li>';
-			$h .= '<li>Adicione <strong>Obter Conteúdo do URL</strong>. Cole o endereço acima. Toque em <strong>Mostrar Mais</strong>: Método <strong>POST</strong>, Corpo da Solicitação <strong>JSON</strong>, e adicione três campos de texto: <code>chave</code> = sua chave, <code>texto</code> = a variável <strong>Texto</strong>, <code>app_origem</code> = <code>applepay</code>.</li>';
-			$h .= '<li>Adicione <strong>Obter Valor do Dicionário</strong> (chave <code>mensagem</code>) e <strong>Mostrar Notificação</strong> com o resultado. Assim o iPhone mostra o que foi anotado.</li></ol>';
-			$h .= '<p><strong>2. SMS do banco (Pix, cartão físico)</strong>, se o seu banco manda SMS</p><ol>';
-			$h .= '<li>Atalhos › Automação › <strong>+</strong> › <strong>Mensagem</strong>. Em Remetente escolha o número do banco (ou use "A mensagem contém" com <code>R$</code>), marque <strong>Executar Imediatamente</strong>.</li>';
-			$h .= '<li>Mesmos passos 3 e 4 acima, com <code>texto</code> = a variável <strong>Mensagem</strong> (conteúdo) e <code>app_origem</code> = <code>sms</code>.</li></ol>';
-			$h .= '<p class="cok-nota">Android: no MacroDroid, gatilho "Notificação recebida" do app do banco e a ação "Requisição HTTP" (POST, JSON) com os mesmos campos, usando o texto da notificação.</p>';
-			$h .= '</details>';
+			$url = Carteiraok_Captura::url();
+			$h  .= '<p>✅ Ligado' . ( $desde ? ' desde ' . esc_html( mysql2date( 'd/m/Y', $desde ) ) : '' ) . '. Agora falta só criar a automação no iPhone (uma vez só, leva uns 3 minutos):</p>';
+			if ( ! $nova ) {
+				$h .= '<p class="cok-nota">Endereço para colar no Atalhos:<br><input type="text" readonly value="' . esc_attr( $url ) . '" onclick="this.select()" style="width:100%;font-family:monospace"><br>A chave é a que você copiou quando ligou. Perdeu? Toque em "Trocar a chave" lá embaixo.</p>';
+			}
+			$h .= '<div class="cok-passos"><p><strong>No iPhone, para pagamentos por aproximação (Apple Pay):</strong></p><ol>';
+			$h .= '<li>Abra o app <strong>Atalhos</strong> (ícone colorido de quadrados, já vem no iPhone).</li>';
+			$h .= '<li>Toque em <strong>Automação</strong> (embaixo, no meio) e depois em <strong>Nova Automação</strong> (ou no <strong>+</strong> lá em cima).</li>';
+			$h .= '<li>Role a lista e escolha <strong>Transação</strong>. Marque os seus cartões, escolha <strong>Executar Imediatamente</strong> e toque em <strong>Seguinte</strong>.</li>';
+			$h .= '<li>Toque em <strong>Nova Automação em Branco</strong> e depois em <strong>Adicionar Ação</strong>. Na busca, digite <strong>URL</strong> e escolha <strong>Obter Conteúdo do URL</strong>.</li>';
+			$h .= '<li>Toque na palavra azul <strong>URL</strong> e cole o endereço acima.</li>';
+			$h .= '<li>Toque na setinha <strong>›</strong> ao lado da ação para abrir os detalhes. Em <strong>Método</strong>, escolha <strong>POST</strong>. Em <strong>Corpo da Solicitação</strong>, deixe <strong>JSON</strong>.</li>';
+			$h .= '<li>Toque em <strong>Adicionar novo campo › Texto</strong>. Na chave escreva <code>chave</code> e no valor cole a sua chave (a que começa com <code>cok_</code>).</li>';
+			$h .= '<li>Toque de novo em <strong>Adicionar novo campo › Texto</strong>. Na chave escreva <code>texto</code>. No valor, escreva <code>Compra R$</code> e, logo depois, toque nas variáveis que aparecem em cima do teclado: <strong>Valor</strong>, depois <strong>Comerciante</strong>, depois <strong>Cartão</strong> (se não aparecerem, toque em <strong>Entrada do Atalho</strong>).</li>';
+			$h .= '<li>Toque em <strong>OK</strong> (canto de cima). Pronto: na próxima compra aproximando o iPhone ou o relógio, ela aparece no Carteiraok como <strong>a confirmar</strong>.</li></ol>';
+			$h .= '<p class="cok-nota">Opcional: para o iPhone mostrar o que foi anotado, adicione depois a ação <strong>Mostrar Notificação</strong> e escolha <strong>Conteúdo do URL</strong>.</p>';
+			$h .= '<details><summary>Banco que manda SMS de compra ou Pix</summary><ol>';
+			$h .= '<li>Atalhos › Automação › Nova Automação › <strong>Mensagem</strong>. Em <strong>Remetente</strong> escolha o número do banco (ou use "A mensagem contém" com <code>R$</code>). Marque <strong>Executar Imediatamente</strong> › Seguinte › Nova Automação em Branco.</li>';
+			$h .= '<li>Faça os passos 4 a 7 acima. No campo <code>texto</code>, em vez de Valor/Comerciante/Cartão, escolha a variável <strong>Mensagem</strong> (o conteúdo do SMS).</li></ol></details>';
+			$h .= '<details><summary>Celular Android</summary><p class="cok-nota">No app MacroDroid: gatilho "Notificação recebida" do app do banco e a ação "Requisição HTTP" (POST, corpo JSON) com os campos <code>chave</code> e <code>texto</code> (o texto da notificação).</p></details>';
+			$h .= '</div>';
 			$h .= '<div class="cok-forms-linha">' . self::form_inicio( 'captura_chave' ) . '<button class="cok-botao cok-claro" data-confirma="A chave atual para de funcionar. Trocar?">Trocar a chave</button></form> ';
 			$h .= self::form_inicio( 'captura_desligar' ) . '<button class="cok-botao cok-claro" data-confirma="Desligar as compras do celular?">Desligar</button></form></div>';
 		} else {
