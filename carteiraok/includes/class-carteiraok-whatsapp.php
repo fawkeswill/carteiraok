@@ -796,6 +796,10 @@ class Carteiraok_WhatsApp {
 			self::enviar_texto( $de, $txt . "\n\nSe algum grupo ficou errado, corrija em " . Carteiraok_Painel::url() . ' — da próxima vez eu acerto sozinho.' );
 			return;
 		}
+		if ( 'capok' === $acao || 'capno' === $acao ) {
+			self::enviar_texto( $de, Carteiraok_Captura::botao( $cid, $acao, (int) $arg ) );
+			return;
+		}
 		if ( 'mes' === $acao ) {
 			list( $n, $k ) = array_pad( explode( ':', $arg, 2 ), 2, '' );
 			self::mudar_mes( $de, $cid, max( -2, min( 2, (int) $n ) ), $k );

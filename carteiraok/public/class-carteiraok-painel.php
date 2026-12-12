@@ -300,6 +300,8 @@ class Carteiraok_Painel {
 			'salvo'       => 'Salvo.',
 			'transferido' => 'Transferência registrada. Saiu do saldo de uma conta e entrou no da outra (não conta como gasto nem como ganho).',
 			'senha'       => 'Senha trocada.',
+			'chave'       => 'Compras do celular ligadas. Copie a chave abaixo para o Atalhos.',
+			'desligado'   => 'Compras do celular desligadas. A chave antiga não funciona mais.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
 			'descartado'  => 'Leitura descartada. Nada foi lançado.',
 			'permissao'   => 'Só o dono da carteira pode fazer isso.',
@@ -1340,6 +1342,7 @@ class Carteiraok_Painel {
 			}
 			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' ) . '<p><button class="cok-botao">Salvar</button></p></form>';
 		}
+		$h .= self::caixa_captura( $uid );
 		$h .= '<h3>Baixar ou excluir</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
 		$h .= '<details class="cok-perigo"><summary>Excluir minha conta</summary>';
 		$h .= '<p class="cok-nota">' . ( $sou_dono
@@ -1348,6 +1351,47 @@ class Carteiraok_Painel {
 		$h .= self::form_inicio( 'excluir_conta' ) . '<p><label>Sua senha<br><input type="password" name="senha" required autocomplete="current-password"></label></p>';
 		$h .= '<p><label>Digite EXCLUIR para confirmar<br><input type="text" name="confirma" required autocomplete="off"></label></p>';
 		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details>';
+		return $h;
+	}
+
+	/**
+	 * Compras do celular: chave da pessoa e a receita do Atalhos (iPhone). A chave só aparece inteira logo
+	 * depois de criada (guardamos só o hash); depois, só dá para trocar ou desligar.
+	 */
+	private static function caixa_captura( $uid ) {
+		if ( ! Carteiraok_Captura::ligada() ) {
+			return '';
+		}
+		$desde = Carteiraok_Captura::desde( $uid );
+		$nova  = get_transient( 'carteiraok_captura_nova_' . $uid );
+		if ( $nova ) {
+			delete_transient( 'carteiraok_captura_nova_' . $uid );
+		}
+		$h  = '<h3 id="celular">Compras do celular</h3>';
+		$h .= '<p class="cok-nota">Cada compra no cartão ou Pix que o celular avisar vira um lançamento <strong>a confirmar</strong>, sem digitar nada. Se você falou com o robô nas últimas 24 horas, ele pergunta no WhatsApp (Confirmar / Não é meu). Se não, fica em "a confirmar" no painel, e a fatura confirma quando chegar, sem lançar de novo.</p>';
+		if ( $nova ) {
+			$h .= '<div class="cok-caixa-chave"><p><strong>Sua chave (copie agora: ela não aparece de novo):</strong></p>';
+			$h .= '<p><input type="text" readonly value="' . esc_attr( $nova ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></p>';
+			$h .= '<p><strong>Endereço:</strong><br><input type="text" readonly value="' . esc_attr( Carteiraok_Captura::url() ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></p></div>';
+		}
+		if ( $desde || $nova ) {
+			$h .= '<p>Ligado' . ( $desde ? ' desde ' . esc_html( mysql2date( 'd/m/Y', $desde ) ) : '' ) . '.</p>';
+			$h .= '<details><summary>Como ligar no iPhone (Atalhos)</summary>';
+			$h .= '<p><strong>1. Pagamentos por aproximação (Apple Pay)</strong></p><ol>';
+			$h .= '<li>Abra o app <strong>Atalhos</strong> › <strong>Automação</strong> › <strong>+</strong> › <strong>Transação</strong>. Escolha os cartões, marque <strong>Executar Imediatamente</strong> e toque em Seguinte › <strong>Nova Automação em Branco</strong>.</li>';
+			$h .= '<li>Adicione a ação <strong>Texto</strong> e escreva: <code>Compra aprovada</code> + a variável <strong>Valor</strong>, depois <code>em</code> + <strong>Comerciante</strong>, depois <code>cartão</code> + <strong>Cartão</strong> (as variáveis aparecem acima do teclado, em "Entrada do Atalho").</li>';
+			$h .= '<li>Adicione <strong>Obter Conteúdo do URL</strong>. Cole o endereço acima. Toque em <strong>Mostrar Mais</strong>: Método <strong>POST</strong>, Corpo da Solicitação <strong>JSON</strong>, e adicione três campos de texto: <code>chave</code> = sua chave, <code>texto</code> = a variável <strong>Texto</strong>, <code>app_origem</code> = <code>applepay</code>.</li>';
+			$h .= '<li>Adicione <strong>Obter Valor do Dicionário</strong> (chave <code>mensagem</code>) e <strong>Mostrar Notificação</strong> com o resultado. Assim o iPhone mostra o que foi anotado.</li></ol>';
+			$h .= '<p><strong>2. SMS do banco (Pix, cartão físico)</strong>, se o seu banco manda SMS</p><ol>';
+			$h .= '<li>Atalhos › Automação › <strong>+</strong> › <strong>Mensagem</strong>. Em Remetente escolha o número do banco (ou use "A mensagem contém" com <code>R$</code>), marque <strong>Executar Imediatamente</strong>.</li>';
+			$h .= '<li>Mesmos passos 3 e 4 acima, com <code>texto</code> = a variável <strong>Mensagem</strong> (conteúdo) e <code>app_origem</code> = <code>sms</code>.</li></ol>';
+			$h .= '<p class="cok-nota">Android: no MacroDroid, gatilho "Notificação recebida" do app do banco e a ação "Requisição HTTP" (POST, JSON) com os mesmos campos, usando o texto da notificação.</p>';
+			$h .= '</details>';
+			$h .= '<div class="cok-forms-linha">' . self::form_inicio( 'captura_chave' ) . '<button class="cok-botao cok-claro" data-confirma="A chave atual para de funcionar. Trocar?">Trocar a chave</button></form> ';
+			$h .= self::form_inicio( 'captura_desligar' ) . '<button class="cok-botao cok-claro" data-confirma="Desligar as compras do celular?">Desligar</button></form></div>';
+		} else {
+			$h .= self::form_inicio( 'captura_chave' ) . '<p><button class="cok-botao">Ligar no meu celular</button></p></form>';
+		}
 		return $h;
 	}
 
@@ -1886,6 +1930,18 @@ class Carteiraok_Painel {
 				wp_set_auth_cookie( $uid, true, is_ssl() );
 				self::voltar( array( 'aba' => 'conta', 'ok' => 'senha' ) );
 				break;
+
+			case 'captura_chave':
+				if ( Carteiraok_Captura::ligada() ) {
+					set_transient( 'carteiraok_captura_nova_' . $uid, Carteiraok_Captura::nova_chave( $uid ), 10 * MINUTE_IN_SECONDS );
+				}
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'chave' ) ) . '#celular' );
+				exit;
+
+			case 'captura_desligar':
+				Carteiraok_Captura::desligar( $uid );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'desligado' ) ) . '#celular' );
+				exit;
 
 			case 'titular_reembolsa':
 				$id = Carteiraok_Carteira::da_carteira( 'titulares', $p['id'] ?? 0, $cid );

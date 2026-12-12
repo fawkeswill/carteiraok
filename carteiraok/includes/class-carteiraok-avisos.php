@@ -58,7 +58,7 @@ class Carteiraok_Avisos {
 			"SELECT l.id, l.tipo, l.data, l.descricao, l.valor_centavos, l.status, COALESCE(r.automatico, 0) AS auto
 			 FROM {$l} l LEFT JOIN {$m} m ON m.id = l.meio_id LEFT JOIN {$r} r ON r.id = l.recorrente_id
 			 WHERE l.carteira_id = %d AND l.data IN (%s, %s) AND l.tipo IN ('saida', 'entrada')
-			   AND (m.id IS NULL OR m.tipo <> 'cartao')
+			   AND (m.id IS NULL OR m.tipo <> 'cartao') AND l.origem <> 'captura'
 			   AND (l.status = 'previsto' OR (r.automatico = 1 AND l.data = %s))
 			 ORDER BY l.valor_centavos DESC, l.id",
 			$cid,

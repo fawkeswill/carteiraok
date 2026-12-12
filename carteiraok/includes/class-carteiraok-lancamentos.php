@@ -78,7 +78,7 @@ class Carteiraok_Lancamentos {
 
 		$agora   = Carteiraok_Util::agora();
 		$status  = in_array( $d['status'] ?? '', array( 'previsto', 'confirmado' ), true ) ? $d['status'] : 'confirmado';
-		$origem  = in_array( $d['origem'] ?? '', array( 'manual', 'whatsapp', 'email', 'fatura', 'extrato', 'fixa', 'importacao' ), true ) ? $d['origem'] : 'manual';
+		$origem  = in_array( $d['origem'] ?? '', array( 'manual', 'whatsapp', 'email', 'fatura', 'extrato', 'fixa', 'importacao', 'captura' ), true ) ? $d['origem'] : 'manual';
 		$ids     = array();
 		$compra  = null;
 		// so_esta: grava só a parcela da fatura (com o n/N), sem criar as próximas.

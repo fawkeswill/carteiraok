@@ -25,6 +25,7 @@ class Carteiraok_Util {
 			'whatsapp_modelo_idioma' => 'pt_BR',
 			'avisos_ligados'      => 1, // aviso do dia (WhatsApp ou e-mail) para quem tem algo vencendo
 			'whatsapp_ligado'     => 0, // liga o robô do WhatsApp (precisa de token, ID do número e chave secreta do app)
+			'captura_ligada'      => 1, // compras e Pix capturados do celular (Atalhos do iPhone / MacroDroid), cada pessoa com a sua chave
 			'telegram_token'      => '',
 			'telegram_chat'       => '',
 			'ia_leituras_dia'     => 30, // leituras de arquivo por carteira por dia (0 = sem limite)

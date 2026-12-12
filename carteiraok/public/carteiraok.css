@@ -380,3 +380,7 @@ a.cok-chip { text-decoration: none; }
 .cok-grupo-novo select { flex: 1 1 10em; width: auto; }
 .cok-mini-forte { background: var(--cok-azul, #1a56db); color: #fff; }
 .cok-grupo-novo-msg { font-size: .82rem; color: var(--cok-vermelho); }
+/* Compras do celular (Minha conta) */
+.cok-caixa-chave { background: var(--cok-fundo); border-radius: 14px; padding: .6rem .9rem; margin: .6rem 0; }
+.cok-forms-linha { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
+.cok-forms-linha form { margin: 0; }
