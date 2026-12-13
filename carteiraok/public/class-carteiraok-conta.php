@@ -142,7 +142,13 @@ class Carteiraok_Conta {
 			'remember'      => ! empty( $p['lembrar'] ),
 		), is_ssl() );
 		if ( is_wp_error( $user ) ) {
-			self::voltar( 'entrar', 'E-mail ou senha não conferem.', array( 'email' => $email ) );
+			self::voltar( 'entrar', 'E-mail ou senha não conferem.', array( 'email' => $email, 'pedido' => preg_replace( '/[^a-z0-9]/', '', (string) ( $p['pedido'] ?? '' ) ) ) );
+		}
+		// Veio do "Conectar" do Claude: volta para a tela Permitir.
+		$ped = preg_replace( '/[^a-z0-9]/', '', (string) ( $p['pedido'] ?? '' ) );
+		if ( $ped && get_transient( 'carteiraok_oauth_pedido_' . $ped ) ) {
+			wp_safe_redirect( Carteiraok_OAuth::url_autorizar( array( 'pedido' => $ped ) ) );
+			exit;
 		}
 		wp_safe_redirect( Carteiraok_Painel::url() );
 		exit;
@@ -294,6 +300,7 @@ class Carteiraok_Conta {
 				<form class="cok-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 					<input type="hidden" name="action" value="carteiraok_entrar">
 					<?php wp_nonce_field( 'carteiraok_entrar' ); ?>
+					<?php $ped = preg_replace( '/[^a-z0-9]/', '', (string) ( $g['pedido'] ?? ( $d['pedido'] ?? '' ) ) ); if ( $ped ) : ?><input type="hidden" name="pedido" value="<?php echo esc_attr( $ped ); ?>"><p class="cok-nota">Entre para ligar o Claude à sua Carteira OK.</p><?php endif; ?>
 					<label>E-mail <input type="email" name="email" value="<?php echo $v( 'email' ); // phpcs:ignore ?>" required autocomplete="username"></label>
 					<label>Senha <input type="password" name="senha" required autocomplete="current-password"></label>
 					<label class="cok-check"><input type="checkbox" name="lembrar" value="1" checked> Manter conectado neste aparelho</label>

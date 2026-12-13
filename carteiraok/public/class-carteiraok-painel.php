@@ -301,6 +301,7 @@ class Carteiraok_Painel {
 			'transferido' => 'Transferência registrada. Saiu do saldo de uma conta e entrou no da outra (não conta como gasto nem como ganho).',
 			'senha'       => 'Senha trocada.',
 			'chave'       => 'Compras do celular ligadas. Copie a chave abaixo para o Atalhos.',
+			'claude'      => 'Conexão do Claude desligada. Ele não acessa mais a sua carteira por ela.',
 			'desligado'   => 'Compras do celular desligadas. A chave antiga não funciona mais.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
 			'descartado'  => 'Leitura descartada. Nada foi lançado.',
@@ -1342,6 +1343,7 @@ class Carteiraok_Painel {
 			}
 			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' ) . '<p><button class="cok-botao">Salvar</button></p></form>';
 		}
+		$h .= self::caixa_claude( $uid );
 		$h .= self::caixa_captura( $uid );
 		$h .= '<h3>Baixar ou excluir</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
 		$h .= '<details class="cok-perigo"><summary>Excluir minha conta</summary>';
@@ -1351,6 +1353,28 @@ class Carteiraok_Painel {
 		$h .= self::form_inicio( 'excluir_conta' ) . '<p><label>Sua senha<br><input type="password" name="senha" required autocomplete="current-password"></label></p>';
 		$h .= '<p><label>Digite EXCLUIR para confirmar<br><input type="text" name="confirma" required autocomplete="off"></label></p>';
 		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details>';
+		return $h;
+	}
+
+	/** Claude (conector MCP): como ligar e as conexões ativas, com Desligar. */
+	private static function caixa_claude( $uid ) {
+		if ( ! Carteiraok_MCP::ligado() ) {
+			return '';
+		}
+		$cons = Carteiraok_OAuth::da_pessoa( $uid );
+		$h    = '<h3 id="claude">Claude</h3>';
+		$h   .= '<p class="cok-nota">Ligue o app do Claude (celular, computador ou voz) à sua carteira e pergunte "quanto gastei com combustível este mês?" ou peça "lança 85 de almoço no cartão".</p>';
+		if ( $cons ) {
+			foreach ( $cons as $c ) {
+				$h .= '<div class="cok-forms-linha"><span>✅ ' . esc_html( $c->nome ? $c->nome : 'Claude' ) . ' · ligado em ' . esc_html( mysql2date( 'd/m/Y', $c->criado_em ) ) . ( $c->usado_em ? ' · último uso ' . esc_html( mysql2date( 'd/m H:i', $c->usado_em ) ) : '' ) . '</span>';
+				$h .= self::form_inicio( 'claude_desligar' ) . '<input type="hidden" name="id" value="' . (int) $c->id . '"><button class="cok-botao cok-claro" data-confirma="Desligar esta conexão do Claude?">Desligar</button></form></div>';
+			}
+		}
+		$h .= '<div class="cok-passos"><p><strong>Como ligar' . ( $cons ? ' em outra conta do Claude' : '' ) . ':</strong></p><ol>';
+		$h .= '<li>No Claude (claude.ai ou o app), abra <strong>Configurações › Conectores</strong> e toque em <strong>Adicionar conector personalizado</strong>.</li>';
+		$h .= '<li>Nome: <code>Carteira OK</code>. Endereço:<br><input type="text" readonly value="' . esc_attr( Carteiraok_MCP::url() ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></li>';
+		$h .= '<li>Toque em <strong>Adicionar</strong> e depois em <strong>Conectar</strong>. Entre com o seu e-mail e senha do Carteiraok e toque em <strong>Permitir</strong>.</li></ol>';
+		$h .= '<p class="cok-nota">O Claude consulta e lança, mas não apaga nada nem muda configurações. Desligar aqui corta o acesso na hora.</p></div>';
 		return $h;
 	}
 
@@ -1945,6 +1969,11 @@ class Carteiraok_Painel {
 					set_transient( 'carteiraok_captura_nova_' . $uid, Carteiraok_Captura::nova_chave( $uid ), 10 * MINUTE_IN_SECONDS );
 				}
 				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'chave' ) ) . '#celular' );
+				exit;
+
+			case 'claude_desligar':
+				Carteiraok_OAuth::desligar( $uid, (int) ( $p['id'] ?? 0 ) );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'claude' ) ) . '#claude' );
 				exit;
 
 			case 'captura_desligar':

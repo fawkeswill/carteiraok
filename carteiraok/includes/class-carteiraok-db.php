@@ -203,6 +203,26 @@ class Carteiraok_DB {
 			KEY carteira_data (carteira_id,data)
 		) {$c};" );
 
+		// DB 13: conexões do Claude (conector MCP). Só o hash dos tokens; uma linha por aparelho/conta do Claude.
+		$t = self::tabela( 'conectores' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			user_id BIGINT UNSIGNED NOT NULL,
+			client_id VARCHAR(40) NOT NULL,
+			nome VARCHAR(80) NULL,
+			acesso_hash CHAR(64) NULL,
+			acesso_expira DATETIME NULL,
+			renovacao_hash CHAR(64) NULL,
+			renovacao_expira DATETIME NULL,
+			criado_em DATETIME NOT NULL,
+			usado_em DATETIME NULL,
+			PRIMARY KEY  (id),
+			KEY acesso (acesso_hash),
+			KEY renovacao (renovacao_hash),
+			KEY pessoa (user_id)
+		) {$c};" );
+
 		// Cada entrada ou saída. competencia = mês em que conta no resultado (no cartão, o mês da fatura).
 		$t = self::tabela( 'lancamentos' );
 		dbDelta( "CREATE TABLE {$t} (

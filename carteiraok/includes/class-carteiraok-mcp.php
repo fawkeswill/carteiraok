@@ -1,0 +1,714 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Conector do Claude (MCP, Streamable HTTP, só JSON): POST /wp-json/carteiraok/v1/mcp.
+ *
+ * Caminho B do PROJETO-MCP-CarteiraOK.md (o próprio plugin fala o protocolo), escolhido com o dono em 12/12/2026:
+ * cada pessoa liga o Claude à carteira dela pelo login OAuth (Carteiraok_OAuth), sem usuário à parte e sem
+ * plugin extra. Os lançamentos usam as mesmas funções do painel e do WhatsApp, com origem "claude".
+ *
+ * Ferramentas: consultar_saldo, listar_lancamentos, resumo_por_categoria, listar_categorias_e_contas (leitura);
+ * lancar_despesa, lancar_receita, editar_lancamento (escrita, sem apagar). Valores na API em reais com ponto.
+ */
+class Carteiraok_MCP {
+
+	const ROTA      = 'mcp';
+	const PROTOCOLOS = array( '2025-06-18', '2025-03-26', '2024-11-05' );
+
+	public static function iniciar() {
+		add_action( 'rest_api_init', array( __CLASS__, 'rotas' ) );
+	}
+
+	public static function ligado() {
+		return (bool) Carteiraok_Util::config( 'mcp_ligado' );
+	}
+
+	public static function url() {
+		return rest_url( 'carteiraok/v1/' . self::ROTA );
+	}
+
+	public static function rotas() {
+		register_rest_route( 'carteiraok/v1', '/' . self::ROTA, array(
+			array( 'methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => array( __CLASS__, 'rota' ) ),
+			array( 'methods' => 'GET, DELETE', 'permission_callback' => '__return_true', 'callback' => array( __CLASS__, 'rota_sem_fluxo' ) ),
+		) );
+	}
+
+	/** Sem fluxo SSE: o servidor responde tudo em JSON no próprio POST. */
+	public static function rota_sem_fluxo() {
+		$r = new WP_REST_Response( null, 405 );
+		$r->header( 'Allow', 'POST' );
+		return $r;
+	}
+
+	private static function nao_autorizado() {
+		$r = new WP_REST_Response( array( 'error' => 'invalid_token', 'error_description' => 'Conecte o Claude à sua Carteira OK.' ), 401 );
+		$r->header( 'WWW-Authenticate', 'Bearer resource_metadata="' . home_url( '/.well-known/oauth-protected-resource' ) . '"' );
+		return $r;
+	}
+
+	private static function token( WP_REST_Request $req ) {
+		$auth = (string) $req->get_header( 'authorization' );
+		if ( '' === $auth && ! empty( $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ) ) {
+			$auth = (string) $_SERVER['REDIRECT_HTTP_AUTHORIZATION']; // phpcs:ignore
+		}
+		return 0 === stripos( $auth, 'Bearer ' ) ? trim( substr( $auth, 7 ) ) : '';
+	}
+
+	public static function rota( WP_REST_Request $req ) {
+		nocache_headers();
+		if ( ! self::ligado() ) {
+			return new WP_REST_Response( array( 'error' => 'desligado' ), 503 );
+		}
+		$con = Carteiraok_OAuth::conexao( self::token( $req ) );
+		if ( ! $con ) {
+			return self::nao_autorizado();
+		}
+		$u = get_userdata( (int) $con->user_id );
+		if ( ! $u || ! $u->has_cap( 'carteiraok_acessar' ) ) {
+			return self::nao_autorizado();
+		}
+		$corpo = json_decode( (string) $req->get_body(), true );
+		if ( ! is_array( $corpo ) ) {
+			return new WP_REST_Response( self::falha( null, -32700, 'JSON inválido.' ), 400 );
+		}
+		$lote  = isset( $corpo[0] );
+		$saida = array();
+		foreach ( $lote ? $corpo : array( $corpo ) as $msg ) {
+			$r = self::mensagem( (array) $msg, (int) $con->carteira_id, (int) $con->user_id );
+			if ( null !== $r ) {
+				$saida[] = $r;
+			}
+		}
+		if ( ! $saida ) {
+			return new WP_REST_Response( null, 202 ); // só notificações
+		}
+		return new WP_REST_Response( $lote ? $saida : $saida[0], 200 );
+	}
+
+	private static function falha( $id, $codigo, $texto ) {
+		return array( 'jsonrpc' => '2.0', 'id' => $id, 'error' => array( 'code' => $codigo, 'message' => $texto ) );
+	}
+
+	private static function certo( $id, $resultado ) {
+		return array( 'jsonrpc' => '2.0', 'id' => $id, 'result' => $resultado );
+	}
+
+	/** Uma mensagem JSON-RPC. Devolve a resposta, ou null para notificação. */
+	public static function mensagem( array $m, $cid, $uid ) {
+		$id     = $m['id'] ?? null;
+		$metodo = (string) ( $m['method'] ?? '' );
+		$p      = (array) ( $m['params'] ?? array() );
+		if ( ! array_key_exists( 'id', $m ) ) {
+			return null; // notifications/initialized e outras
+		}
+		switch ( $metodo ) {
+			case 'initialize':
+				$pedida = (string) ( $p['protocolVersion'] ?? '' );
+				return self::certo( $id, array(
+					'protocolVersion' => in_array( $pedida, self::PROTOCOLOS, true ) ? $pedida : self::PROTOCOLOS[0],
+					'capabilities'    => array( 'tools' => array( 'listChanged' => false ) ),
+					'serverInfo'      => array( 'name' => 'carteiraok', 'title' => 'Carteira OK', 'version' => CARTEIRAOK_VERSION ),
+					'instructions'    => 'Carteira OK: controle financeiro do dono de pequeno negócio (bolso e empresas sem misturar). Valores em reais. "Categoria" = grupo/subgrupo; "conta" = banco, cartão ou dinheiro. Antes de lançar, se não souber os nomes, chame listar_categorias_e_contas. Datas no fuso de Salvador (America/Bahia). Sempre confirme ao usuário o que foi gravado.',
+				) );
+			case 'ping':
+				return self::certo( $id, new stdClass() );
+			case 'tools/list':
+				return self::certo( $id, array( 'tools' => self::ferramentas() ) );
+			case 'tools/call':
+				$nome = (string) ( $p['name'] ?? '' );
+				$args = (array) ( $p['arguments'] ?? array() );
+				if ( ! method_exists( __CLASS__, 'f_' . $nome ) || ! in_array( $nome, array_column( self::ferramentas(), 'name' ), true ) ) {
+					return self::falha( $id, -32602, 'Ferramenta desconhecida: ' . $nome );
+				}
+				try {
+					$r = call_user_func( array( __CLASS__, 'f_' . $nome ), $cid, $uid, $args );
+				} catch ( Throwable $e ) {
+					Carteiraok_Log::aviso( 'MCP: erro em ' . $nome . ' (' . get_class( $e ) . ').' );
+					$r = new WP_Error( 'interno', 'Erro interno ao executar. Tente de novo.' );
+				}
+				if ( is_wp_error( $r ) ) {
+					$dados = $r->get_error_data();
+					$texto = $r->get_error_message() . ( $dados ? "\n" . wp_json_encode( $dados, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ) : '' );
+					return self::certo( $id, array( 'content' => array( array( 'type' => 'text', 'text' => $texto ) ), 'isError' => true ) );
+				}
+				return self::certo( $id, array(
+					'content'           => array( array( 'type' => 'text', 'text' => wp_json_encode( $r, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ) ) ),
+					'structuredContent' => $r,
+				) );
+			default:
+				return self::falha( $id, -32601, 'Método não suportado: ' . $metodo );
+		}
+	}
+
+	/* ---------------- Lista de ferramentas ---------------- */
+
+	public static function ferramentas() {
+		$data  = array( 'type' => 'string', 'description' => 'AAAA-MM-DD' );
+		$leit  = array( 'readOnlyHint' => true, 'destructiveHint' => false, 'openWorldHint' => false );
+		$escr  = array( 'readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false );
+		$lanc  = array(
+			'valor'                => array( 'type' => 'number', 'description' => 'Valor TOTAL em reais, positivo, com ponto (ex.: 85.5). Parcelado: o total da compra.' ),
+			'descricao'            => array( 'type' => 'string', 'description' => 'Curta: "Almoço", "Posto Shell", "Pró-labore Roda".' ),
+			'categoria'            => array( 'type' => 'string', 'description' => 'Nome ou id da categoria (ex.: "Alimentação > Restaurante" ou "Combustível"). Tem que existir: veja listar_categorias_e_contas.' ),
+			'data'                 => array_merge( $data, array( 'description' => 'AAAA-MM-DD; se não vier, hoje. Data futura entra como prevista.' ) ),
+			'conta'                => array( 'type' => 'string', 'description' => 'Banco, cartão ou dinheiro: nome, final de 4 dígitos ou id. Opcional.' ),
+			'parcelas'             => array( 'type' => 'integer', 'description' => 'Só no cartão de crédito: em quantas vezes (1 a 48). Cada parcela cai numa fatura.' ),
+			'de_quem'              => array( 'type' => 'string', 'description' => 'Pessoa ou empresa dona do gasto (nome ou id). Se não vier, quem está falando.' ),
+			'vou_receber_de_volta' => array( 'type' => 'boolean', 'description' => 'true se a empresa ou alguém vai devolver esse dinheiro.' ),
+			'confirmar_duplicado'  => array( 'type' => 'boolean', 'description' => 'Só use true se o usuário confirmou que quer lançar de novo um lançamento igual feito há menos de 2 minutos.' ),
+		);
+		return array(
+			array(
+				'name'        => 'consultar_saldo',
+				'title'       => 'Saldo e faturas',
+				'description' => 'Saldo de cada banco e dinheiro (e o total) e a fatura deste mês e do próximo de cada cartão.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array( 'conta' => array( 'type' => 'string', 'description' => 'Opcional: só esta conta ou cartão (nome, final ou id).' ) ) ),
+				'annotations' => $leit,
+			),
+			array(
+				'name'        => 'listar_lancamentos',
+				'title'       => 'Listar lançamentos',
+				'description' => 'Lançamentos do período (pela data da compra), do mais novo para o mais antigo. Sem datas: últimos 30 dias.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array(
+					'data_inicio' => $data,
+					'data_fim'    => $data,
+					'categoria'   => array( 'type' => 'string', 'description' => 'Nome ou id; inclui os subgrupos.' ),
+					'tipo'        => array( 'type' => 'string', 'enum' => array( 'despesa', 'receita', 'investimento' ) ),
+					'conta'       => array( 'type' => 'string' ),
+					'busca'       => array( 'type' => 'string', 'description' => 'Parte da descrição.' ),
+					'limite'      => array( 'type' => 'integer', 'description' => 'Padrão 20, máximo 100.' ),
+				) ),
+				'annotations' => $leit,
+			),
+			array(
+				'name'        => 'resumo_por_categoria',
+				'title'       => 'Resumo por categoria',
+				'description' => 'Quanto entrou, saiu e sobrou num mês ou período, com o total de despesas por categoria (pelo mês em que conta: no cartão, o mês da fatura). Inclui o que ainda está previsto.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array(
+					'mes'        => array( 'type' => 'string', 'description' => 'AAAA-MM. Se não vier e nem período, o mês atual.' ),
+					'mes_inicio' => array( 'type' => 'string', 'description' => 'AAAA-MM (período, até 24 meses).' ),
+					'mes_fim'    => array( 'type' => 'string', 'description' => 'AAAA-MM.' ),
+				) ),
+				'annotations' => $leit,
+			),
+			array(
+				'name'        => 'listar_categorias_e_contas',
+				'title'       => 'Categorias, contas e pessoas',
+				'description' => 'Categorias (grupos e subgrupos) de despesa, receita e investimento, contas (bancos, cartões com final e dias de fechamento/vencimento, dinheiro) e pessoas/empresas válidas. Use antes de lançar para não inventar nomes.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => new stdClass() ),
+				'annotations' => $leit,
+			),
+			array(
+				'name'        => 'lancar_despesa',
+				'title'       => 'Lançar despesa',
+				'description' => 'Grava um gasto na Carteira OK. Devolve o lançamento gravado para você confirmar ao usuário.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => $lanc, 'required' => array( 'valor', 'descricao', 'categoria' ) ),
+				'annotations' => $escr,
+			),
+			array(
+				'name'        => 'lancar_receita',
+				'title'       => 'Lançar receita',
+				'description' => 'Grava um dinheiro que entrou (salário, pró-labore, venda, Pix recebido). Devolve o lançamento gravado.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array_diff_key( $lanc, array( 'parcelas' => 1, 'vou_receber_de_volta' => 1 ) ), 'required' => array( 'valor', 'descricao', 'categoria' ) ),
+				'annotations' => $escr,
+			),
+			array(
+				'name'        => 'editar_lancamento',
+				'title'       => 'Corrigir lançamento',
+				'description' => 'Corrige um lançamento dos últimos 30 dias (pelo id de listar_lancamentos). Só muda os campos enviados. situacao=confirmado marca uma conta prevista como paga/recebida.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array(
+					'id'        => array( 'type' => 'integer' ),
+					'valor'     => array( 'type' => 'number' ),
+					'descricao' => array( 'type' => 'string' ),
+					'categoria' => array( 'type' => 'string' ),
+					'data'      => $data,
+					'conta'     => array( 'type' => 'string' ),
+					'de_quem'   => array( 'type' => 'string' ),
+					'situacao'  => array( 'type' => 'string', 'enum' => array( 'confirmado', 'previsto' ) ),
+				), 'required' => array( 'id' ) ),
+				'annotations' => $escr,
+			),
+		);
+	}
+
+	/* ---------------- Ajudantes ---------------- */
+
+	private static function norm( $s ) {
+		return trim( preg_replace( '/\s+/', ' ', remove_accents( mb_strtolower( (string) $s ) ) ) );
+	}
+
+	private static function reais( $centavos ) {
+		return round( (int) $centavos / 100, 2 );
+	}
+
+	/** Reais da API (85.5) → centavos, sem conta em ponto flutuante na gravação. */
+	private static function centavos( $v ) {
+		if ( is_int( $v ) || is_float( $v ) ) {
+			return (int) Carteiraok_Util::para_centavos( sprintf( '%.2f', $v ) );
+		}
+		return (int) Carteiraok_Util::para_centavos( (string) $v );
+	}
+
+	private static function data_ok( $d ) {
+		$dt = DateTime::createFromFormat( '!Y-m-d', (string) $d );
+		return $dt && $dt->format( 'Y-m-d' ) === (string) $d;
+	}
+
+	/** Categorias planas: [ id => [ nome "Pai > Filho", tipo, pai_id ] ]. */
+	private static function categorias( $cid ) {
+		$out = array();
+		foreach ( array( 'saida', 'entrada', 'investimento' ) as $tipo ) {
+			foreach ( Carteiraok_Carteira::grupos( $cid, $tipo ) as $g ) {
+				$out[ (int) $g->id ] = array( 'nome' => $g->nome, 'tipo' => $tipo, 'pai' => 0, 'folha' => $g->nome );
+				foreach ( $g->filhos as $f ) {
+					$out[ (int) $f->id ] = array( 'nome' => $g->nome . ' > ' . $f->nome, 'tipo' => $tipo, 'pai' => (int) $g->id, 'folha' => $f->nome );
+				}
+			}
+		}
+		return $out;
+	}
+
+	private static function nomes_tipo( $tipo ) {
+		return array( 'saida' => 'despesa', 'entrada' => 'receita', 'investimento' => 'investimento' )[ $tipo ] ?? $tipo;
+	}
+
+	/** Acha a categoria pelo id, "Pai > Filho" ou nome (único). Devolve id ou WP_Error com as válidas. */
+	private static function achar_categoria( $cid, $valor, $tipo = null ) {
+		$cats = self::categorias( $cid );
+		if ( $tipo ) {
+			$cats = array_filter( $cats, function ( $c ) use ( $tipo ) {
+				return $c['tipo'] === $tipo;
+			} );
+		}
+		$v = trim( (string) $valor );
+		if ( ctype_digit( $v ) && isset( $cats[ (int) $v ] ) ) {
+			return (int) $v;
+		}
+		$n      = self::norm( $v );
+		$achou  = array();
+		foreach ( $cats as $id => $c ) {
+			if ( self::norm( $c['nome'] ) === $n || self::norm( str_replace( ' > ', ' ', $c['nome'] ) ) === $n ) {
+				return $id;
+			}
+			if ( self::norm( $c['folha'] ) === $n ) {
+				$achou[] = $id;
+			}
+		}
+		if ( 1 === count( $achou ) ) {
+			return $achou[0];
+		}
+		$validas = array_values( array_map( function ( $id, $c ) {
+			return $id . ': ' . $c['nome'];
+		}, array_keys( $cats ), $cats ) );
+		return new WP_Error( 'categoria', ( $achou ? 'Mais de uma categoria com esse nome: escolha pelo nome completo ou id.' : 'Categoria "' . $v . '" não existe.' ) . ' Categorias válidas:', $validas );
+	}
+
+	private static function descrever_conta( $m ) {
+		return $m->apelido . ( $m->final4 ? ' •' . $m->final4 : '' );
+	}
+
+	/** Acha a conta pelo id, final de 4 dígitos ou nome. */
+	private static function achar_conta( $cid, $valor ) {
+		$v     = trim( (string) $valor );
+		$meios = Carteiraok_Carteira::meios( $cid );
+		$n     = self::norm( $v );
+		$achou = array();
+		foreach ( $meios as $m ) {
+			if ( ( ctype_digit( $v ) && strlen( $v ) < 4 && (int) $m->id === (int) $v ) || ( 4 === strlen( $v ) && ctype_digit( $v ) && $m->final4 === $v ) ) {
+				$achou[ (int) $m->id ] = $m;
+			} elseif ( self::norm( $m->apelido ) === $n || self::norm( self::descrever_conta( $m ) ) === $n ) {
+				return $m;
+			} elseif ( '' !== $n && ( false !== strpos( self::norm( $m->apelido ), $n ) || ( $m->instituicao && self::norm( $m->instituicao ) === $n ) ) ) {
+				$achou[ (int) $m->id ] = $m;
+			}
+		}
+		if ( ctype_digit( $v ) && ! $achou ) {
+			foreach ( $meios as $m ) {
+				if ( (int) $m->id === (int) $v ) {
+					return $m;
+				}
+			}
+		}
+		if ( 1 === count( $achou ) ) {
+			return reset( $achou );
+		}
+		$validas = array_map( function ( $m ) {
+			return $m->id . ': ' . self::descrever_conta( $m ) . ' (' . $m->tipo . ')';
+		}, $meios );
+		return new WP_Error( 'conta', ( $achou ? 'Mais de uma conta combina com "' . $v . '".' : 'Conta "' . $v . '" não existe.' ) . ' Contas válidas:', $validas );
+	}
+
+	private static function achar_titular( $cid, $valor ) {
+		$v = trim( (string) $valor );
+		$n = self::norm( $v );
+		$achou = array();
+		foreach ( Carteiraok_Carteira::titulares( $cid ) as $t ) {
+			if ( ( ctype_digit( $v ) && (int) $t->id === (int) $v ) || self::norm( $t->nome ) === $n ) {
+				return (int) $t->id;
+			}
+			if ( '' !== $n && 0 === strpos( self::norm( $t->nome ), $n ) ) {
+				$achou[] = (int) $t->id;
+			}
+		}
+		if ( 1 === count( $achou ) ) {
+			return $achou[0];
+		}
+		return new WP_Error( 'de_quem', 'Pessoa ou empresa "' . $v . '" não encontrada. Válidas:', array_map( function ( $t ) {
+			return $t->id . ': ' . $t->nome;
+		}, Carteiraok_Carteira::titulares( $cid ) ) );
+	}
+
+	/** Lançamento para a resposta. */
+	private static function linha( $l ) {
+		$meses = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
+		$r     = array(
+			'id'        => (int) $l->id,
+			'data'      => $l->data,
+			'descricao' => $l->descricao,
+			'valor'     => self::reais( $l->valor_centavos ),
+			'tipo'      => self::nomes_tipo( $l->tipo ),
+			'situacao'  => $l->status,
+			'categoria' => $l->grupo ? ( $l->grupo_pai ? $l->grupo_pai . ' > ' . $l->grupo : $l->grupo ) : null,
+			'conta'     => $l->meio ? $l->meio . ( $l->final4 ? ' •' . $l->final4 : '' ) : null,
+			'de_quem'   => $l->titular ? $l->titular : null,
+		);
+		if ( 'cartao' === $l->meio_tipo && $l->competencia ) {
+			$r['fatura'] = $meses[ (int) substr( $l->competencia, 5, 2 ) ] . '/' . substr( $l->competencia, 0, 4 );
+		}
+		if ( $l->parcelas ) {
+			$r['parcela'] = (int) $l->parcela . '/' . (int) $l->parcelas;
+		}
+		if ( (int) $l->valor_centavos < 0 ) {
+			$r['estorno'] = true;
+		}
+		if ( $l->reembolsavel ) {
+			$r['vou_receber_de_volta'] = true;
+		}
+		return $r;
+	}
+
+	private static function sql_base() {
+		return 'SELECT l.*, g.nome AS grupo, gp.nome AS grupo_pai, m.apelido AS meio, m.tipo AS meio_tipo, m.final4, t.nome AS titular
+			FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' l
+			LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' g ON g.id = l.grupo_id
+			LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' gp ON gp.id = g.pai_id
+			LEFT JOIN ' . Carteiraok_DB::tabela( 'meios' ) . ' m ON m.id = l.meio_id
+			LEFT JOIN ' . Carteiraok_DB::tabela( 'titulares' ) . ' t ON t.id = l.titular_id ';
+	}
+
+	private static function um( $cid, $id ) {
+		global $wpdb;
+		return $wpdb->get_row( $wpdb->prepare( self::sql_base() . 'WHERE l.id = %d AND l.carteira_id = %d', $id, $cid ) ); // phpcs:ignore
+	}
+
+	/* ---------------- Ferramentas de leitura ---------------- */
+
+	public static function f_listar_categorias_e_contas( $cid, $uid, array $a ) {
+		$cats = array( 'despesa' => array(), 'receita' => array(), 'investimento' => array() );
+		foreach ( self::categorias( $cid ) as $id => $c ) {
+			$cats[ self::nomes_tipo( $c['tipo'] ) ][] = array( 'id' => $id, 'nome' => $c['nome'] );
+		}
+		$contas = array();
+		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+			$x = array( 'id' => (int) $m->id, 'nome' => $m->apelido, 'tipo' => $m->tipo );
+			if ( $m->final4 ) {
+				$x['final'] = $m->final4;
+			}
+			if ( 'cartao' === $m->tipo ) {
+				$x['fecha_dia'] = (int) $m->dia_fechamento;
+				$x['vence_dia'] = (int) $m->dia_vencimento;
+			}
+			$contas[] = $x;
+		}
+		$pessoas = array();
+		foreach ( Carteiraok_Carteira::titulares( $cid ) as $t ) {
+			$pessoas[] = array( 'id' => (int) $t->id, 'nome' => $t->nome, 'tipo' => $t->tipo );
+		}
+		$u = get_userdata( $uid );
+		return array( 'quem_esta_falando' => $u ? $u->display_name : '', 'hoje' => Carteiraok_Util::agora( 'Y-m-d' ), 'categorias' => $cats, 'contas' => $contas, 'pessoas_e_empresas' => $pessoas );
+	}
+
+	public static function f_consultar_saldo( $cid, $uid, array $a ) {
+		$so = null;
+		if ( ! empty( $a['conta'] ) ) {
+			$so = self::achar_conta( $cid, $a['conta'] );
+			if ( is_wp_error( $so ) ) {
+				return $so;
+			}
+		}
+		$bancos = array();
+		$total  = 0;
+		$sem    = array();
+		foreach ( Carteiraok_Carteira::meios( $cid ) as $m ) {
+			if ( 'cartao' === $m->tipo || ( $so && (int) $so->id !== (int) $m->id ) ) {
+				continue;
+			}
+			$s = Carteiraok_Carteira::saldo_meio( $cid, $m );
+			if ( null === $s ) {
+				$sem[] = self::descrever_conta( $m );
+				continue;
+			}
+			$bancos[] = array( 'conta' => self::descrever_conta( $m ), 'saldo' => self::reais( $s ) );
+			$total   += $s;
+		}
+		$mes     = Carteiraok_Util::agora( 'Y-m-01' );
+		$cartoes = array();
+		foreach ( Carteiraok_Lancamentos::faturas( $cid, $mes, 2 ) as $f ) {
+			$m = $f['meio'];
+			if ( $so && (int) $so->id !== (int) $m->id ) {
+				continue;
+			}
+			$v        = array_values( $f['meses'] );
+			$cartoes[] = array(
+				'cartao'              => self::descrever_conta( $m ),
+				'vence_dia'           => (int) $m->dia_vencimento,
+				'fatura_deste_mes'    => self::reais( $v[0] ),
+				'fatura_do_proximo'   => self::reais( $v[1] ?? 0 ),
+			);
+		}
+		$r = array( 'hoje' => Carteiraok_Util::agora( 'Y-m-d' ), 'bancos_e_dinheiro' => $bancos, 'total_nos_bancos' => self::reais( $total ), 'cartoes' => $cartoes );
+		if ( $sem ) {
+			$r['sem_saldo_inicial'] = $sem;
+			$r['observacao']        = 'Contas sem saldo inicial informado no painel não entram no total.';
+		}
+		return $r;
+	}
+
+	public static function f_listar_lancamentos( $cid, $uid, array $a ) {
+		global $wpdb;
+		$hoje = Carteiraok_Util::agora( 'Y-m-d' );
+		$de   = self::data_ok( $a['data_inicio'] ?? '' ) ? $a['data_inicio'] : gmdate( 'Y-m-d', strtotime( $hoje . ' 12:00:00 -30 days' ) );
+		$ate  = self::data_ok( $a['data_fim'] ?? '' ) ? $a['data_fim'] : ( self::data_ok( $a['data_inicio'] ?? '' ) ? '9999-12-31' : $hoje );
+		$lim  = max( 1, min( 100, (int) ( $a['limite'] ?? 20 ) ) );
+		$onde = $wpdb->prepare( 'WHERE l.carteira_id = %d AND l.data BETWEEN %s AND %s', $cid, $de, $ate );
+		if ( ! empty( $a['tipo'] ) ) {
+			$tipo  = array( 'despesa' => 'saida', 'receita' => 'entrada', 'investimento' => 'investimento' )[ $a['tipo'] ] ?? '';
+			$onde .= $wpdb->prepare( ' AND l.tipo = %s', $tipo );
+		}
+		if ( ! empty( $a['categoria'] ) ) {
+			$g = self::achar_categoria( $cid, $a['categoria'] );
+			if ( is_wp_error( $g ) ) {
+				return $g;
+			}
+			$onde .= $wpdb->prepare( ' AND ( l.grupo_id = %d OR g.pai_id = %d )', $g, $g );
+		}
+		if ( ! empty( $a['conta'] ) ) {
+			$m = self::achar_conta( $cid, $a['conta'] );
+			if ( is_wp_error( $m ) ) {
+				return $m;
+			}
+			$onde .= $wpdb->prepare( ' AND l.meio_id = %d', $m->id );
+		}
+		if ( ! empty( $a['busca'] ) ) {
+			$onde .= $wpdb->prepare( ' AND l.descricao LIKE %s', '%' . $wpdb->esc_like( (string) $a['busca'] ) . '%' );
+		}
+		$linhas = $wpdb->get_results( self::sql_base() . $onde . ' ORDER BY l.data DESC, l.id DESC LIMIT ' . ( $lim + 1 ) ); // phpcs:ignore
+		$mais   = count( $linhas ) > $lim;
+		return array(
+			'periodo'      => array( 'de' => $de, 'ate' => $ate ),
+			'lancamentos'  => array_map( array( __CLASS__, 'linha' ), array_slice( $linhas, 0, $lim ) ),
+			'tem_mais'     => $mais,
+		);
+	}
+
+	public static function f_resumo_por_categoria( $cid, $uid, array $a ) {
+		$ok  = function ( $m ) {
+			return is_string( $m ) && preg_match( '/^\d{4}-(0[1-9]|1[0-2])$/', $m );
+		};
+		$ini = $ok( $a['mes_inicio'] ?? null ) ? $a['mes_inicio'] : ( $ok( $a['mes'] ?? null ) ? $a['mes'] : Carteiraok_Util::agora( 'Y-m' ) );
+		$fim = $ok( $a['mes_fim'] ?? null ) ? $a['mes_fim'] : ( $ok( $a['mes_inicio'] ?? null ) ? Carteiraok_Util::agora( 'Y-m' ) : $ini );
+		if ( $fim < $ini ) {
+			list( $ini, $fim ) = array( $fim, $ini );
+		}
+		$n = Carteiraok_Lancamentos::meses_entre( $ini . '-01', $fim . '-01' );
+		if ( $n >= 24 ) {
+			return new WP_Error( 'periodo', 'Período de até 24 meses.' );
+		}
+		$meses = array();
+		for ( $i = 0; $i <= $n; $i++ ) {
+			$meses[] = Carteiraok_Util::somar_meses( $ini . '-01', $i );
+		}
+		$t = array( 'entrada' => 0, 'saida' => 0, 'investimento' => 0, 'previsto_entrada' => 0, 'previsto_saida' => 0 );
+		$g = array();
+		$rec = array();
+		foreach ( $meses as $m ) {
+			$r = Carteiraok_Lancamentos::resumo_mes( $cid, $m );
+			foreach ( $t as $k => $v ) {
+				$t[ $k ] += (int) $r[ $k ];
+			}
+			foreach ( $r['por_grupo'] as $n => $v ) {
+				$g[ $n ] = ( $g[ $n ] ?? 0 ) + (int) $v;
+			}
+			foreach ( $r['a_receber'] as $n => $v ) {
+				$rec[ $n ] = ( $rec[ $n ] ?? 0 ) + (int) $v;
+			}
+		}
+		arsort( $g );
+		$cats = array();
+		foreach ( $g as $n => $v ) {
+			$cats[] = array( 'categoria' => $n, 'total' => self::reais( $v ), 'percentual' => $t['saida'] ? round( 100 * $v / $t['saida'], 1 ) : 0 );
+		}
+		$out = array(
+			'periodo'               => $ini === $fim ? $ini : $ini . ' a ' . $fim,
+			'receitas'              => self::reais( $t['entrada'] ),
+			'despesas'              => self::reais( $t['saida'] ),
+			'investimentos'         => self::reais( $t['investimento'] ),
+			'sobrou'                => self::reais( $t['entrada'] - $t['saida'] ),
+			'ainda_previsto'        => array( 'receitas' => self::reais( $t['previsto_entrada'] ), 'despesas' => self::reais( $t['previsto_saida'] ) ),
+			'despesas_por_categoria' => $cats,
+			'observacao'            => 'Os totais já incluem o que está previsto (contas fixas e parcelas ainda não pagas). No cartão, conta no mês da fatura.',
+		);
+		if ( $rec ) {
+			$out['a_receber_de_volta'] = array_map( function ( $n, $v ) {
+				return array( 'de' => $n, 'valor' => round( $v / 100, 2 ) );
+			}, array_keys( $rec ), $rec );
+		}
+		return $out;
+	}
+
+	/* ---------------- Ferramentas de escrita ---------------- */
+
+	public static function f_lancar_despesa( $cid, $uid, array $a ) {
+		return self::lancar( $cid, $uid, $a, 'saida' );
+	}
+
+	public static function f_lancar_receita( $cid, $uid, array $a ) {
+		unset( $a['parcelas'], $a['vou_receber_de_volta'] );
+		return self::lancar( $cid, $uid, $a, 'entrada' );
+	}
+
+	private static function lancar( $cid, $uid, array $a, $tipo ) {
+		global $wpdb;
+		$valor = self::centavos( $a['valor'] ?? 0 );
+		if ( $valor <= 0 ) {
+			return new WP_Error( 'valor', 'O valor tem que ser maior que zero (o tipo já diz se é despesa ou receita).' );
+		}
+		$desc = mb_substr( sanitize_text_field( (string) ( $a['descricao'] ?? '' ) ), 0, 160 );
+		if ( '' === $desc ) {
+			return new WP_Error( 'descricao', 'Falta a descrição.' );
+		}
+		$hoje = Carteiraok_Util::agora( 'Y-m-d' );
+		$data = isset( $a['data'] ) && '' !== $a['data'] ? (string) $a['data'] : $hoje;
+		if ( ! self::data_ok( $data ) ) {
+			return new WP_Error( 'data', 'Data inválida: use AAAA-MM-DD.' );
+		}
+		$grupo = self::achar_categoria( $cid, $a['categoria'] ?? '', $tipo );
+		if ( is_wp_error( $grupo ) ) {
+			return $grupo;
+		}
+		$meio = null;
+		if ( ! empty( $a['conta'] ) ) {
+			$meio = self::achar_conta( $cid, $a['conta'] );
+			if ( is_wp_error( $meio ) ) {
+				return $meio;
+			}
+		}
+		$parcelas = max( 1, min( 48, (int) ( $a['parcelas'] ?? 1 ) ) );
+		if ( $parcelas > 1 && ( ! $meio || 'cartao' !== $meio->tipo ) ) {
+			return new WP_Error( 'parcelas', 'Parcelado só no cartão de crédito: informe o cartão em "conta".' );
+		}
+		$titular = ! empty( $a['de_quem'] ) ? self::achar_titular( $cid, $a['de_quem'] ) : Carteiraok_Rapido::titular_da_pessoa( $cid, $uid );
+		if ( is_wp_error( $titular ) ) {
+			return $titular;
+		}
+		// Anti-duplicidade: igual (valor, descrição, data, tipo) gravado há menos de 2 minutos.
+		if ( empty( $a['confirmar_duplicado'] ) ) {
+			$igual = (int) $wpdb->get_var( $wpdb->prepare(
+				'SELECT id FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' WHERE carteira_id = %d AND tipo = %s AND data = %s AND descricao = %s AND criado_em >= %s
+				 AND ( valor_centavos = %d OR ( parcela = 1 AND ABS( valor_centavos * parcelas - %d ) <= parcelas ) ) LIMIT 1',
+				$cid, $tipo, $data, $desc, gmdate( 'Y-m-d H:i:s', strtotime( Carteiraok_Util::agora() ) - 120 ), $valor, $valor
+			) );
+			if ( $igual ) {
+				return new WP_Error( 'duplicado', 'Já existe um lançamento igual gravado há menos de 2 minutos (id ' . $igual . '). Pergunte ao usuário; se ele quiser mesmo outro, chame de novo com confirmar_duplicado=true.', self::linha( self::um( $cid, $igual ) ) );
+			}
+		}
+		$ids = Carteiraok_Lancamentos::gravar( $cid, array(
+			'tipo'              => $tipo,
+			'data'              => $data,
+			'valor'             => $valor,
+			'valor_em_centavos' => true,
+			'descricao'         => $desc,
+			'grupo_id'          => $grupo,
+			'titular_id'        => $titular,
+			'meio_id'           => $meio ? (int) $meio->id : 0,
+			'parcelas'          => $parcelas,
+			'reembolsavel'      => ! empty( $a['vou_receber_de_volta'] ) || ( 'saida' === $tipo && Carteiraok_Carteira::reembolsa( $cid, $titular ) ),
+			'origem'            => 'claude',
+			'status'            => $data > $hoje ? 'previsto' : 'confirmado',
+		), $uid );
+		if ( is_wp_error( $ids ) ) {
+			return $ids;
+		}
+		Carteiraok_Log::info( 'MCP: ' . ( 'saida' === $tipo ? 'lancar_despesa' : 'lancar_receita' ) . ' gravou o lançamento ' . (int) $ids[0] . ( $parcelas > 1 ? ' (' . $parcelas . ' parcelas)' : '' ) . ' na carteira ' . (int) $cid . '.' );
+		$r = array( 'gravado' => true, 'lancamento' => self::linha( self::um( $cid, (int) $ids[0] ) ) );
+		if ( $parcelas > 1 ) {
+			$r['total_da_compra'] = self::reais( $valor );
+			$r['parcelas']        = $parcelas;
+			$r['observacao']      = 'Uma parcela em cada fatura; as próximas ficam previstas.';
+		}
+		return $r;
+	}
+
+	public static function f_editar_lancamento( $cid, $uid, array $a ) {
+		$l = self::um( $cid, (int) ( $a['id'] ?? 0 ) );
+		if ( ! $l ) {
+			return new WP_Error( 'id', 'Lançamento não encontrado nesta carteira.' );
+		}
+		$limite = gmdate( 'Y-m-d', strtotime( Carteiraok_Util::agora( 'Y-m-d' ) . ' 12:00:00 -30 days' ) );
+		if ( $l->data < $limite && substr( (string) $l->criado_em, 0, 10 ) < $limite ) {
+			return new WP_Error( 'antigo', 'Só dá para corrigir por aqui lançamentos dos últimos 30 dias. Este é de ' . $l->data . ': corrija no painel.' );
+		}
+		$d = array( 'meio_id' => (int) $l->meio_id ); // o editar do painel apaga a conta se ela não vier
+		if ( isset( $a['valor'] ) ) {
+			$v = self::centavos( $a['valor'] );
+			if ( $v <= 0 ) {
+				return new WP_Error( 'valor', 'O valor tem que ser maior que zero.' );
+			}
+			$d['valor'] = number_format( $v / 100, 2, ',', '' );
+		}
+		if ( isset( $a['descricao'] ) && '' !== trim( (string) $a['descricao'] ) ) {
+			$d['descricao'] = (string) $a['descricao'];
+		}
+		if ( isset( $a['data'] ) ) {
+			if ( ! self::data_ok( $a['data'] ) ) {
+				return new WP_Error( 'data', 'Data inválida: use AAAA-MM-DD.' );
+			}
+			$d['data'] = $a['data'];
+		}
+		if ( isset( $a['categoria'] ) ) {
+			$g = self::achar_categoria( $cid, $a['categoria'], $l->tipo );
+			if ( is_wp_error( $g ) ) {
+				return $g;
+			}
+			$d['grupo_id'] = $g;
+		}
+		if ( isset( $a['conta'] ) ) {
+			$m = self::achar_conta( $cid, $a['conta'] );
+			if ( is_wp_error( $m ) ) {
+				return $m;
+			}
+			$d['meio_id'] = (int) $m->id;
+		}
+		if ( isset( $a['de_quem'] ) ) {
+			$t = self::achar_titular( $cid, $a['de_quem'] );
+			if ( is_wp_error( $t ) ) {
+				return $t;
+			}
+			$d['titular_id'] = $t;
+		}
+		$r = Carteiraok_Lancamentos::editar( $cid, (int) $l->id, $d );
+		if ( is_wp_error( $r ) ) {
+			return $r;
+		}
+		if ( isset( $a['situacao'] ) && in_array( $a['situacao'], array( 'confirmado', 'previsto' ), true ) && $a['situacao'] !== $l->status ) {
+			global $wpdb;
+			$wpdb->update( Carteiraok_DB::tabela( 'lancamentos' ), array( 'status' => $a['situacao'], 'atualizado_em' => Carteiraok_Util::agora() ), array( 'id' => (int) $l->id, 'carteira_id' => (int) $cid ) );
+		}
+		Carteiraok_Log::info( 'MCP: editar_lancamento mudou o lançamento ' . (int) $l->id . ' na carteira ' . (int) $cid . '.' );
+		return array( 'corrigido' => true, 'antes' => self::linha( $l ), 'agora' => self::linha( self::um( $cid, (int) $l->id ) ) );
+	}
+}

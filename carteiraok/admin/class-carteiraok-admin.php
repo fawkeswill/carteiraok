@@ -46,6 +46,7 @@ class Carteiraok_Admin {
 		$novos['whatsapp_ligado']   = ! empty( $p['whatsapp_ligado'] ) ? 1 : 0;
 		$novos['avisos_ligados']    = ! empty( $p['avisos_ligados'] ) ? 1 : 0;
 		$novos['captura_ligada']    = ! empty( $p['captura_ligada'] ) ? 1 : 0;
+		$novos['mcp_ligado']        = ! empty( $p['mcp_ligado'] ) ? 1 : 0;
 		$novos['whatsapp_modelo_agenda'] = preg_replace( '/[^a-z0-9_]/', '', strtolower( (string) ( $p['whatsapp_modelo_agenda'] ?? '' ) ) );
 		$novos['whatsapp_modelo_idioma'] = preg_replace( '/[^A-Za-z_]/', '', (string) ( $p['whatsapp_modelo_idioma'] ?? 'pt_BR' ) );
 		foreach ( array( 'pagina_termos_id', 'pagina_privacidade_id' ) as $k ) {
@@ -121,6 +122,11 @@ class Carteiraok_Admin {
 					<tr><th>Chave secreta do app</th><td><input type="password" name="whatsapp_app_secret" class="regular-text" autocomplete="off" placeholder="<?php echo $c['whatsapp_app_secret'] ? 'salva — cole outra para trocar' : 'App secret (confere a assinatura dos avisos)'; ?>"></td></tr>
 					<tr><th>Webhook</th><td><code><?php echo esc_html( Carteiraok_WhatsApp::url_webhook() ); ?></code><br>Código de verificação: <code><?php echo esc_html( Carteiraok_WhatsApp::codigo_verificacao() ); ?></code><br><span class="description">Campo a assinar: <code>messages</code>.</span></td></tr>
 					<tr><th></th><td><label><input type="checkbox" name="testar_whatsapp" value="1"> testar a conexão ao salvar</label></td></tr>
+				</table>
+				<h2>Conector do Claude</h2>
+				<table class="form-table">
+					<tr><th>Conector ligado</th><td><label><input type="checkbox" name="mcp_ligado" value="1" <?php checked( (int) $c['mcp_ligado'], 1 ); ?>> deixar cada pessoa ligar o Claude à própria carteira</label>
+						<p class="description">Endereço para o claude.ai: <code><?php echo esc_html( Carteiraok_MCP::url() ); ?></code>. Desligado, o endereço e o login recusam tudo; as conexões ficam guardadas.</p></td></tr>
 				</table>
 				<h2>Compras do celular</h2>
 				<table class="form-table">
