@@ -1035,4 +1035,99 @@ document.addEventListener( 'change', function ( ev ) {
 				} );
 		} );
 	} );
+
+	/* ---------- 0.35.0: jeito de app ---------- */
+
+	// Service worker: só guarda CSS, JS e imagens (nada de página nem de dinheiro).
+	var sw = document.querySelector( 'meta[name="cok-sw"]' );
+	if ( sw && 'serviceWorker' in navigator ) {
+		window.addEventListener( 'load', function () {
+			navigator.serviceWorker.register( sw.getAttribute( 'content' ), { scope: '/' } ).catch( function () {} );
+		} );
+	}
+
+	// Abertura com o "C": some assim que a tela carrega.
+	function tirarAbertura() {
+		var a = document.querySelector( '.cok-abertura' );
+		if ( ! a || document.documentElement.className.indexOf( 'cok-com-abertura' ) < 0 ) {
+			return;
+		}
+		setTimeout( function () {
+			a.classList.add( 'cok-sumindo' );
+			setTimeout( function () {
+				document.documentElement.classList.remove( 'cok-com-abertura' );
+			}, 380 );
+		}, 350 );
+	}
+	if ( 'complete' === document.readyState ) {
+		tirarAbertura();
+	} else {
+		window.addEventListener( 'load', tirarAbertura );
+	}
+
+	// "Mais" do menu de baixo: fecha ao tocar fora, no fundo escuro ou com Esc.
+	var mais = document.querySelector( '.cok-baixo-mais' );
+	if ( mais ) {
+		document.addEventListener( 'click', function ( ev ) {
+			if ( mais.open && ! ev.target.closest( '.cok-folha' ) && ! ev.target.closest( '.cok-baixo-mais > summary' ) ) {
+				mais.open = false;
+			}
+		} );
+		document.addEventListener( 'keydown', function ( ev ) {
+			if ( 'Escape' === ev.key && mais.open ) {
+				mais.open = false;
+				mais.querySelector( 'summary' ).focus();
+			}
+		} );
+	}
+
+	// Dica para pôr o app na tela de início (uma vez; "×" esconde de vez).
+	var painel = document.querySelector( '.cok-painel' );
+	var instalado = ( window.matchMedia && window.matchMedia( '(display-mode: standalone)' ).matches ) || window.navigator.standalone;
+	function jaFechou() {
+		try {
+			return !! localStorage.getItem( 'cokDicaApp' );
+		} catch ( e ) {
+			return true;
+		}
+	}
+	function mostrarDica( html, aoInstalar ) {
+		if ( ! painel || instalado || jaFechou() || painel.querySelector( '.cok-instalar' ) ) {
+			return;
+		}
+		var icone = document.querySelector( '.cok-abertura img' );
+		var d = document.createElement( 'div' );
+		d.className = 'cok-instalar';
+		d.setAttribute( 'role', 'note' );
+		d.innerHTML = ( icone ? '<img src="' + icone.getAttribute( 'src' ) + '" width="40" height="40" alt="">' : '' ) + '<p>' + html + '</p><button type="button" class="cok-instalar-fechar" aria-label="Fechar dica">×</button>';
+		d.querySelector( '.cok-instalar-fechar' ).addEventListener( 'click', function () {
+			try {
+				localStorage.setItem( 'cokDicaApp', '1' );
+			} catch ( e ) {}
+			d.remove();
+		} );
+		if ( aoInstalar ) {
+			d.querySelector( '[data-instalar]' ).addEventListener( 'click', aoInstalar );
+		}
+		var topo = painel.querySelector( '.cok-topo' );
+		painel.insertBefore( d, topo ? topo.nextSibling : painel.firstChild );
+		return d;
+	}
+	var ua = window.navigator.userAgent || '';
+	var ios = /iPhone|iPad|iPod/.test( ua ) || ( /Macintosh/.test( ua ) && window.navigator.maxTouchPoints > 1 );
+	if ( ios ) {
+		mostrarDica( '<strong>Use como app:</strong> no Safari, toque em Compartilhar <svg class="cok-ios-compartilhar" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 11v8.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V11"/></svg> e depois em <strong>Adicionar à Tela de Início</strong>.' );
+	}
+	window.addEventListener( 'beforeinstallprompt', function ( ev ) {
+		ev.preventDefault();
+		var pedido = ev;
+		var d = mostrarDica( '<strong>Use como app:</strong> fica na tela inicial e abre sem a barra do navegador. <button type="button" class="cok-mini cok-mini-forte" data-instalar>Instalar app</button>', function () {
+			pedido.prompt();
+			pedido.userChoice.then( function () {
+				if ( d ) {
+					d.remove();
+				}
+			} );
+		} );
+	} );
 } )();

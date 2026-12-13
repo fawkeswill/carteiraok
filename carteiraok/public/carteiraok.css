@@ -387,3 +387,71 @@ a.cok-chip { text-decoration: none; }
 .cok-passos { background: var(--cok-fundo); border-radius: 14px; padding: .4rem 1rem .6rem; margin: .6rem 0; }
 .cok-passos ol { padding-left: 1.3rem; }
 .cok-passos li { margin: .45rem 0; line-height: 1.45; }
+
+/* ---------- 0.35.0: jeito de app (PWA), menu de baixo e topo do Mês ---------- */
+
+/* Bordas do iPhone (entalhe e barra de início) também deitado */
+.cok-casca { padding-left: max(18px, env(safe-area-inset-left)); padding-right: max(18px, env(safe-area-inset-right)); }
+
+/* Abertura com o "C" (só no app instalado, 1ª tela da sessão) */
+.cok-abertura { display: none; }
+html.cok-com-abertura .cok-abertura { display: flex; position: fixed; inset: 0; z-index: 9999; background: #fff; flex-direction: column; align-items: center; justify-content: center; gap: .9rem; transition: opacity .35s ease; font: 700 1.15rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; letter-spacing: -.02em; color: #0b1220; }
+html.cok-com-abertura .cok-abertura img { border-radius: 22%; animation: cok-pulso 1.2s ease-in-out infinite; }
+html.cok-com-abertura .cok-abertura.cok-sumindo { opacity: 0; }
+@keyframes cok-pulso { 50% { transform: scale(.94); } }
+@media (prefers-reduced-motion: reduce) { html.cok-com-abertura .cok-abertura img { animation: none; } }
+
+/* Topo do Mês: o Sobrou grande */
+.cok-heroi { text-align: center; padding: .4rem 0 1.1rem; }
+.cok-heroi p { margin: 0; }
+.cok-heroi-rotulo { color: var(--cok-suave); font-size: .95rem; }
+.cok-heroi-valor { font-size: clamp(2.3rem, 11vw, 3.2rem); font-weight: 700; letter-spacing: -.035em; line-height: 1.15; margin: .1rem 0 .2rem !important; white-space: nowrap; }
+.cok-sobrou-txt { color: var(--cok-verde); }
+.cok-faltou-txt { color: var(--cok-vermelho); }
+.cok-heroi-extra { font-size: .88rem; color: var(--cok-suave); }
+.cok-heroi-extra strong { color: var(--cok-tinta); }
+.cok-heroi-par { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: 1rem; }
+.cok-heroi-par > div { background: var(--cok-fundo); border-radius: 16px; padding: .7rem .9rem; text-align: left; display: grid; gap: .1rem; }
+.cok-heroi-par span { font-size: .85rem; color: var(--cok-suave); display: flex; align-items: center; gap: .4rem; }
+.cok-heroi-par strong { font-size: clamp(1.02rem, 4.8vw, 1.25rem); white-space: nowrap; }
+.cok-ponto { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.cok-ponto-entra { background: var(--cok-verde); }
+.cok-ponto-sai { background: var(--cok-tinta); }
+.cok-comprometido-cartao { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: .6rem; background: var(--cok-azul-claro); border-radius: 16px; padding: .75rem .95rem; text-decoration: none; color: var(--cok-tinta) !important; margin-bottom: .4rem; }
+.cok-comprometido-cartao span { display: grid; font-size: .85rem; color: var(--cok-suave); line-height: 1.3; }
+.cok-comprometido-cartao small { font-size: .95rem; color: var(--cok-tinta); font-weight: 600; }
+.cok-comprometido-cartao strong { font-size: 1.1rem; white-space: nowrap; }
+.cok-comprometido-cartao i { font-style: normal; color: var(--cok-azul); font-size: 1.4rem; line-height: 1; }
+
+/* Dica "instale o app" */
+.cok-instalar { display: flex; gap: .7rem; align-items: center; background: var(--cok-fundo); border-radius: 16px; padding: .7rem .8rem; margin: 0 0 1rem; font-size: .9rem; line-height: 1.4; }
+.cok-instalar img { border-radius: 22%; flex: none; }
+.cok-instalar p { margin: 0; flex: 1; }
+.cok-instalar .cok-mini { white-space: nowrap; }
+.cok-instalar-fechar { border: 0; background: none; font-size: 1.3rem; line-height: 1; color: var(--cok-suave); cursor: pointer; padding: .2rem .3rem; }
+.cok-ios-compartilhar { display: inline-block; vertical-align: -3px; }
+
+/* Menu fixo embaixo: só no celular */
+.cok-baixo { display: none; }
+@media (max-width: 719px) {
+	.cok-painel .cok-abas { display: none; }
+	.cok-casca { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+	.cok-baixo { display: grid; grid-template-columns: repeat(5, 1fr); align-items: end; position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; background: #fff; /* sem backdrop-filter: ele prenderia a folha do Mais dentro da barra */ box-shadow: 0 -1px 0 var(--cok-linha); padding: .35rem max(.4rem, env(safe-area-inset-right)) calc(.35rem + env(safe-area-inset-bottom)) max(.4rem, env(safe-area-inset-left)); }
+	.cok-baixo-item { display: flex; flex-direction: column; align-items: center; gap: .1rem; padding: .25rem 0; font-size: .7rem; font-weight: 500; color: var(--cok-suave) !important; text-decoration: none; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; min-height: 48px; justify-content: flex-end; }
+	.cok-baixo-item::-webkit-details-marker { display: none; }
+	.cok-baixo-item.ativa, .cok-baixo-mais.ativa > .cok-baixo-item, .cok-baixo-mais[open] > .cok-baixo-item { color: var(--cok-azul) !important; }
+	.cok-baixo-mais-um { color: var(--cok-tinta) !important; }
+	.cok-baixo-bola { width: 52px; height: 52px; margin-top: -22px; border-radius: 50%; background: var(--cok-azul); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(10, 60, 240, .32); }
+	.cok-baixo-bola svg { width: 26px; height: 26px; }
+	.cok-baixo-mais { position: static; }
+	.cok-folha { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: #fff; border-radius: 22px 22px 0 0; box-shadow: 0 -10px 40px rgba(11, 18, 32, .18); padding: .5rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); display: grid; animation: cok-sobe .22s ease-out; }
+	.cok-baixo-mais[open]::before { content: ""; position: fixed; inset: 0; background: rgba(11, 18, 32, .32); z-index: 55; }
+	.cok-folha-alca { width: 38px; height: 5px; border-radius: 3px; background: var(--cok-linha); justify-self: center; margin: .2rem 0 .6rem; }
+	.cok-folha a { display: flex; justify-content: space-between; align-items: center; padding: .95rem .3rem; font-size: 1.02rem; font-weight: 500; text-decoration: none; color: var(--cok-tinta) !important; border-bottom: 1px solid var(--cok-linha); }
+	.cok-folha a span { color: var(--cok-suave); font-size: 1.3rem; line-height: 1; }
+	.cok-folha a.ativa { color: var(--cok-azul) !important; }
+	.cok-folha a.cok-folha-sair { border-bottom: 0; color: var(--cok-suave) !important; }
+	.cok-painel .cok-sair { display: none; }
+}
+@keyframes cok-sobe { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .cok-folha { animation: none; } }

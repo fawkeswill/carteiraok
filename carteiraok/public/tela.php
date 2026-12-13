@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 </head>
 <body <?php body_class( 'cok-corpo' ); ?>>
 <?php wp_body_open(); ?>
+<div class="cok-abertura" aria-hidden="true"><img src="<?php echo esc_url( Carteiraok_Tela::marca( 'icone-192.png' ) ); ?>" width="96" height="96" alt=""><span>CarteiraOK</span></div>
 <main class="cok-casca">
 <?php
 while ( have_posts() ) {

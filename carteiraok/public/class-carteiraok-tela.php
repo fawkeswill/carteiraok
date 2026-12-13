@@ -14,6 +14,7 @@ class Carteiraok_Tela {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'tirar_tema' ), 999 );
 		add_action( 'wp_head', array( __CLASS__, 'icones' ), 1 );
 		add_action( 'login_head', array( __CLASS__, 'icones' ), 1 );
+		add_action( 'init', array( __CLASS__, 'arquivos_app' ), 1 );
 		add_shortcode( 'carteiraok_inicio', array( __CLASS__, 'inicio' ) );
 	}
 
@@ -51,13 +52,120 @@ class Carteiraok_Tela {
 	}
 
 	public static function icones() {
-		if ( has_site_icon() ) {
-			return;
+		if ( ! has_site_icon() ) {
+			echo '<link rel="icon" type="image/png" sizes="32x32" href="' . esc_url( self::marca( 'icone-32.png' ) ) . '">' . "\n";
+			echo '<link rel="icon" type="image/png" sizes="192x192" href="' . esc_url( self::marca( 'icone-192.png' ) ) . '">' . "\n";
 		}
-		echo '<link rel="icon" type="image/png" sizes="32x32" href="' . esc_url( self::marca( 'icone-32.png' ) ) . '">' . "\n";
-		echo '<link rel="icon" type="image/png" sizes="192x192" href="' . esc_url( self::marca( 'icone-192.png' ) ) . '">' . "\n";
-		echo '<link rel="apple-touch-icon" href="' . esc_url( self::marca( 'icone-180.png' ) ) . '">' . "\n";
+		// Ícone da tela de início do iPhone: fundo cheio (o iOS pinta de preto o que é transparente).
+		echo '<link rel="apple-touch-icon" href="' . esc_url( self::marca( 'apple-180.png' ) ) . '">' . "\n";
 		echo '<meta name="theme-color" content="#ffffff">' . "\n";
+		if ( ! doing_action( 'login_head' ) && ! self::eh_tela() ) {
+			return; // páginas do tema (ex.: Política de Privacidade) não viram app
+		}
+		// App instalado (PWA): manifesto, jeito de app no iPhone e o service worker (só arquivos fixos).
+		echo '<link rel="manifest" href="' . esc_url( home_url( '/carteiraok.webmanifest' ) ) . '">' . "\n";
+		echo '<meta name="mobile-web-app-capable" content="yes">' . "\n";
+		echo '<meta name="apple-mobile-web-app-capable" content="yes">' . "\n";
+		echo '<meta name="apple-mobile-web-app-title" content="CarteiraOK">' . "\n";
+		echo '<meta name="apple-mobile-web-app-status-bar-style" content="default">' . "\n";
+		echo '<meta name="cok-sw" content="' . esc_url( home_url( '/carteiraok-sw.js' ) ) . '">' . "\n";
+		// Abertura com o "C" só no app instalado e só na 1ª tela da sessão (o painel recarrega a cada toque).
+		echo "<script>try{if((window.matchMedia('(display-mode: standalone)').matches||navigator.standalone)&&!sessionStorage.getItem('cokAberto')){document.documentElement.className+=' cok-com-abertura';sessionStorage.setItem('cokAberto','1');}}catch(e){}</script>\n";
+	}
+
+	/** Endereço (caminho) de uma URL do site, para o manifesto. */
+	private static function caminho( $url ) {
+		$c = (string) wp_parse_url( $url, PHP_URL_PATH );
+		$q = (string) wp_parse_url( $url, PHP_URL_QUERY );
+		return ( '' === $c ? '/' : $c ) . ( '' !== $q ? '?' . $q : '' );
+	}
+
+	/**
+	 * /carteiraok.webmanifest e /carteiraok-sw.js: ficam na raiz do site para o app cobrir todas as telas
+	 * (o WordPress manda para o index.php porque o arquivo não existe, como no OAuth).
+	 */
+	public static function arquivos_app() {
+		$caminho = (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ); // phpcs:ignore
+		$raiz    = rtrim( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ), '/' );
+		if ( $raiz . '/carteiraok.webmanifest' === $caminho ) {
+			self::enviar( 'application/manifest+json', wp_json_encode( self::manifesto(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 'public, max-age=3600' );
+		}
+		if ( $raiz . '/carteiraok-sw.js' === $caminho ) {
+			header( 'Service-Worker-Allowed: ' . ( '' === $raiz ? '/' : $raiz . '/' ) );
+			self::enviar( 'application/javascript', self::service_worker(), 'no-cache' );
+		}
+	}
+
+	private static function enviar( $tipo, $corpo, $cache ) {
+		do_action( 'litespeed_control_set_nocache', 'carteiraok app' );
+		status_header( 200 );
+		header( 'Content-Type: ' . $tipo . '; charset=utf-8' );
+		header( 'Cache-Control: ' . $cache );
+		header( 'X-Content-Type-Options: nosniff' );
+		echo $corpo; // phpcs:ignore WordPress.Security.EscapeOutput
+		exit;
+	}
+
+	public static function manifesto() {
+		$painel = self::caminho( Carteiraok_Painel::url() );
+		$raiz   = rtrim( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ), '/' ) . '/';
+		$icone  = function ( $arq, $t, $uso ) {
+			return array( 'src' => self::caminho( self::marca( $arq ) ), 'sizes' => $t . 'x' . $t, 'type' => 'image/png', 'purpose' => $uso );
+		};
+		return array(
+			'id'               => $painel,
+			'name'             => 'CarteiraOK',
+			'short_name'       => 'CarteiraOK',
+			'description'      => 'Seu dinheiro e o da sua empresa organizados, sem planilha.',
+			'lang'             => 'pt-BR',
+			'dir'              => 'ltr',
+			'start_url'        => $painel,
+			'scope'            => $raiz,
+			'display'          => 'standalone',
+			'orientation'      => 'portrait',
+			'background_color' => '#ffffff',
+			'theme_color'      => '#ffffff',
+			'categories'       => array( 'finance', 'productivity' ),
+			'icons'            => array(
+				$icone( 'icone-192.png', 192, 'any' ),
+				$icone( 'icone-512.png', 512, 'any' ),
+				$icone( 'mascara-192.png', 192, 'maskable' ),
+				$icone( 'mascara-512.png', 512, 'maskable' ),
+			),
+		);
+	}
+
+	/**
+	 * Service worker mínimo: guarda só CSS, JS e imagens do próprio plugin (com ?ver=, que muda a cada versão).
+	 * Nunca guarda páginas, admin-post, admin-ajax nem a API: tudo o que tem dinheiro ou pede login vai sempre à rede.
+	 */
+	public static function service_worker() {
+		$base = (string) wp_parse_url( CARTEIRAOK_URL . 'public/', PHP_URL_PATH );
+		return "/* CarteiraOK " . CARTEIRAOK_VERSION . " – só arquivos fixos; nada financeiro fica guardado. */\n"
+			. "var CACHE = 'cok-estaticos-" . CARTEIRAOK_VERSION . "';\n"
+			. 'var BASE = ' . wp_json_encode( $base ) . ";\n"
+			. <<<'JS'
+self.addEventListener( 'install', function () { self.skipWaiting(); } );
+self.addEventListener( 'activate', function ( e ) {
+	e.waitUntil( caches.keys().then( function ( ks ) {
+		return Promise.all( ks.filter( function ( k ) { return 0 === k.indexOf( 'cok-' ) && k !== CACHE; } ).map( function ( k ) { return caches.delete( k ); } ) );
+	} ).then( function () { return self.clients.claim(); } ) );
+} );
+self.addEventListener( 'fetch', function ( e ) {
+	var r = e.request;
+	if ( 'GET' !== r.method || 'navigate' === r.mode ) { return; }
+	var u = new URL( r.url );
+	if ( u.origin !== self.location.origin || 0 !== u.pathname.indexOf( BASE ) || ! /\.(css|js|png|jpe?g|svg|webp|woff2?)$/.test( u.pathname ) ) { return; }
+	e.respondWith( caches.open( CACHE ).then( function ( c ) {
+		return c.match( r ).then( function ( achou ) {
+			return achou || fetch( r ).then( function ( resp ) {
+				if ( resp.ok && 'basic' === resp.type ) { c.put( r, resp.clone() ); }
+				return resp;
+			} );
+		} );
+	} ) );
+} );
+JS;
 	}
 
 	/** Logo + nome, usado no topo das telas. */
