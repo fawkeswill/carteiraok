@@ -26,7 +26,7 @@
 .cok :focus-visible { outline: 2px solid var(--cok-azul); outline-offset: 2px; }
 
 /* Página limpa (modelo próprio, sem o tema) */
-body.cok-corpo { margin: 0; background: #fff; }
+body.cok-corpo { margin: 0; background: #f4f6fa; }
 .cok-casca { padding: max(16px, env(safe-area-inset-top)) 18px 48px; }
 
 .cok-logo { display: inline-flex; align-items: center; gap: .55rem; font-weight: 700; font-size: 1.1rem; letter-spacing: -.02em; color: var(--cok-tinta); }
@@ -528,3 +528,166 @@ html.cok-com-abertura .cok-abertura.cok-sumindo { opacity: 0; }
 .cok-fl-meio .cok-logo-banco { width: 28px; height: 28px; border-radius: 50%; }
 .cok-fl-meio .cok-emoji-meio, .cok-fl-meio .cok-linha-letra { width: 28px; height: 28px; font-size: .9rem; }
 .cok-linha:not(.cok-aberta):not(.cok-arrastando) .cok-linha-acoes { visibility: hidden; }
+
+/* ---------- 0.38.0: visual refinado minimalista (Estilo A — assinatura azul + cartões limpos) ---------- */
+
+/* Títulos de seção mais calmos e sem caixa alta gritada */
+.cok-painel h3 { text-transform: none; letter-spacing: -.005em; font-size: .86rem; font-weight: 650; color: var(--cok-suave); margin: 1.35rem .25rem .55rem; }
+.cok-secao-topo { display: flex; justify-content: space-between; align-items: baseline; margin: 1.35rem .25rem .55rem; }
+.cok-secao-topo h3 { margin: 0; }
+.cok-secao-dica { font-size: .78rem; color: var(--cok-azul); font-weight: 600; }
+
+/* Cartões brancos elevados sobre o fundo cinza-gelo (#f4f6fa) */
+.cok-cartao { background: #fff; border-radius: 20px; box-shadow: 0 1px 6px rgba(11, 18, 32, .04); overflow: hidden; }
+.cok-caixa, .cok-card-meio, .cok-instalar, .cok-capa-itens li, .cok-passos, .cok-caixa-chave { background: #fff; box-shadow: 0 1px 6px rgba(11, 18, 32, .04); }
+.cok-caixa.cok-ok { background: var(--cok-azul-claro); box-shadow: none; }
+.cok-caixa.cok-erro { background: var(--cok-vermelho-claro); box-shadow: none; }
+.cok-det { background: #fff; border: 0; border-radius: 18px; box-shadow: 0 1px 6px rgba(11, 18, 32, .04); }
+.cok-grade-rolagem { background: #fff; border: 0; border-radius: 20px; box-shadow: 0 1px 6px rgba(11, 18, 32, .04); }
+.cok-grade thead th { background: #fafbfd; }
+.cok-num { background: #fff; box-shadow: 0 1px 6px rgba(11, 18, 32, .04); }
+.cok-envio { background: linear-gradient(135deg, #eef5ff 0%, #f5f8ff 100%); border: 1px solid #dbe6ff; border-radius: 20px; padding: .9rem 1.05rem; margin-bottom: 1rem; }
+.cok-envio h3 { margin: 0 0 .7rem; color: var(--cok-tinta); font-size: .95rem; }
+.cok-abas a:hover { background: #fff; }
+
+/* Cabeçalho compacto: logo à esquerda, pílula do mês + olhinho à direita */
+.cok-topo { padding: .15rem 0 .85rem; gap: .6rem; }
+.cok-topo-acoes { display: flex; align-items: center; gap: .45rem; }
+.cok-navmes-pilula { display: inline-flex; align-items: center; gap: .15rem; background: #fff; border-radius: 999px; padding: .2rem .35rem; box-shadow: 0 1px 4px rgba(11, 18, 32, .06); font-size: .84rem; font-weight: 600; color: var(--cok-tinta); }
+.cok-navmes-pilula a { text-decoration: none; color: var(--cok-suave); font-size: 1.1rem; line-height: 1; padding: .15rem .4rem; border-radius: 999px; }
+.cok-navmes-pilula a:hover { background: var(--cok-fundo); color: var(--cok-tinta); }
+.cok-navmes-pilula span { min-width: 3.6em; text-align: center; white-space: nowrap; }
+
+.cok-olho { width: 34px; height: 34px; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 1px 4px rgba(11, 18, 32, .06); color: #475467; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; -webkit-tap-highlight-color: transparent; }
+.cok-olho:hover { color: var(--cok-tinta); }
+.cok-olho-off { display: none; }
+html.cok-oculto .cok-olho-ver { display: none; }
+html.cok-oculto .cok-olho-off { display: inline-flex; }
+.cok-val { transition: filter .2s ease; }
+html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
+
+/* Cartão assinatura azul no topo do Mês (Estilo A) */
+.cok-heroi.cok-heroi-marca { position: relative; overflow: hidden; text-align: left; color: #fff; border-radius: 24px; padding: 1.25rem 1.25rem 1rem; background: linear-gradient(140deg, #06218a 0%, #0a3cf0 54%, #00aee8 100%); box-shadow: 0 16px 34px -16px rgba(10, 60, 240, .52); }
+.cok-heroi.cok-heroi-marca::after { content: ""; position: absolute; width: 210px; height: 210px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .18) 0%, rgba(255, 255, 255, 0) 70%); top: -85px; right: -65px; pointer-events: none; }
+.cok-heroi.cok-heroi-marca.cok-heroi-neg { background: linear-gradient(140deg, #161d30 0%, #242f49 58%, #3a2330 100%); box-shadow: 0 16px 34px -16px rgba(11, 18, 32, .45); }
+.cok-heroi-topo { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.cok-heroi-marca .cok-heroi-rotulo { color: rgba(255, 255, 255, .86); font-size: .88rem; font-weight: 500; }
+.cok-heroi-selo { font-size: .72rem; font-weight: 600; padding: .2rem .6rem; border-radius: 999px; background: rgba(255, 255, 255, .18); color: #fff; white-space: nowrap; }
+.cok-heroi-neg .cok-heroi-selo { background: rgba(248, 113, 113, .24); color: #fecaca; }
+.cok-heroi-marca .cok-heroi-valor { display: inline-flex; align-items: baseline; gap: .18rem; margin: .35rem 0 .65rem !important; font-size: 1rem; line-height: 1.05; letter-spacing: -.035em; color: #fff; }
+.cok-heroi-rs { font-size: 1.15rem; font-weight: 600; opacity: .82; }
+.cok-heroi-marca .cok-heroi-valor strong { font-size: clamp(2.15rem, 9.5vw, 2.85rem); font-weight: 750; letter-spacing: -.035em; }
+.cok-heroi-cent { font-size: 1.25rem; font-weight: 600; opacity: .78; }
+.cok-heroi-marca .cok-heroi-extra { font-size: .84rem; color: rgba(255, 255, 255, .84); margin: -.25rem 0 .7rem !important; }
+.cok-heroi-marca .cok-heroi-extra strong { color: #fff; }
+.cok-heroi-progresso { margin-bottom: .85rem; }
+.cok-heroi-trilho { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .2); overflow: hidden; }
+.cok-heroi-trilho i { display: block; height: 100%; border-radius: 99px; background: #7ce8ff; }
+.cok-heroi-neg .cok-heroi-trilho i { background: #fca5a5; }
+.cok-heroi-leg { display: flex; justify-content: space-between; gap: .6rem; margin-top: .32rem; font-size: .74rem; color: rgba(255, 255, 255, .8); }
+.cok-heroi-marca .cok-heroi-par { margin-top: .2rem; padding-top: .75rem; border-top: 1px solid rgba(255, 255, 255, .18); gap: 0; }
+.cok-heroi-marca .cok-heroi-par > div { background: none; border-radius: 0; padding: 0; }
+.cok-heroi-marca .cok-heroi-par > div + div { border-left: 1px solid rgba(255, 255, 255, .18); padding-left: .9rem; }
+.cok-heroi-marca .cok-heroi-par span { color: rgba(255, 255, 255, .82); font-size: .78rem; }
+.cok-heroi-marca .cok-heroi-par strong { color: #fff; font-size: clamp(1rem, 4.5vw, 1.18rem); font-weight: 700; margin-top: .1rem; }
+.cok-heroi-marca .cok-ponto-entra { background: #6ee7b7; }
+.cok-heroi-marca .cok-ponto-sai { background: rgba(255, 255, 255, .78); }
+
+/* Cartão "Comprometido nos cartões" */
+.cok-comprometido-cartao { grid-template-columns: 36px 1fr auto auto; gap: .7rem; background: #fff; border-radius: 20px; padding: .82rem 1rem; margin: .75rem 0 0; box-shadow: 0 1px 6px rgba(11, 18, 32, .04); }
+.cok-comp-ic { width: 36px; height: 36px; border-radius: 12px; background: var(--cok-azul-claro); color: var(--cok-azul); display: inline-flex; align-items: center; justify-content: center; }
+.cok-comp-ic svg { width: 20px; height: 20px; }
+.cok-comp-txt { display: grid; font-size: .78rem; color: var(--cok-suave); line-height: 1.3; }
+.cok-comp-txt small { font-size: .92rem; color: var(--cok-tinta); font-weight: 600; }
+.cok-comprometido-cartao strong { font-size: 1rem; font-weight: 700; }
+.cok-comp-seta { color: var(--cok-azul); display: inline-flex; align-items: center; }
+
+/* Listas agrupadas dentro de um único cartão branco (.cok-cartao) */
+.cok-cartao.cok-meios-mes { display: block; gap: 0; }
+.cok-cartao .cok-meio-mes { border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; border-bottom: 1px solid #f0f2f6; background: transparent; }
+.cok-cartao .cok-meio-mes:last-child { border-bottom: 0; }
+.cok-cartao .cok-meio-mes > summary { padding: .82rem 1rem; gap: .65rem; }
+.cok-cartao .cok-meio-mes > summary::before { content: none; }
+.cok-cartao .cok-meio-mes > summary:active { background: #fafbfd; }
+.cok-meio-nome { display: flex; align-items: center; gap: .7rem; min-width: 0; flex: 1; }
+.cok-meio-txt { display: grid; min-width: 0; line-height: 1.28; }
+.cok-meio-tit { font-size: .95rem; font-weight: 600; color: var(--cok-tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cok-final4 { color: var(--cok-suave); font-weight: 500; }
+.cok-meio-txt small { font-size: .78rem; color: var(--cok-suave); margin-top: .12rem; }
+.cok-meio-dir { display: inline-flex; align-items: center; gap: .3rem; flex: none; }
+.cok-meio-dir strong { font-size: .95rem; font-weight: 650; white-space: nowrap; }
+.cok-chev { color: #98a2b3; display: inline-flex; transition: transform .18s ease, color .18s ease; }
+.cok-meio-mes[open] > summary .cok-chev { transform: rotate(90deg); color: var(--cok-azul); }
+.cok-letra-grupo { background: var(--cok-azul-claro) !important; color: var(--cok-azul) !important; font-weight: 700 !important; }
+.cok-tag-acao { background: var(--cok-azul-claro); border-color: transparent; color: var(--cok-azul) !important; font-weight: 600; text-decoration: none; padding: .08rem .5rem; }
+.cok-vazio-card { padding: .95rem 1rem; margin: 0; }
+.cok-meios-sub { background: #fafbfd; padding-left: .6rem; border-top: 1px solid #f0f2f6; }
+
+/* Lançamentos dentro de um grupo aberto no cartão */
+.cok-cartao .cok-meio-mes > .cok-lista-curta { margin: 0; background: #fafbfd; border-top: 1px solid #f2f4f8; padding: .15rem 0; }
+.cok-cartao .cok-meio-mes > .cok-lista-curta .cok-linha-a { background: #fafbfd; padding: .62rem 1rem .62rem 1.25rem; }
+.cok-cartao .cok-meio-mes > .cok-lista-curta li.cok-linha { border-bottom-color: #eef1f6; }
+.cok-cartao-lista .cok-lista-curta { margin: 0; }
+.cok-cartao-lista .cok-lista-curta .cok-linha-a { padding: .75rem 1rem; background: #fff; }
+.cok-cartao-lista .cok-lista-curta li.cok-linha { border-bottom-color: #f0f2f6; }
+
+/* Total integrado no rodapé do cartão */
+.cok-cartao > .cok-total-linha { border-radius: 0; background: #fafbfd; border-top: 1px solid #f0f2f6; padding: .72rem 1rem; font-size: .86rem; }
+.cok-cartao > .cok-total-linha span { color: var(--cok-suave); font-weight: 500; }
+.cok-cartao > .cok-total-linha strong { font-size: .92rem; font-weight: 700; }
+
+/* Nos bancos hoje agrupado */
+.cok-cartao .cok-saldos { margin: 0; }
+.cok-cartao .cok-saldos li { padding: .75rem 1rem; border-bottom: 1px solid #f0f2f6; }
+.cok-cartao .cok-saldos li:last-child { border-bottom: 0; }
+.cok-rodape-mes { margin: 1.2rem .25rem 0; }
+
+/* Barra inferior: efeito vidro fosco (em ::before para não prender a folha do Mais) + botão + com degradê */
+@media (max-width: 719px) {
+	.cok-baixo { background: transparent; box-shadow: none; }
+	.cok-baixo::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(255, 255, 255, .86); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-top: 1px solid rgba(11, 18, 32, .06); }
+	.cok-baixo-bola { background: linear-gradient(135deg, #00c2ff 0%, #0a3cf0 75%); box-shadow: 0 8px 20px rgba(10, 60, 240, .38); }
+}
+
+/* Aba Lançar: formulário em cartão branco + valor grande centralizado */
+.cok-cartao-form { padding: 1.15rem 1.1rem 1.2rem; max-width: 560px; }
+.cok-cartao-form .cok-form { max-width: none; }
+.cok-form-tit { margin-top: 0 !important; }
+.cok-cartao-form .cok-tipos { background: #f2f4f8; padding: 4px; border-radius: 14px; gap: 4px; }
+.cok-cartao-form .cok-tipos span { border: 0; border-radius: 10px; padding: .5rem .4rem; font-size: .88rem; font-weight: 500; color: var(--cok-suave); }
+.cok-cartao-form .cok-tipos input:checked + span { background: #fff; color: var(--cok-tinta); font-weight: 650; box-shadow: 0 1px 4px rgba(11, 18, 32, .08); }
+.cok-valor-grande { text-align: center; padding: .55rem 0 1rem; border-bottom: 1px solid #f0f2f6; margin-bottom: .25rem; }
+.cok-valor-linha { display: flex; align-items: baseline; justify-content: center; gap: .3rem; margin-top: .15rem; }
+.cok-valor-linha small { font-size: 1.25rem; font-weight: 600; color: #98a2b3; }
+.cok-form .cok-valor-grande input[name="valor"] { width: min(210px, 75%); border: 0; background: transparent; padding: .15rem 0; text-align: center; font-size: clamp(2rem, 9vw, 2.5rem); font-weight: 750; letter-spacing: -.03em; color: var(--cok-tinta); border-radius: 0; }
+.cok-form .cok-valor-grande input[name="valor"]:focus { outline: none; }
+.cok-lancar-fim { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1rem; margin: .4rem 0 0; }
+.cok-botao-cheio { flex: 1 1 200px; text-align: center; border-radius: 14px; padding: .85rem 1.3rem; background: linear-gradient(135deg, #00b4ff 0%, #0a3cf0 70%); box-shadow: 0 8px 20px -8px rgba(10, 60, 240, .5); }
+
+/* Aba Cartões: pílulas rápidas + resumo da fatura + linhas limpas */
+.cok-cartoes-pilulas { display: flex; gap: .6rem; overflow-x: auto; padding: .15rem .1rem .5rem; margin: 0 -.1rem .4rem; scrollbar-width: none; }
+.cok-cartoes-pilulas::-webkit-scrollbar { display: none; }
+.cok-cartao-pilula { flex: 0 0 auto; min-width: 150px; display: flex; align-items: center; gap: .6rem; padding: .65rem .85rem; border-radius: 16px; background: #fff; border: 1.5px solid transparent; box-shadow: 0 1px 6px rgba(11, 18, 32, .04); text-decoration: none; color: var(--cok-tinta) !important; }
+.cok-cartao-pilula.ativa { border-color: var(--cok-azul); }
+.cok-pilula-txt { display: grid; min-width: 0; line-height: 1.25; }
+.cok-pilula-txt strong { font-size: .88rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cok-pilula-txt small { font-size: .8rem; color: var(--cok-suave); }
+.cok-fatura-resumo { padding: 1rem 1.1rem; margin-bottom: .4rem; }
+.cok-fatura-topo { display: flex; justify-content: space-between; align-items: center; gap: .7rem; }
+.cok-fatura-total { font-size: clamp(1.7rem, 7vw, 2.15rem); font-weight: 750; letter-spacing: -.03em; margin-top: .65rem; }
+.cok-fatura-lista { margin: 0; }
+.cok-fatura-lista li { padding: 0; border-bottom: 1px solid #f0f2f6; }
+.cok-fatura-lista li:last-child { border-bottom: 0; }
+.cok-fatura-a { display: flex; justify-content: space-between; align-items: center; gap: .75rem; width: 100%; padding: .78rem 1rem; text-decoration: none; color: var(--cok-tinta) !important; }
+.cok-fatura-a:active { background: #fafbfd; }
+.cok-fatura-txt { display: grid; gap: .15rem; min-width: 0; }
+.cok-fatura-tit { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.cok-fatura-tit strong { font-weight: 600; font-size: .94rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cok-fatura-txt small { font-size: .8rem; color: var(--cok-suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cok-fatura-a > strong { font-size: .94rem; font-weight: 650; white-space: nowrap; }
+
+/* Desktop: manter o cartão principal elegante sem ficar largo demais */
+@media (min-width: 720px) {
+	.cok-heroi.cok-heroi-marca { padding: 1.5rem 1.7rem 1.25rem; }
+	.cok-cartao-pilula { min-width: 185px; }
+}

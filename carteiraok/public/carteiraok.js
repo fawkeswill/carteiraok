@@ -1065,6 +1065,24 @@ document.addEventListener( 'change', function ( ev ) {
 		window.addEventListener( 'load', tirarAbertura );
 	}
 
+	// Olhinho do topo: oculta ou mostra todos os valores (.cok-val), lembrando a escolha no aparelho.
+	var olho = document.querySelector( '.cok-olho' );
+	if ( olho ) {
+		var sincronizarOlho = function () {
+			var off = document.documentElement.classList.contains( 'cok-oculto' );
+			olho.setAttribute( 'aria-pressed', off ? 'true' : 'false' );
+			olho.setAttribute( 'aria-label', off ? 'Mostrar valores' : 'Ocultar valores' );
+		};
+		sincronizarOlho();
+		olho.addEventListener( 'click', function () {
+			var off = document.documentElement.classList.toggle( 'cok-oculto' );
+			try {
+				localStorage.setItem( 'cokOculto', off ? '1' : '0' );
+			} catch ( e ) {}
+			sincronizarOlho();
+		} );
+	}
+
 	// "Mais" do menu de baixo: fecha ao tocar fora, no fundo escuro ou com Esc.
 	var mais = document.querySelector( '.cok-baixo-mais' );
 	if ( mais ) {

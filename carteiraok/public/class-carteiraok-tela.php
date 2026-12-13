@@ -58,7 +58,7 @@ class Carteiraok_Tela {
 		}
 		// Ícone da tela de início do iPhone: fundo cheio (o iOS pinta de preto o que é transparente).
 		echo '<link rel="apple-touch-icon" href="' . esc_url( self::marca( 'apple-180.png' ) ) . '">' . "\n";
-		echo '<meta name="theme-color" content="#ffffff">' . "\n";
+		echo '<meta name="theme-color" content="#f4f6fa">' . "\n";
 		if ( ! doing_action( 'login_head' ) && ! self::eh_tela() ) {
 			return; // páginas do tema (ex.: Política de Privacidade) não viram app
 		}
@@ -69,8 +69,8 @@ class Carteiraok_Tela {
 		echo '<meta name="apple-mobile-web-app-title" content="CarteiraOK">' . "\n";
 		echo '<meta name="apple-mobile-web-app-status-bar-style" content="default">' . "\n";
 		echo '<meta name="cok-sw" content="' . esc_url( home_url( '/carteiraok-sw.js' ) ) . '">' . "\n";
-		// Abertura com o "C" só no app instalado e só na 1ª tela da sessão (o painel recarrega a cada toque).
-		echo "<script>try{if((window.matchMedia('(display-mode: standalone)').matches||navigator.standalone)&&!sessionStorage.getItem('cokAberto')){document.documentElement.className+=' cok-com-abertura';sessionStorage.setItem('cokAberto','1');}}catch(e){}</script>\n";
+		// Abertura com o "C" (1ª tela da sessão no app) e modo ocultar valores antes de pintar a tela.
+		echo "<script>try{if((window.matchMedia('(display-mode: standalone)').matches||navigator.standalone)&&!sessionStorage.getItem('cokAberto')){document.documentElement.className+=' cok-com-abertura';sessionStorage.setItem('cokAberto','1');}if(localStorage.getItem('cokOculto')==='1'){document.documentElement.className+=' cok-oculto';}}catch(e){}</script>\n";
 	}
 
 	/** Endereço (caminho) de uma URL do site, para o manifesto. */
@@ -123,8 +123,8 @@ class Carteiraok_Tela {
 			'scope'            => $raiz,
 			'display'          => 'standalone',
 			'orientation'      => 'portrait',
-			'background_color' => '#ffffff',
-			'theme_color'      => '#ffffff',
+			'background_color' => '#f4f6fa',
+			'theme_color'      => '#f4f6fa',
 			'categories'       => array( 'finance', 'productivity' ),
 			'icons'            => array(
 				$icone( 'icone-192.png', 192, 'any' ),
@@ -169,8 +169,8 @@ JS;
 	}
 
 	/** Logo + nome, usado no topo das telas. */
-	public static function logo( $tamanho = 32 ) {
-		return '<span class="cok-logo"><img src="' . esc_url( self::marca( 'icone-96.png' ) ) . '" width="' . (int) $tamanho . '" height="' . (int) $tamanho . '" alt=""><span>Carteiraok</span></span>';
+	public static function logo( $tamanho = 30 ) {
+		return '<span class="cok-logo"><img src="' . esc_url( self::marca( 'icone-96.png' ) ) . '" width="' . (int) $tamanho . '" height="' . (int) $tamanho . '" alt=""><span>CarteiraOK</span></span>';
 	}
 
 	/** Capa do site: [carteiraok_inicio]. */
