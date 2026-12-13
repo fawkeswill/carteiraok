@@ -1152,21 +1152,23 @@ document.addEventListener( 'change', function ( ev ) {
 		return document.querySelector( '.cok-folha-lanc' );
 	}
 
-	// Toque numa linha: abre a folha com Editar · Pago ✓ · Apagar (sem JS, a linha abre o Editar).
-	document.addEventListener( 'click', function ( ev ) {
-		var a = ev.target.closest( '.cok-linha-a' );
+	// Abre a folha de um lançamento. modo: tudo (toque), pagar ou apagar (botões do arrastar).
+	function abrirFolha( li, modo ) {
 		var f = folha();
-		if ( ! a || ! f || 'function' !== typeof f.showModal ) {
-			return;
-		}
-		var li = a.closest( '[data-lanc]' );
 		var d;
+		if ( ! f || 'function' !== typeof f.showModal ) {
+			return false;
+		}
 		try {
 			d = JSON.parse( li.getAttribute( 'data-lanc' ) );
 		} catch ( e ) {
-			return;
+			return false;
 		}
-		ev.preventDefault();
+		if ( 'pagar' === modo && ! d.pagar ) {
+			modo = 'tudo';
+		}
+		f.setAttribute( 'data-modo', modo );
+		f.setAttribute( 'data-pode-pagar', d.pagar ? '1' : '' );
 		f.querySelector( '#cok-fl-titulo' ).textContent = d.desc;
 		f.querySelector( '.cok-fl-det' ).textContent = d.det;
 		f.querySelector( '.cok-fl-valor' ).textContent = ( 'entrada' === d.tipo ? '+ ' : '' ) + d.valor;
@@ -1174,9 +1176,12 @@ document.addEventListener( 'change', function ( ev ) {
 			i.value = d.id;
 		} );
 		var pagar = f.querySelector( '.cok-fl-pagar' );
-		pagar.hidden = ! d.pagar;
+		pagar.querySelector( 'legend' ).textContent = 'entrada' === d.tipo ? 'Recebeu em qual conta?' : 'Pagou por onde?';
+		pagar.querySelector( '.cok-fl-bt-pagar' ).textContent = 'entrada' === d.tipo ? 'Confirmar recebimento' : 'Confirmar pagamento';
 		pagar.querySelector( 'input[name="valor"]' ).value = '';
-		pagar.querySelector( '.cok-fl-bt-pagar' ).textContent = d.pagar || 'Pago ✓';
+		f.querySelector( '.cok-fl-ir-pagar' ).firstChild.textContent = 'entrada' === d.tipo ? 'Recebi' : 'Pagar';
+		var marcado = pagar.querySelector( 'input[name="meio_id"][value="' + ( d.meio || 0 ) + '"]' ) || pagar.querySelector( 'input[name="meio_id"][value="0"]' );
+		marcado.checked = true;
 		var alc = pagar.querySelector( '.cok-fl-alcance' );
 		alc.hidden = true;
 		alc.setAttribute( 'data-pode', d.alcance ? '1' : '' );
@@ -1186,7 +1191,117 @@ document.addEventListener( 'change', function ( ev ) {
 		todas.hidden = ! d.parcelas;
 		todas.querySelector( 'input' ).checked = false;
 		todas.querySelector( 'span' ).textContent = d.parcelas || '';
+		fecharArrastos();
 		f.showModal();
+		return true;
+	}
+
+	// Toque numa linha: folha completa (sem JS, a linha abre o Editar). Botões do arrastar: direto em Pagar ou Apagar.
+	document.addEventListener( 'click', function ( ev ) {
+		var sw = ev.target.closest( '.cok-sw' );
+		var a = ev.target.closest( '.cok-linha-a' );
+		if ( sw ) {
+			ev.preventDefault();
+			abrirFolha( sw.closest( '[data-lanc]' ), sw.getAttribute( 'data-modo' ) );
+			return;
+		}
+		if ( ! a ) {
+			return;
+		}
+		var li = a.closest( '[data-lanc]' );
+		if ( li.classList.contains( 'cok-aberta' ) || li.getAttribute( 'data-arrastou' ) ) {
+			ev.preventDefault(); // toque numa linha aberta (ou fim de um arrasto) só fecha
+			li.removeAttribute( 'data-arrastou' );
+			fecharArrastos();
+			return;
+		}
+		if ( abrirFolha( li, 'tudo' ) ) {
+			ev.preventDefault();
+		}
+	} );
+
+	// Na folha completa, "Apagar" vira a pergunta de confirmação.
+	document.addEventListener( 'click', function ( ev ) {
+		if ( ev.target.closest( '.cok-fl-bt-apagar' ) ) {
+			folha().setAttribute( 'data-modo', 'apagar' );
+		}
+		if ( ev.target.closest( '.cok-fl-ir-pagar' ) ) {
+			folha().setAttribute( 'data-modo', 'pagar' );
+		}
+	} );
+
+	/* Arrastar a linha: para a esquerda mostra Pagar e Apagar; para a direita (ou tocar fora) fecha. */
+	function larguraAcoes( li ) {
+		var ac = li.querySelector( '.cok-linha-acoes' );
+		return ac ? ac.offsetWidth : 0;
+	}
+	function posicionar( li, x, animar ) {
+		var a = li.querySelector( '.cok-linha-a' );
+		a.style.transition = animar ? '' : 'none';
+		a.style.transform = x ? 'translateX(' + x + 'px)' : '';
+		li.classList.toggle( 'cok-aberta', x < 0 && animar );
+		li.classList.add( 'cok-arrastando' ); // botões visíveis enquanto mexe e enquanto volta
+		clearTimeout( li._cokVolta );
+		if ( animar && ! x ) {
+			li._cokVolta = setTimeout( function () {
+				li.classList.remove( 'cok-arrastando' );
+			}, 260 );
+		}
+	}
+	function fecharArrastos( exceto ) {
+		document.querySelectorAll( '.cok-linha.cok-aberta' ).forEach( function ( li ) {
+			if ( li !== exceto ) {
+				posicionar( li, 0, true );
+			}
+		} );
+	}
+	var arr = null;
+	document.addEventListener( 'touchstart', function ( ev ) {
+		var li = ev.target.closest( '.cok-linha' );
+		if ( ! li || ev.target.closest( '.cok-sw' ) || 1 !== ev.touches.length ) {
+			if ( ! ev.target.closest( '.cok-linha-acoes' ) ) {
+				fecharArrastos();
+			}
+			arr = null;
+			return;
+		}
+		fecharArrastos( li );
+		arr = { li: li, x0: ev.touches[0].clientX, y0: ev.touches[0].clientY, base: li.classList.contains( 'cok-aberta' ) ? -larguraAcoes( li ) : 0, dx: 0, lado: null };
+	}, { passive: true } );
+	document.addEventListener( 'touchmove', function ( ev ) {
+		if ( ! arr ) {
+			return;
+		}
+		var dx = ev.touches[0].clientX - arr.x0;
+		var dy = ev.touches[0].clientY - arr.y0;
+		if ( null === arr.lado ) {
+			if ( Math.abs( dx ) < 8 && Math.abs( dy ) < 8 ) {
+				return;
+			}
+			arr.lado = Math.abs( dx ) > Math.abs( dy ) ? 'h' : 'v';
+		}
+		if ( 'h' !== arr.lado ) {
+			return;
+		}
+		var w = larguraAcoes( arr.li );
+		arr.dx = dx;
+		posicionar( arr.li, Math.max( -w - 24, Math.min( 0, arr.base + dx ) ), false );
+	}, { passive: true } );
+	document.addEventListener( 'touchend', function () {
+		if ( ! arr ) {
+			return;
+		}
+		if ( 'h' === arr.lado ) {
+			var w = larguraAcoes( arr.li );
+			var abre = arr.base + arr.dx < -w / 2;
+			posicionar( arr.li, abre ? -w : 0, true );
+			arr.li.setAttribute( 'data-arrastou', '1' );
+			var li = arr.li;
+			setTimeout( function () {
+				li.removeAttribute( 'data-arrastou' );
+			}, 400 );
+		}
+		arr = null;
 	} );
 
 	// "daqui pra frente" só aparece quando a pessoa corrige o valor de uma fixa.
