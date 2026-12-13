@@ -112,16 +112,16 @@ class Carteiraok_MCP {
 					'protocolVersion' => in_array( $pedida, self::PROTOCOLOS, true ) ? $pedida : self::PROTOCOLOS[0],
 					'capabilities'    => array( 'tools' => array( 'listChanged' => false ) ),
 					'serverInfo'      => array( 'name' => 'carteiraok', 'title' => 'Carteira OK', 'version' => CARTEIRAOK_VERSION ),
-					'instructions'    => 'Carteira OK: controle financeiro do dono de pequeno negócio (bolso e empresas sem misturar). Valores em reais. "Categoria" = grupo/subgrupo; "conta" = banco, cartão ou dinheiro. Antes de lançar, se não souber os nomes, chame listar_categorias_e_contas. Datas no fuso de Salvador (America/Bahia). Sempre confirme ao usuário o que foi gravado.',
+					'instructions'    => 'Carteira OK: controle financeiro do dono de pequeno negócio (bolso e empresas sem misturar). Valores em reais. "Categoria" = grupo/subgrupo; "conta" = banco, cartão ou dinheiro. Antes de lançar, se não souber os nomes, chame listar_categorias_e_contas. Datas no fuso de Salvador (America/Bahia). Sempre confirme ao usuário o que foi gravado. No começo de cada conversa, chame listar_pendencias e, se houver alguma aberta, pergunte se a pessoa gastou lá. Sempre que indicar um lugar onde a pessoa possa gastar, chame criar_pendencia sem perguntar.',
 				) );
 			case 'ping':
 				return self::certo( $id, new stdClass() );
 			case 'tools/list':
-				return self::certo( $id, array( 'tools' => self::ferramentas() ) );
+				return self::certo( $id, array( 'tools' => self::ferramentas( $uid ) ) );
 			case 'tools/call':
 				$nome = (string) ( $p['name'] ?? '' );
 				$args = (array) ( $p['arguments'] ?? array() );
-				if ( ! method_exists( __CLASS__, 'f_' . $nome ) || ! in_array( $nome, array_column( self::ferramentas(), 'name' ), true ) ) {
+				if ( ! method_exists( __CLASS__, 'f_' . $nome ) || ! in_array( $nome, array_column( self::ferramentas( $uid ), 'name' ), true ) ) {
 					return self::falha( $id, -32602, 'Ferramenta desconhecida: ' . $nome );
 				}
 				try {
@@ -146,7 +146,7 @@ class Carteiraok_MCP {
 
 	/* ---------------- Lista de ferramentas ---------------- */
 
-	public static function ferramentas() {
+	public static function ferramentas( $uid = 0 ) {
 		$data  = array( 'type' => 'string', 'description' => 'AAAA-MM-DD' );
 		$leit  = array( 'readOnlyHint' => true, 'destructiveHint' => false, 'openWorldHint' => false );
 		$escr  = array( 'readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false );
@@ -160,8 +160,10 @@ class Carteiraok_MCP {
 			'de_quem'              => array( 'type' => 'string', 'description' => 'Pessoa ou empresa dona do gasto (nome ou id). Se não vier, quem está falando.' ),
 			'vou_receber_de_volta' => array( 'type' => 'boolean', 'description' => 'true se a empresa ou alguém vai devolver esse dinheiro.' ),
 			'confirmar_duplicado'  => array( 'type' => 'boolean', 'description' => 'Só use true se o usuário confirmou que quer lançar de novo um lançamento igual feito há menos de 2 minutos.' ),
+			'estabelecimento'      => array( 'type' => 'string', 'description' => 'Opcional: nome do lugar onde gastou (ex.: "Posto Shell Paralela").' ),
+			'endereco'             => array( 'type' => 'string', 'description' => 'Opcional: endereço do lugar.' ),
 		);
-		return array(
+		$lista = array(
 			array(
 				'name'        => 'consultar_saldo',
 				'title'       => 'Saldo e faturas',
@@ -232,7 +234,75 @@ class Carteiraok_MCP {
 				), 'required' => array( 'id' ) ),
 				'annotations' => $escr,
 			),
+			array(
+				'name'        => 'criar_pendencia',
+				'title'       => 'Anotar lugar para perguntar depois',
+				'description' => 'Chame SEMPRE, sem perguntar ao usuário, logo depois de indicar um lugar onde ele pode gastar dinheiro: posto, restaurante, lanchonete, loja, farmácia, mercado, estacionamento, oficina, shopping, material de construção etc. Depois o robô do WhatsApp (e você, na próxima conversa) pergunta se ele gastou lá, para lançar. Uma pendência por lugar escolhido (se indicar vários, a do que ele escolher ou a do mais provável). Não use para lugares sem gasto (prefeitura, endereço de alguém).',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array(
+					'tipo'               => array( 'type' => 'string', 'description' => 'Livre: "abastecimento", "restaurante", "estacionamento", "farmácia", "shopping"...' ),
+					'estabelecimento'    => array( 'type' => 'string', 'description' => 'Nome do lugar.' ),
+					'endereco'           => array( 'type' => 'string' ),
+					'lat'                => array( 'type' => 'number' ),
+					'lon'                => array( 'type' => 'number' ),
+					'categoria_sugerida' => array( 'type' => 'string', 'description' => 'Categoria de despesa da Carteira OK (nome ou id), se souber.' ),
+					'varias_compras'     => array( 'type' => 'boolean', 'description' => 'true para shopping, feira ou lugar com várias lojas: aceita vários lançamentos.' ),
+				), 'required' => array( 'tipo', 'estabelecimento' ) ),
+				'annotations' => $escr,
+			),
+			array(
+				'name'        => 'listar_pendencias',
+				'title'       => 'Pendências abertas',
+				'description' => 'Lugares indicados nas últimas 48 h em que o usuário ainda não disse se gastou. Chame no começo da conversa e pergunte das abertas. Traz também os possíveis gastos não lançados (expirados) dos últimos 7 dias.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => new stdClass() ),
+				'annotations' => $leit,
+			),
+			array(
+				'name'        => 'concluir_pendencia',
+				'title'       => 'Resolver pendência',
+				'description' => 'acao=lancar grava a despesa (já com o nome e o endereço do lugar; categoria sugerida da pendência se não vier outra); acao=nao_gastei descarta; acao=ja_registrei procura um lançamento parecido do mesmo dia e só fecha. Em lugar com várias compras, mande fechar=false até a última.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array(
+					'id'        => array( 'type' => 'integer' ),
+					'acao'      => array( 'type' => 'string', 'enum' => array( 'lancar', 'nao_gastei', 'ja_registrei' ) ),
+					'valor'     => $lanc['valor'],
+					'conta'     => $lanc['conta'],
+					'categoria' => array( 'type' => 'string', 'description' => 'Se não vier, a sugerida na pendência.' ),
+					'descricao' => array( 'type' => 'string', 'description' => 'Se não vier, o nome do lugar.' ),
+					'parcelas'  => $lanc['parcelas'],
+					'de_quem'   => $lanc['de_quem'],
+					'data'      => $lanc['data'],
+					'fechar'    => array( 'type' => 'boolean', 'description' => 'Padrão true. false mantém aberta para mais compras no mesmo lugar.' ),
+				), 'required' => array( 'id', 'acao' ) ),
+				'annotations' => $escr,
+			),
 		);
+		if ( $uid && Carteiraok_Localizacao::ligado( $uid ) ) {
+			$lista[] = array(
+				'name'        => 'onde_estou',
+				'title'       => 'Onde estou',
+				'description' => 'Última posição do celular do usuário: endereço aproximado (rua, bairro, cidade), coordenadas, precisão, bateria e há quanto tempo foi registrada. Se vier "desatualizada": true, NÃO afirme que ele está lá agora; diga quando foi a última posição. Use para buscar lugares perto dele sem pedir o endereço.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => new stdClass() ),
+				'annotations' => $leit,
+			);
+			$lista[] = array(
+				'name'        => 'historico_localizacao',
+				'title'       => 'Onde estive',
+				'description' => 'Paradas do usuário num período (até 7 dias), com endereço e horário de chegada e saída (Salvador). Sem datas: hoje.',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array( 'data_inicio' => $data, 'data_fim' => $data ) ),
+				'annotations' => $leit,
+			);
+			$lista[] = array(
+				'name'        => 'distancia_ate',
+				'title'       => 'Distância até',
+				'description' => 'Distância em linha reta da última posição do usuário até um endereço ou coordenada. Não é a distância de carro (que costuma ser 20 a 40% maior).',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array(
+					'endereco' => array( 'type' => 'string', 'description' => 'Endereço ou nome do lugar (de preferência com bairro e cidade).' ),
+					'lat'      => array( 'type' => 'number' ),
+					'lon'      => array( 'type' => 'number' ),
+				) ),
+				'annotations' => $leit,
+			);
+		}
+		return $lista;
 	}
 
 	/* ---------------- Ajudantes ---------------- */
@@ -387,6 +457,9 @@ class Carteiraok_MCP {
 		}
 		if ( $l->reembolsavel ) {
 			$r['vou_receber_de_volta'] = true;
+		}
+		if ( ! empty( $l->local_nome ) || ! empty( $l->local_endereco ) ) {
+			$r['local'] = trim( $l->local_nome . ( $l->local_endereco ? ' · ' . $l->local_endereco : '' ), ' ·' );
 		}
 		return $r;
 	}
@@ -581,7 +654,7 @@ class Carteiraok_MCP {
 		return self::lancar( $cid, $uid, $a, 'entrada' );
 	}
 
-	private static function lancar( $cid, $uid, array $a, $tipo ) {
+	public static function lancar( $cid, $uid, array $a, $tipo ) {
 		global $wpdb;
 		$valor = self::centavos( $a['valor'] ?? 0 );
 		if ( $valor <= 0 ) {
@@ -643,6 +716,20 @@ class Carteiraok_MCP {
 		if ( is_wp_error( $ids ) ) {
 			return $ids;
 		}
+		$local = (object) array(
+			'estabelecimento' => isset( $a['estabelecimento'] ) ? sanitize_text_field( (string) $a['estabelecimento'] ) : '',
+			'endereco'        => isset( $a['endereco'] ) ? sanitize_text_field( (string) $a['endereco'] ) : '',
+			'lat'             => isset( $a['lat'] ) && is_numeric( $a['lat'] ) ? (float) $a['lat'] : null,
+			'lon'             => isset( $a['lon'] ) && is_numeric( $a['lon'] ) ? (float) $a['lon'] : null,
+		);
+		if ( null === $local->lat && $data === $hoje && Carteiraok_Localizacao::ligado( $uid ) ) {
+			$u = Carteiraok_Localizacao::ultima( $uid ); // sem local informado: onde o celular estava (se for recente)
+			if ( $u && time() - strtotime( $u->registrado_em . ' UTC' ) <= Carteiraok_Localizacao::VELHA_MIN * MINUTE_IN_SECONDS ) {
+				$local->lat = (float) $u->lat;
+				$local->lon = (float) $u->lon;
+			}
+		}
+		Carteiraok_Pendencias::marcar_local( $cid, $ids, $local );
 		Carteiraok_Log::info( 'MCP: ' . ( 'saida' === $tipo ? 'lancar_despesa' : 'lancar_receita' ) . ' gravou o lançamento ' . (int) $ids[0] . ( $parcelas > 1 ? ' (' . $parcelas . ' parcelas)' : '' ) . ' na carteira ' . (int) $cid . '.' );
 		$r = array( 'gravado' => true, 'lancamento' => self::linha( self::um( $cid, (int) $ids[0] ) ) );
 		if ( $parcelas > 1 ) {
@@ -710,5 +797,217 @@ class Carteiraok_MCP {
 		}
 		Carteiraok_Log::info( 'MCP: editar_lancamento mudou o lançamento ' . (int) $l->id . ' na carteira ' . (int) $cid . '.' );
 		return array( 'corrigido' => true, 'antes' => self::linha( $l ), 'agora' => self::linha( self::um( $cid, (int) $l->id ) ) );
+	}
+
+	/* ---------------- Pendências ---------------- */
+
+	public static function f_criar_pendencia( $cid, $uid, array $a ) {
+		$nome = trim( sanitize_text_field( (string) ( $a['estabelecimento'] ?? '' ) ) );
+		if ( '' === $nome ) {
+			return new WP_Error( 'estabelecimento', 'Falta o nome do lugar.' );
+		}
+		// O mesmo lugar já está aberto (nas últimas 48 h): não duplica.
+		foreach ( Carteiraok_Pendencias::abertas( $cid, $uid ) as $p ) {
+			if ( self::norm( $p->estabelecimento ) === self::norm( $nome ) ) {
+				return array( 'criada' => false, 'ja_existia' => true, 'pendencia' => Carteiraok_Pendencias::descrever( $p ) );
+			}
+		}
+		$grupo = 0;
+		if ( ! empty( $a['categoria_sugerida'] ) ) {
+			$g     = self::achar_categoria( $cid, $a['categoria_sugerida'], 'saida' );
+			$grupo = is_wp_error( $g ) ? 0 : $g;
+		}
+		if ( ! $grupo ) {
+			$grupo = Carteiraok_Pendencias::grupo_pelo_tipo( $cid, ( $a['tipo'] ?? '' ) . ' ' . $nome );
+		}
+		$lat = isset( $a['lat'] ) && is_numeric( $a['lat'] ) ? (float) $a['lat'] : null;
+		$lon = isset( $a['lon'] ) && is_numeric( $a['lon'] ) ? (float) $a['lon'] : null;
+		if ( null === $lat && ! empty( $a['endereco'] ) && Carteiraok_Localizacao::ligado( $uid ) ) {
+			$c = Carteiraok_Localizacao::coordenadas( $nome . ', ' . $a['endereco'], Carteiraok_Localizacao::ultima( $uid ) );
+			if ( ! $c ) {
+				$c = Carteiraok_Localizacao::coordenadas( (string) $a['endereco'], Carteiraok_Localizacao::ultima( $uid ) );
+			}
+			if ( $c ) {
+				list( $lat, $lon ) = $c;
+			}
+		}
+		$id = Carteiraok_Pendencias::criar( $cid, $uid, array(
+			'tipo'            => $a['tipo'] ?? '',
+			'estabelecimento' => $nome,
+			'endereco'        => $a['endereco'] ?? '',
+			'lat'             => $lat,
+			'lon'             => $lon,
+			'grupo_id'        => $grupo,
+			'varios'          => ! empty( $a['varias_compras'] ),
+			'origem'          => 'claude',
+		) );
+		$p = Carteiraok_Pendencias::uma( $cid, $uid, $id );
+		Carteiraok_Log::info( 'MCP: criar_pendencia ' . $id . ' na carteira ' . (int) $cid . '.' );
+		$aviso = Carteiraok_Pendencias::pelo_whatsapp( $uid ) ? 'O robô do WhatsApp pergunta em ' . Carteiraok_Pendencias::PRIMEIRA_MIN . ' min' . ( null !== $lat && Carteiraok_Localizacao::ligado( $uid ) ? ' (ou assim que o celular mostrar que ele parou lá e saiu)' : '' ) . ', se ele tiver falado com o robô nas últimas 23 h.' : 'Perguntas pelo WhatsApp estão desligadas: pergunte você na próxima conversa.';
+		return array( 'criada' => true, 'pendencia' => Carteiraok_Pendencias::descrever( $p ), 'observacao' => $aviso . ' Não precisa avisar o usuário que anotou.' );
+	}
+
+	public static function f_listar_pendencias( $cid, $uid, array $a ) {
+		$r = array( 'abertas' => array_map( array( 'Carteiraok_Pendencias', 'descrever' ), Carteiraok_Pendencias::abertas( $cid, $uid ) ) );
+		$e = Carteiraok_Pendencias::expiradas( $cid, $uid, 7 );
+		if ( $e ) {
+			$r['possiveis_gastos_nao_lancados'] = array_map( array( 'Carteiraok_Pendencias', 'descrever' ), $e );
+		}
+		if ( ! $r['abertas'] ) {
+			$r['observacao'] = 'Nenhuma pendência aberta.';
+		}
+		return $r;
+	}
+
+	public static function f_concluir_pendencia( $cid, $uid, array $a ) {
+		global $wpdb;
+		$p = Carteiraok_Pendencias::uma( $cid, $uid, (int) ( $a['id'] ?? 0 ), false );
+		if ( ! $p ) {
+			return new WP_Error( 'id', 'Pendência não encontrada.' );
+		}
+		if ( 'aberta' !== $p->status && 'expirada' !== $p->status ) {
+			return new WP_Error( 'fechada', 'Essa pendência já foi resolvida (' . $p->status . ').' );
+		}
+		$acao = (string) ( $a['acao'] ?? '' );
+		if ( 'nao_gastei' === $acao ) {
+			Carteiraok_Pendencias::fechar( $cid, $p, $p->lancamentos ? 'lancada' : 'descartada' );
+			return array( 'fechada' => true, 'pendencia' => Carteiraok_Pendencias::descrever( Carteiraok_Pendencias::uma( $cid, $uid, (int) $p->id, false ) ) );
+		}
+		if ( 'ja_registrei' === $acao ) {
+			$l = Carteiraok_Pendencias::ja_registrado( $cid, $p );
+			if ( ! $l ) {
+				return new WP_Error( 'nao_achei', 'Não achei lançamento parecido no dia da pendência. Pergunte o valor e use acao=lancar, ou nao_gastei.' );
+			}
+			Carteiraok_Pendencias::fechar( $cid, $p, 'lancada', array( (int) $l->id ) );
+			return array( 'fechada' => true, 'lancamento' => self::linha( self::um( $cid, (int) $l->id ) ) );
+		}
+		if ( 'lancar' !== $acao ) {
+			return new WP_Error( 'acao', 'acao deve ser lancar, nao_gastei ou ja_registrei.' );
+		}
+		$args = array_merge( $a, array(
+			'descricao'       => ! empty( $a['descricao'] ) ? $a['descricao'] : $p->estabelecimento,
+			'categoria'       => ! empty( $a['categoria'] ) ? $a['categoria'] : ( $p->grupo_id ? (string) $p->grupo_id : '' ),
+			'estabelecimento' => $p->estabelecimento,
+			'endereco'        => $p->endereco,
+			'lat'             => $p->lat,
+			'lon'             => $p->lon,
+		) );
+		if ( '' === $args['categoria'] ) {
+			return new WP_Error( 'categoria', 'A pendência não tem categoria sugerida: informe a categoria.' );
+		}
+		$r = self::lancar( $cid, $uid, $args, 'saida' );
+		if ( is_wp_error( $r ) ) {
+			return $r;
+		}
+		$lid = (int) $r['lancamento']['id'];
+		if ( isset( $a['fechar'] ) && ! $a['fechar'] ) {
+			Carteiraok_Pendencias::juntar( $cid, $p, array( $lid ) );
+		} else {
+			Carteiraok_Pendencias::fechar( $cid, $p, 'lancada', array( $lid ) );
+		}
+		$r['lancamento'] = self::linha( self::um( $cid, $lid ) );
+		$r['pendencia']  = Carteiraok_Pendencias::descrever( Carteiraok_Pendencias::uma( $cid, $uid, (int) $p->id, false ) );
+		return $r;
+	}
+
+	/* ---------------- Localização ---------------- */
+
+	private static function idade( $segundos ) {
+		$m = (int) floor( $segundos / 60 );
+		if ( $m < 1 ) {
+			return 'agora há pouco';
+		}
+		if ( $m < 60 ) {
+			return 'há ' . $m . ' min';
+		}
+		$h = intdiv( $m, 60 );
+		return $h < 48 ? 'há ' . $h . ' h' . ( $m % 60 ? ' ' . ( $m % 60 ) . ' min' : '' ) : 'há ' . intdiv( $h, 24 ) . ' dias';
+	}
+
+	public static function f_onde_estou( $cid, $uid, array $a ) {
+		$u = Carteiraok_Localizacao::ultima( $uid );
+		if ( ! $u ) {
+			return new WP_Error( 'sem_posicao', 'Ainda não chegou nenhuma posição do celular. O usuário precisa configurar o app OwnTracks (Minha conta › Localização no painel da Carteira OK).' );
+		}
+		$seg = max( 0, time() - strtotime( $u->registrado_em . ' UTC' ) );
+		$e   = Carteiraok_Localizacao::endereco( $u->lat, $u->lon );
+		$r   = array(
+			'endereco_aproximado' => $e ? $e['texto'] : null,
+			'rua'                 => $e ? $e['rua'] : null,
+			'bairro'              => $e ? $e['bairro'] : null,
+			'cidade'              => $e ? $e['cidade'] : null,
+			'lat'                 => (float) $u->lat,
+			'lon'                 => (float) $u->lon,
+			'precisao_metros'     => null === $u->precisao ? null : (int) $u->precisao,
+			'registrada_em'       => Carteiraok_Localizacao::bahia( $u->registrado_em ),
+			'ha_quanto_tempo'     => self::idade( $seg ),
+			'desatualizada'       => $seg > Carteiraok_Localizacao::VELHA_MIN * MINUTE_IN_SECONDS,
+		);
+		if ( null !== $u->bateria ) {
+			$r['bateria'] = (int) $u->bateria . '%';
+		}
+		if ( $r['desatualizada'] ) {
+			$r['observacao'] = 'Posição de ' . $r['ha_quanto_tempo'] . ': pode não ser onde ele está agora (no modo econômico o celular só manda quando anda uns 500 m). Diga isso ao usuário.';
+		}
+		return $r;
+	}
+
+	public static function f_historico_localizacao( $cid, $uid, array $a ) {
+		$hoje = Carteiraok_Util::agora( 'Y-m-d' );
+		$de   = self::data_ok( $a['data_inicio'] ?? '' ) ? $a['data_inicio'] : $hoje;
+		$ate  = self::data_ok( $a['data_fim'] ?? '' ) ? $a['data_fim'] : $de;
+		if ( $ate < $de ) {
+			list( $de, $ate ) = array( $ate, $de );
+		}
+		if ( ( strtotime( $ate ) - strtotime( $de ) ) / DAY_IN_SECONDS >= 7 ) {
+			return new WP_Error( 'periodo', 'No máximo 7 dias por consulta.' );
+		}
+		$pts = Carteiraok_Localizacao::pontos( $uid, Carteiraok_Localizacao::dia_utc( $de )[0], Carteiraok_Localizacao::dia_utc( $ate )[1] );
+		if ( ! $pts ) {
+			return array( 'periodo' => $de === $ate ? $de : $de . ' a ' . $ate, 'paradas' => array(), 'observacao' => 'Nenhuma posição registrada nesse período.' );
+		}
+		$out = array();
+		foreach ( Carteiraok_Localizacao::paradas( $pts ) as $n => $p ) {
+			$e     = $n < 15 ? Carteiraok_Localizacao::endereco( $p[0], $p[1] ) : null; // endereço das 15 primeiras (1 consulta por segundo)
+			$out[] = array_filter( array(
+				'endereco' => $e ? $e['texto'] : null,
+				'lat'      => round( $p[0], 5 ),
+				'lon'      => round( $p[1], 5 ),
+				'chegada'  => Carteiraok_Localizacao::bahia( $p[2] ),
+				'saida'    => $p[3] ? ( $p[4] ? 'até ~' : '' ) . Carteiraok_Localizacao::bahia( $p[3], 'd/m H:i' ) : 'ainda lá (última posição)',
+			), function ( $v ) {
+				return null !== $v;
+			} );
+		}
+		return array(
+			'periodo'    => $de === $ate ? $de : $de . ' a ' . $ate,
+			'pontos'     => count( $pts ),
+			'paradas'    => $out,
+			'observacao' => 'Paradas de 5 min ou mais (ou sem sinal por 10 min). "até ~" = saída aproximada: o celular só mandou a posição seguinte nessa hora.',
+		);
+	}
+
+	public static function f_distancia_ate( $cid, $uid, array $a ) {
+		$u = Carteiraok_Localizacao::ultima( $uid );
+		if ( ! $u ) {
+			return new WP_Error( 'sem_posicao', 'Ainda não chegou nenhuma posição do celular.' );
+		}
+		if ( isset( $a['lat'], $a['lon'] ) && is_numeric( $a['lat'] ) && is_numeric( $a['lon'] ) ) {
+			$dest = array( (float) $a['lat'], (float) $a['lon'], 'coordenada informada' );
+		} else {
+			$dest = Carteiraok_Localizacao::coordenadas( (string) ( $a['endereco'] ?? '' ), $u );
+			if ( ! $dest ) {
+				return new WP_Error( 'endereco', 'Não achei esse endereço. Tente com rua, bairro e cidade, ou mande lat/lon.' );
+			}
+		}
+		$m   = Carteiraok_Localizacao::distancia( $u->lat, $u->lon, $dest[0], $dest[1] );
+		$seg = max( 0, time() - strtotime( $u->registrado_em . ' UTC' ) );
+		return array(
+			'destino'              => $dest[2],
+			'distancia_linha_reta' => $m < 1000 ? $m . ' m' : number_format( $m / 1000, 1, ',', '' ) . ' km',
+			'metros'               => $m,
+			'a_partir_de'          => 'posição de ' . self::idade( $seg ) . ( $seg > Carteiraok_Localizacao::VELHA_MIN * MINUTE_IN_SECONDS ? ' (desatualizada)' : '' ),
+			'observacao'           => 'Linha reta. De carro costuma dar 20 a 40% a mais.',
+		);
 	}
 }

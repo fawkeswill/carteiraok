@@ -223,6 +223,49 @@ class Carteiraok_DB {
 			KEY pessoa (user_id)
 		) {$c};" );
 
+		// Localização (DB 14): posições do OwnTracks de cada pessoa. registrado_em em UTC (o "tst" do app).
+		$t = self::tabela( 'posicoes' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			user_id BIGINT UNSIGNED NOT NULL,
+			lat DECIMAL(9,6) NOT NULL,
+			lon DECIMAL(9,6) NOT NULL,
+			precisao SMALLINT UNSIGNED NULL,
+			velocidade SMALLINT UNSIGNED NULL,
+			bateria TINYINT UNSIGNED NULL,
+			registrado_em DATETIME NOT NULL,
+			recebido_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY pessoa_hora (user_id,registrado_em),
+			KEY carteira_id (carteira_id)
+		) {$c};" );
+
+		// Pendências (DB 14): lugar indicado pelo Claude onde a pessoa pode gastar; o robô pergunta se gastou.
+		$t = self::tabela( 'pendencias' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			user_id BIGINT UNSIGNED NOT NULL,
+			tipo VARCHAR(40) NOT NULL DEFAULT '',
+			estabelecimento VARCHAR(120) NOT NULL DEFAULT '',
+			endereco VARCHAR(200) NULL,
+			lat DECIMAL(9,6) NULL,
+			lon DECIMAL(9,6) NULL,
+			grupo_id BIGINT UNSIGNED NULL,
+			varios TINYINT(1) NOT NULL DEFAULT 0,
+			status VARCHAR(12) NOT NULL DEFAULT 'aberta',
+			perguntas TINYINT UNSIGNED NOT NULL DEFAULT 0,
+			proxima_em DATETIME NULL,
+			lancamentos VARCHAR(255) NULL,
+			origem VARCHAR(12) NOT NULL DEFAULT 'claude',
+			criado_em DATETIME NOT NULL,
+			fechado_em DATETIME NULL,
+			PRIMARY KEY  (id),
+			KEY pessoa_status (user_id,status),
+			KEY carteira_id (carteira_id)
+		) {$c};" );
+
 		// Cada entrada ou saída. competencia = mês em que conta no resultado (no cartão, o mês da fatura).
 		$t = self::tabela( 'lancamentos' );
 		dbDelta( "CREATE TABLE {$t} (
@@ -245,6 +288,10 @@ class Carteiraok_DB {
 			status VARCHAR(12) NOT NULL DEFAULT 'confirmado',
 			documento_id BIGINT UNSIGNED NULL,
 			lancado_por BIGINT UNSIGNED NULL,
+			local_nome VARCHAR(120) NULL,
+			local_endereco VARCHAR(200) NULL,
+			lat DECIMAL(9,6) NULL,
+			lon DECIMAL(9,6) NULL,
 			criado_em DATETIME NOT NULL,
 			atualizado_em DATETIME NOT NULL,
 			PRIMARY KEY  (id),

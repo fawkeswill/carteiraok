@@ -26,6 +26,7 @@ class Carteiraok_Util {
 			'avisos_ligados'      => 1, // aviso do dia (WhatsApp ou e-mail) para quem tem algo vencendo
 			'whatsapp_ligado'     => 0, // liga o robô do WhatsApp (precisa de token, ID do número e chave secreta do app)
 			'captura_ligada'      => 1, // compras e Pix capturados do celular (Atalhos do iPhone / MacroDroid), cada pessoa com a sua chave
+			'local_permitido'     => 1, // módulo Localização (OwnTracks); cada pessoa liga o seu, desligado por padrão
 			'mcp_ligado'          => 1, // conector do Claude (MCP + login OAuth); cada pessoa liga o seu
 			'telegram_token'      => '',
 			'telegram_chat'       => '',

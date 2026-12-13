@@ -15,8 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CARTEIRAOK_VERSION', '0.31.0' );
-define( 'CARTEIRAOK_DB_VERSION', '13' );
+define( 'CARTEIRAOK_VERSION', '0.32.0' );
+define( 'CARTEIRAOK_DB_VERSION', '14' );
 define( 'CARTEIRAOK_FILE', __FILE__ );
 define( 'CARTEIRAOK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CARTEIRAOK_URL', plugin_dir_url( __FILE__ ) );
@@ -35,6 +35,8 @@ require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-whatsapp.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-captura.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-oauth.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-mcp.php';
+require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-localizacao.php';
+require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-pendencias.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-avisos.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-privacidade.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-manutencao.php';
@@ -55,6 +57,8 @@ add_action( 'plugins_loaded', function () {
 	Carteiraok_Captura::iniciar();
 	Carteiraok_OAuth::iniciar();
 	Carteiraok_MCP::iniciar();
+	Carteiraok_Localizacao::iniciar();
+	Carteiraok_Pendencias::iniciar();
 	Carteiraok_Avisos::iniciar();
 	Carteiraok_Privacidade::iniciar();
 	Carteiraok_Manutencao::iniciar();

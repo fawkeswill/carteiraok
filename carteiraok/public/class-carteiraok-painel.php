@@ -301,6 +301,10 @@ class Carteiraok_Painel {
 			'transferido' => 'Transferência registrada. Saiu do saldo de uma conta e entrou no da outra (não conta como gasto nem como ganho).',
 			'senha'       => 'Senha trocada.',
 			'chave'       => 'Compras do celular ligadas. Copie a chave abaixo para o Atalhos.',
+			'local'         => 'Localização ligada. Agora configure o OwnTracks no celular com os dados abaixo.',
+			'local_senha'   => 'Senha nova do OwnTracks criada. Troque no app: a antiga não funciona mais.',
+			'local_off'     => 'Localização desligada. Nada novo é gravado e o Claude não vê mais onde você está.',
+			'local_apagado' => 'Histórico de localização apagado.',
 			'claude'      => 'Conexão do Claude desligada. Ele não acessa mais a sua carteira por ela.',
 			'desligado'   => 'Compras do celular desligadas. A chave antiga não funciona mais.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
@@ -1344,6 +1348,7 @@ class Carteiraok_Painel {
 			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' ) . '<p><button class="cok-botao">Salvar</button></p></form>';
 		}
 		$h .= self::caixa_claude( $uid );
+		$h .= self::caixa_localizacao( $uid, Carteiraok_Carteira::da_pessoa( $uid ) );
 		$h .= self::caixa_captura( $uid );
 		$h .= '<h3>Baixar ou excluir</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
 		$h .= '<details class="cok-perigo"><summary>Excluir minha conta</summary>';
@@ -1353,6 +1358,79 @@ class Carteiraok_Painel {
 		$h .= self::form_inicio( 'excluir_conta' ) . '<p><label>Sua senha<br><input type="password" name="senha" required autocomplete="current-password"></label></p>';
 		$h .= '<p><label>Digite EXCLUIR para confirmar<br><input type="text" name="confirma" required autocomplete="off"></label></p>';
 		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details>';
+		return $h;
+	}
+
+	/** Localização (OwnTracks) e lugares que o Claude indicou (pendências). */
+	private static function caixa_localizacao( $uid, $cid ) {
+		$h      = '';
+		$abert  = $cid ? Carteiraok_Pendencias::abertas( $cid, $uid ) : array();
+		$expir  = $cid ? Carteiraok_Pendencias::expiradas( $cid, $uid ) : array();
+		if ( Carteiraok_Localizacao::permitido() ) {
+			$lig   = Carteiraok_Localizacao::ligado( $uid );
+			$nova  = get_transient( 'carteiraok_local_nova_' . $uid );
+			if ( $nova ) {
+				delete_transient( 'carteiraok_local_nova_' . $uid );
+			}
+			$h .= '<h3 id="localizacao">Localização</h3>';
+			$h .= '<p class="cok-nota">Com o app gratuito <strong>OwnTracks</strong> no celular, o Claude sabe onde você está quando você pergunta ("tem vidraçaria aberta perto de mim?", "onde eu estava ontem às 15h?") e o robô percebe quando você parou num lugar que o Claude indicou. Só você vê. As posições são apagadas sozinhas depois do prazo que você escolher.</p>';
+			if ( ! $lig ) {
+				$h .= '<p>Desligada' . ( Carteiraok_Localizacao::ultima( $uid ) ? ' (o histórico continua guardado até o prazo)' : '' ) . '.</p>';
+				$h .= self::form_inicio( 'local_ligar' ) . '<button class="cok-botao">Ligar a localização</button></form>';
+			} else {
+				$u = Carteiraok_Localizacao::ultima( $uid );
+				if ( $u ) {
+					$e   = Carteiraok_Localizacao::endereco( $u->lat, $u->lon );
+					$h  .= '<p>✅ Ligada. Última posição: <strong>' . esc_html( Carteiraok_Localizacao::bahia( $u->registrado_em ) ) . '</strong>' . ( $e ? ' · ' . esc_html( $e['texto'] ) : '' ) . ( null !== $u->bateria ? ' · bateria ' . (int) $u->bateria . '%' : '' ) . '</p>';
+				} else {
+					$h .= '<p>✅ Ligada. Ainda não chegou nenhuma posição: configure o OwnTracks abaixo.</p>';
+				}
+				if ( $nova ) {
+					$h .= '<div class="cok-caixa-chave"><p><strong>Dados para o OwnTracks (copie a senha agora: ela não aparece de novo):</strong></p>';
+					$h .= '<p>Usuário (UserID):<br><input type="text" readonly value="' . esc_attr( $nova[0] ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></p>';
+					$h .= '<p>Senha (Password):<br><input type="text" readonly value="' . esc_attr( $nova[1] ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></p></div>';
+				}
+				$h .= '<div class="cok-passos"><p><strong>Como configurar no iPhone (uma vez só):</strong></p><ol>';
+				$h .= '<li>Instale o app <strong>OwnTracks</strong> na App Store (grátis). Ao abrir, permita a localização <strong>Sempre</strong> (em Ajustes do iPhone › OwnTracks › Localização: <strong>Sempre</strong> e <strong>Localização Precisa</strong> ligada).</li>';
+				$h .= '<li>No OwnTracks, toque no <strong>(i)</strong> no canto de cima e depois em <strong>Settings</strong>.</li>';
+				$h .= '<li>Em <strong>Mode</strong>, escolha <strong>HTTP</strong>.</li>';
+				$h .= '<li>Em <strong>URL</strong>, cole:<br><input type="text" readonly value="' . esc_attr( Carteiraok_Localizacao::url() ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></li>';
+				$h .= '<li>Ligue <strong>Authentication</strong>. Em <strong>UserID</strong> coloque <code>' . esc_html( 'cok' . (int) $uid ) . '</code> e em <strong>Password</strong> a senha que apareceu quando você ligou (perdeu? toque em "Nova senha" aqui embaixo). Em <strong>DeviceID</strong> pode pôr <code>iphone</code>.</li>';
+				$h .= '<li>Volte ao mapa e, no botão de modo (canto de cima), escolha <strong>Significant</strong> (gasta pouca bateria: manda a posição quando você anda uns 500 m). Use <strong>Move</strong> só quando quiser o caminho detalhado.</li>';
+				$h .= '<li>Para testar, toque no botão de enviar (seta) no mapa e recarregue esta página: a "Última posição" aparece aqui em cima.</li></ol></div>';
+				$h .= self::form_inicio( 'local_config' ) . '<p><label>Apagar posições com mais de <input type="number" name="retencao" min="1" max="365" value="' . (int) Carteiraok_Localizacao::retencao( $uid ) . '" style="width:5em"> dias</label></p>';
+				$h .= '<p><button class="cok-botao cok-claro">Salvar prazo</button></p></form>';
+				$h .= '<div class="cok-forms-linha">' . self::form_inicio( 'local_senha' ) . '<button class="cok-botao cok-claro" data-confirma="A senha atual do OwnTracks para de funcionar. Gerar outra?">Nova senha</button></form> ';
+				$h .= self::form_inicio( 'local_desligar' ) . '<button class="cok-botao cok-claro" data-confirma="Desligar a localização? O histórico fica guardado até o prazo.">Desligar</button></form></div>';
+			}
+			if ( Carteiraok_Localizacao::ultima( $uid ) ) {
+				$h .= '<details><summary>Apagar histórico de localização</summary>' . self::form_inicio( 'local_apagar' );
+				$h .= '<p class="cok-nota">Deixe as datas em branco para apagar tudo.</p><p><label>De <input type="date" name="de"></label> <label>até <input type="date" name="ate"></label></p>';
+				$h .= '<p><button class="cok-botao cok-claro" data-confirma="Apagar as posições desse período? Não dá para desfazer.">Apagar</button></p></form></details>';
+			}
+		}
+		if ( Carteiraok_MCP::ligado() ) {
+			$sil = (string) get_user_meta( $uid, Carteiraok_Pendencias::META_SIL, true );
+			list( $si, $sf ) = preg_match( '/^(\d{1,2})-(\d{1,2})$/', $sil, $m ) ? array( (int) $m[1], (int) $m[2] ) : array( 21, 7 );
+			$h .= '<h3 id="pendencias">Lugares que o Claude indicou</h3>';
+			$h .= '<p class="cok-nota">Quando o Claude indica um posto, restaurante ou loja, ele anota. Depois o robô do WhatsApp pergunta se você gastou lá: 40 min depois, de novo 3 h depois e num resumo às 20h (só se você falou com o robô nas últimas 23 h, e nunca no horário de silêncio).</p>';
+			if ( $abert ) {
+				$h .= '<p><strong>Esperando resposta:</strong> ' . esc_html( implode( ', ', array_map( function ( $p ) {
+					return $p->estabelecimento . ' (' . mysql2date( 'd/m H:i', $p->criado_em ) . ')';
+				}, $abert ) ) ) . '</p>';
+			}
+			if ( $expir ) {
+				$h .= '<details><summary>Possíveis gastos não lançados (' . count( $expir ) . ')</summary><ul>';
+				foreach ( $expir as $p ) {
+					$h .= '<li>' . esc_html( mysql2date( 'd/m H:i', $p->criado_em ) . ' · ' . $p->estabelecimento . ( $p->endereco ? ' · ' . $p->endereco : '' ) ) . '</li>';
+				}
+				$h .= '</ul><p class="cok-nota">Sem resposta em 48 h. Se gastou, lance em "Lançar".</p></details>';
+			}
+			$h .= self::form_inicio( 'pend_config' );
+			$h .= '<p><label><input type="checkbox" name="whatsapp" value="1"' . checked( Carteiraok_Pendencias::pelo_whatsapp( $uid ), true, false ) . '> perguntar pelo WhatsApp</label></p>';
+			$h .= '<p><label>Silêncio das <input type="number" name="sil_ini" min="0" max="23" value="' . (int) $si . '" style="width:4em">h às <input type="number" name="sil_fim" min="0" max="23" value="' . (int) $sf . '" style="width:4em">h</label></p>';
+			$h .= '<p><button class="cok-botao cok-claro">Salvar</button></p></form>';
+		}
 		return $h;
 	}
 
@@ -1969,6 +2047,49 @@ class Carteiraok_Painel {
 					set_transient( 'carteiraok_captura_nova_' . $uid, Carteiraok_Captura::nova_chave( $uid ), 10 * MINUTE_IN_SECONDS );
 				}
 				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'chave' ) ) . '#celular' );
+				exit;
+
+			case 'local_ligar':
+				if ( Carteiraok_Localizacao::permitido() ) {
+					Carteiraok_Localizacao::ligar( $uid, true );
+					if ( ! Carteiraok_Localizacao::tem_senha( $uid ) ) {
+						set_transient( 'carteiraok_local_nova_' . $uid, Carteiraok_Localizacao::nova_senha( $uid ), 10 * MINUTE_IN_SECONDS );
+					}
+				}
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'local' ) ) . '#localizacao' );
+				exit;
+
+			case 'local_senha':
+				if ( Carteiraok_Localizacao::permitido() ) {
+					set_transient( 'carteiraok_local_nova_' . $uid, Carteiraok_Localizacao::nova_senha( $uid ), 10 * MINUTE_IN_SECONDS );
+				}
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'local_senha' ) ) . '#localizacao' );
+				exit;
+
+			case 'local_desligar':
+				Carteiraok_Localizacao::ligar( $uid, false );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'local_off' ) ) . '#localizacao' );
+				exit;
+
+			case 'local_config':
+				update_user_meta( $uid, Carteiraok_Localizacao::META_RETENCAO, max( 1, min( 365, (int) ( $p['retencao'] ?? 90 ) ) ) );
+				Carteiraok_Localizacao::reter();
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'salvo' ) ) . '#localizacao' );
+				exit;
+
+			case 'local_apagar':
+				$ok_d = function ( $d ) {
+					return preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $d ) ? (string) $d : '';
+				};
+				$n = Carteiraok_Localizacao::apagar( $uid, $ok_d( $p['de'] ?? '' ), $ok_d( $p['ate'] ?? '' ) );
+				Carteiraok_Log::info( 'Localização: usuário ' . (int) $uid . ' apagou ' . (int) $n . ' posições.' );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'local_apagado' ) ) . '#localizacao' );
+				exit;
+
+			case 'pend_config':
+				update_user_meta( $uid, Carteiraok_Pendencias::META_WA, ! empty( $p['whatsapp'] ) ? '1' : '0' );
+				update_user_meta( $uid, Carteiraok_Pendencias::META_SIL, max( 0, min( 23, (int) ( $p['sil_ini'] ?? 21 ) ) ) . '-' . max( 0, min( 23, (int) ( $p['sil_fim'] ?? 7 ) ) ) );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'salvo' ) ) . '#pendencias' );
 				exit;
 
 			case 'claude_desligar':

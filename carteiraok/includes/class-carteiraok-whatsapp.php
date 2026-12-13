@@ -310,6 +310,16 @@ class Carteiraok_WhatsApp {
 				self::agenda( $de, $cid, $uid );
 				return;
 			}
+			// Resposta a "gastou no posto X?": lança com o nome do lugar e fecha a pendência.
+			$pend = Carteiraok_Pendencias::texto_aguardado( $de, $cid, $uid, $norm );
+			if ( true === $pend ) {
+				return;
+			}
+			if ( $pend ) {
+				self::frase( $de, $cid, $uid, Carteiraok_Pendencias::frase_com_lugar( $pend, $texto ) );
+				Carteiraok_Pendencias::depois_da_frase( $cid, $uid, $pend );
+				return;
+			}
 			self::frase( $de, $cid, $uid, $texto, null, self::e_quitacao( $norm ) );
 			return;
 		}
@@ -794,6 +804,10 @@ class Carteiraok_WhatsApp {
 				return;
 			}
 			self::enviar_texto( $de, $txt . "\n\nSe algum grupo ficou errado, corrija em " . Carteiraok_Painel::url() . ' — da próxima vez eu acerto sozinho.' );
+			return;
+		}
+		if ( in_array( $acao, array( 'pensim', 'penno', 'penja', 'pennada' ), true ) ) {
+			Carteiraok_Pendencias::botao( $de, $cid, $uid, $acao, $arg );
 			return;
 		}
 		if ( 'capok' === $acao || 'capno' === $acao ) {
