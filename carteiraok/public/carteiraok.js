@@ -1130,4 +1130,126 @@ document.addEventListener( 'change', function ( ev ) {
 			} );
 		} );
 	} );
+
+	/* ---------- 0.36.0: folha de ações do Mês e salvar sem recarregar ---------- */
+
+	function aviso( texto, erro ) {
+		var t = document.querySelector( '.cok-toast' );
+		if ( t ) {
+			t.remove();
+		}
+		t = document.createElement( 'div' );
+		t.className = 'cok-toast' + ( erro ? ' cok-toast-erro' : '' );
+		t.setAttribute( 'role', 'status' );
+		t.textContent = texto;
+		document.body.appendChild( t );
+		setTimeout( function () {
+			t.remove();
+		}, erro ? 5000 : 2600 );
+	}
+
+	function folha() {
+		return document.querySelector( '.cok-folha-lanc' );
+	}
+
+	// Toque numa linha: abre a folha com Editar · Pago ✓ · Apagar (sem JS, a linha abre o Editar).
+	document.addEventListener( 'click', function ( ev ) {
+		var a = ev.target.closest( '.cok-linha-a' );
+		var f = folha();
+		if ( ! a || ! f || 'function' !== typeof f.showModal ) {
+			return;
+		}
+		var li = a.closest( '[data-lanc]' );
+		var d;
+		try {
+			d = JSON.parse( li.getAttribute( 'data-lanc' ) );
+		} catch ( e ) {
+			return;
+		}
+		ev.preventDefault();
+		f.querySelector( '#cok-fl-titulo' ).textContent = d.desc;
+		f.querySelector( '.cok-fl-det' ).textContent = d.det;
+		f.querySelector( '.cok-fl-valor' ).textContent = ( 'entrada' === d.tipo ? '+ ' : '' ) + d.valor;
+		f.querySelectorAll( 'input[name="id"]' ).forEach( function ( i ) {
+			i.value = d.id;
+		} );
+		var pagar = f.querySelector( '.cok-fl-pagar' );
+		pagar.hidden = ! d.pagar;
+		pagar.querySelector( 'input[name="valor"]' ).value = '';
+		pagar.querySelector( '.cok-fl-bt-pagar' ).textContent = d.pagar || 'Pago ✓';
+		var alc = pagar.querySelector( '.cok-fl-alcance' );
+		alc.hidden = true;
+		alc.setAttribute( 'data-pode', d.alcance ? '1' : '' );
+		alc.querySelector( 'input[value="este"]' ).checked = true;
+		f.querySelector( '.cok-fl-editar' ).setAttribute( 'href', d.editar );
+		var todas = f.querySelector( '.cok-fl-todas' );
+		todas.hidden = ! d.parcelas;
+		todas.querySelector( 'input' ).checked = false;
+		todas.querySelector( 'span' ).textContent = d.parcelas || '';
+		f.showModal();
+	} );
+
+	// "daqui pra frente" só aparece quando a pessoa corrige o valor de uma fixa.
+	document.addEventListener( 'input', function ( ev ) {
+		if ( ev.target.closest( '.cok-fl-pagar' ) && 'valor' === ev.target.name ) {
+			var alc = ev.target.form.querySelector( '.cok-fl-alcance' );
+			alc.hidden = ! ( alc.getAttribute( 'data-pode' ) && ev.target.value.trim() );
+		}
+	} );
+
+	// Fechar: botão, toque no fundo escuro (o próprio dialog) ou Esc (nativo).
+	document.addEventListener( 'click', function ( ev ) {
+		var f = folha();
+		if ( f && f.open && ( ev.target === f || ev.target.closest( '.cok-fl-fechar' ) ) ) {
+			f.close();
+		}
+	} );
+
+	// Pago ✓ e Apagar vão pelo admin-ajax e o Mês é trocado pelo novo (totais certos), sem recarregar.
+	document.addEventListener( 'submit', function ( ev ) {
+		var form = ev.target;
+		var f = form.closest( '.cok-folha-lanc' );
+		if ( ! f || ! window.fetch || ! window.FormData ) {
+			return;
+		}
+		ev.preventDefault();
+		var dados = new FormData( form );
+		dados.set( 'action', 'carteiraok_rapido' );
+		dados.set( '_rapido', f.getAttribute( 'data-nonce' ) );
+		f.classList.add( 'cok-salvando' );
+		fetch( f.getAttribute( 'data-ajax' ), { method: 'POST', body: dados, credentials: 'same-origin' } )
+			.then( function ( r ) {
+				return r.json();
+			} )
+			.then( function ( r ) {
+				f.classList.remove( 'cok-salvando' );
+				if ( ! r || ! r.success ) {
+					aviso( ( r && r.data && r.data.msg ) || 'Não deu certo. Tente de novo.', true );
+					return;
+				}
+				f.close();
+				var atual = document.querySelector( '.cok-conteudo' );
+				var abertos = [];
+				atual.querySelectorAll( 'details[data-k][open]' ).forEach( function ( dt ) {
+					abertos.push( dt.getAttribute( 'data-k' ) );
+				} );
+				var caixa = document.createElement( 'div' );
+				caixa.innerHTML = r.data.html;
+				var novo = caixa.firstElementChild;
+				novo.querySelectorAll( 'details[data-k]' ).forEach( function ( dt ) {
+					if ( abertos.indexOf( dt.getAttribute( 'data-k' ) ) >= 0 ) {
+						dt.open = true;
+					}
+				} );
+				atual.replaceWith( novo );
+				document.querySelectorAll( '.cok-painel > .cok-caixa.cok-ok, .cok-painel > .cok-caixa.cok-erro' ).forEach( function ( c ) {
+					c.remove();
+				} );
+				aviso( r.data.msg );
+			} )
+			.catch( function () {
+				f.classList.remove( 'cok-salvando' );
+				aviso( 'Sem conexão agora. Tente de novo.', true );
+			} );
+	} );
 } )();

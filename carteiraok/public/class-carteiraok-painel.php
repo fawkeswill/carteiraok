@@ -29,6 +29,7 @@ class Carteiraok_Painel {
 		add_shortcode( 'carteiraok_painel', array( __CLASS__, 'shortcode' ) );
 		add_action( 'admin_post_carteiraok_acao', array( __CLASS__, 'acao' ) );
 		add_action( 'wp_ajax_carteiraok_grupo_novo', array( __CLASS__, 'ajax_grupo_novo' ) );
+		add_action( 'wp_ajax_carteiraok_rapido', array( __CLASS__, 'ajax_rapido' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'registrar' ) );
 	}
 
@@ -365,11 +366,12 @@ class Carteiraok_Painel {
 	}
 
 	private static function aba_mes( $cid, $mes ) {
+		self::$cid_tela = (int) $cid;
 		$r  = Carteiraok_Lancamentos::resumo_mes( $cid, $mes );
 		$en = Carteiraok_Lancamentos::saidas_por_meio( $cid, array( $mes ), 'entrada' );
 		$sm = Carteiraok_Lancamentos::saidas_por_meio( $cid, array( $mes ) );
 		$pg = Carteiraok_Lancamentos::pagos( $cid, $mes, $mes );
-		$h  = self::nav_mes( 'mes', $mes );
+		$h  = '<div class="cok-conteudo" data-mes="' . esc_attr( substr( $mes, 0, 7 ) ) . '">' . self::nav_mes( 'mes', $mes );
 		$h .= self::topo_mes( $cid, $mes, $r );
 
 		// 1) Créditos: o que entrou em cada banco.
@@ -378,7 +380,7 @@ class Carteiraok_Painel {
 			$h .= '<p class="cok-nota">Nenhuma entrada neste mês.</p>';
 		}
 		foreach ( $en['meios'] as $k => $o ) {
-			$h .= '<details class="cok-det cok-meio-mes"><summary><span class="cok-meio-nome">' . ( $o['meio'] ? self::nome_meio_html( $o['meio'] ) : esc_html( $o['nome'] ) ) . '</span><strong class="cok-pos">' . self::m( $o['meses'][ $mes ] ) . '</strong></summary>'
+			$h .= '<details class="cok-det cok-meio-mes" data-k="e' . esc_attr( $k ) . '"><summary><span class="cok-meio-nome">' . ( $o['meio'] ? self::nome_meio_html( $o['meio'] ) : esc_html( $o['nome'] ) ) . '</span><strong class="cok-pos">' . self::m( $o['meses'][ $mes ] ) . '</strong></summary>'
 				. self::lista_curta( $en['itens'][ 'entrada|' . $k . '|' . $mes ] ?? array(), $mes, true ) . '</details>';
 		}
 		$h .= '<div class="cok-total-linha"><span>Entradas totais</span><strong class="cok-pos">' . self::m( $r['entrada'] ) . '</strong></div></div>';
@@ -398,7 +400,7 @@ class Carteiraok_Painel {
 				$sub  = ( $meio->dia_vencimento ? 'vence dia ' . (int) $meio->dia_vencimento : 'fatura' )
 					. ( $v > 0 && $pago >= $v ? ' · <span class="cok-tag cok-tag-paga">paga ✓</span>' : ( $v > 0 ? ' · <a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'cartoes', 'cartao' => $mid, 'mes' => substr( $mes, 0, 7 ) ) ) . '#pagar' ) . '">' . ( $pago ? 'Falta ' . self::m( $v - $pago ) : 'Paguei' ) . '</a>' : '' ) );
 			}
-			$h .= '<details class="cok-det cok-meio-mes"><summary><span class="cok-meio-nome">' . ( $meio ? self::nome_meio_html( $meio ) : esc_html( $o['nome'] ) ) . ( $sub ? ' <small>' . $sub . '</small>' : '' ) . '</span><strong>' . self::m( $v ) . '</strong></summary>'
+			$h .= '<details class="cok-det cok-meio-mes" data-k="s' . esc_attr( $k ) . '"><summary><span class="cok-meio-nome">' . ( $meio ? self::nome_meio_html( $meio ) : esc_html( $o['nome'] ) ) . ( $sub ? ' <small>' . $sub . '</small>' : '' ) . '</span><strong>' . self::m( $v ) . '</strong></summary>'
 				. self::lista_curta( $sm['itens'][ 'saida|' . $k . '|' . $mes ] ?? array(), $mes, (bool) $meio ) . '</details>';
 		}
 		$h .= '<div class="cok-total-linha"><span>Saídas totais</span><strong>' . self::m( $r['saida'] ) . '</strong></div></div>';
@@ -418,9 +420,9 @@ class Carteiraok_Painel {
 		// 4) Por fim, o que vai voltar.
 		$h .= '<h3>A receber de volta</h3><div class="cok-meios-mes">';
 		if ( $sm['receber'] ) {
-			$h .= '<details class="cok-det cok-meio-mes cok-receber"><summary><span class="cok-meio-nome"><strong>Total a receber</strong> <small>já contado nas saídas</small></span><strong>' . self::m( $sm['receber_total'][ $mes ] ) . '</strong></summary><div class="cok-meios-mes">';
+			$h .= '<details class="cok-det cok-meio-mes cok-receber" data-k="receber"><summary><span class="cok-meio-nome"><strong>Total a receber</strong> <small>já contado nas saídas</small></span><strong>' . self::m( $sm['receber_total'][ $mes ] ) . '</strong></summary><div class="cok-meios-mes">';
 			foreach ( $sm['receber'] as $tid => $rc ) {
-				$h .= '<details class="cok-det cok-meio-mes"><summary><span class="cok-meio-nome">' . esc_html( $rc['nome'] ) . '</span><strong>' . self::m( $rc['meses'][ $mes ] ) . '</strong></summary>'
+				$h .= '<details class="cok-det cok-meio-mes" data-k="r' . (int) $tid . '"><summary><span class="cok-meio-nome">' . esc_html( $rc['nome'] ) . '</span><strong>' . self::m( $rc['meses'][ $mes ] ) . '</strong></summary>'
 					. self::lista_curta( $sm['itens'][ 'receber|t' . (int) $tid . '|' . $mes ] ?? array(), $mes, false ) . '</details>';
 			}
 			$h .= '</div></details>';
@@ -434,12 +436,9 @@ class Carteiraok_Painel {
 			return 'previsto' === $l->status && ! ( $l->meio_tipo === 'cartao' );
 		} );
 		if ( $prev ) {
-			$h .= '<h3>Contas a confirmar</h3><p class="cok-nota">Previstas que não são de cartão. Pagou? Toque em Pago ✓ (pode corrigir o valor).</p><ul class="cok-lista">';
+			$h .= '<h3>Contas a confirmar</h3><p class="cok-nota">Previstas que não são de cartão. Pagou? Toque na conta e em Pago ✓ (pode corrigir o valor).</p><ul class="cok-itens cok-lista-curta">';
 			foreach ( $prev as $l ) {
-				$h .= '<li class="cok-l-' . esc_attr( $l->tipo ) . ' cok-previsto"><div class="cok-l-desc"><strong>' . esc_html( $l->descricao ? $l->descricao : ( $l->grupo ? $l->grupo : 'Lançamento' ) ) . '</strong><small>' . esc_html( implode( ' · ', array_filter( array( gmdate( 'd/m', strtotime( $l->data ) ), $l->grupo, $l->meio ) ) ) ) . '</small></div>';
-				$h .= '<div class="cok-l-valor">' . ( 'entrada' === $l->tipo ? '+' : '−' ) . ' ' . self::m( $l->valor_centavos ) . '</div><div class="cok-l-acoes">';
-				$h .= self::form_inicio( 'confirmar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( substr( $mes, 0, 7 ) ) . '"><input type="text" name="valor" inputmode="decimal" placeholder="valor certo" size="8">' . ( $l->recorrente_id && ! ( (float) $l->fixa_pct > 0 ) ? '<span class="cok-alcance cok-alcance-mini" hidden><label><input type="radio" name="alcance" value="este" checked> só este mês</label><label><input type="radio" name="alcance" value="diante"> daqui pra frente</label></span>' : '' ) . '<button class="cok-mini">' . ( 'entrada' === $l->tipo ? 'Recebi ✓' : 'Pago ✓' ) . '</button></form>';
-				$h .= '<a class="cok-mini" href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) ) . '">Editar</a></div></li>';
+				$h .= self::linha_lanc( $l, $mes, array( gmdate( 'd/m', strtotime( $l->data ) ), $l->grupo, $l->meio ) );
 			}
 			$h .= '</ul>';
 		}
@@ -460,7 +459,7 @@ class Carteiraok_Painel {
 		}
 		$h .= self::caixa_transferencias( $cid, $mes );
 		$h .= '<p class="cok-nota">Para onde foi o dinheiro: <a href="' . esc_url( self::url( array( 'aba' => 'destino', 'de' => substr( $mes, 0, 7 ), 'ate' => substr( $mes, 0, 7 ) ) ) ) . '">Para onde vai</a>.</p>';
-		return $h;
+		return $h . self::folha_lanc( $mes ) . '</div>';
 	}
 
 	/**
@@ -492,17 +491,81 @@ class Carteiraok_Painel {
 		return $h;
 	}
 
-	/** Lista enxuta de lançamentos (dentro do total de um cartão ou de quem vai devolver), com Editar. */
+	/** Lista enxuta de lançamentos (dentro do total de um cartão ou de quem vai devolver); cada linha abre a folha de ações. */
 	private static function lista_curta( array $ls, $mes, $com_grupo ) {
 		if ( ! $ls ) {
 			return '<p class="cok-nota">Nada lançado.</p>';
 		}
 		$h = '<ul class="cok-itens cok-lista-curta">';
 		foreach ( array_reverse( $ls ) as $l ) {
-			$det = array_filter( array( gmdate( 'd/m', strtotime( $l->data ) ), $com_grupo ? $l->grupo_pai : '', $l->parcelas ? (int) $l->parcela . '/' . (int) $l->parcelas : '', 'previsto' === $l->status ? 'previsto' : '', $l->reembolsavel && $com_grupo ? 'a receber' : '' ) );
-			$h  .= '<li><a href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) ) . '"><span>' . esc_html( $l->descricao ? $l->descricao : 'Lançamento' ) . ' <small>' . esc_html( implode( ' · ', $det ) ) . '</small></span><strong class="' . ( (int) $l->valor_centavos < 0 ? 'cok-pos' : '' ) . '">' . self::m( $l->valor_centavos ) . '</strong></a></li>';
+			$h .= self::linha_lanc( $l, $mes, array( gmdate( 'd/m', strtotime( $l->data ) ), $com_grupo ? $l->grupo_pai : '', $l->parcelas ? (int) $l->parcela . '/' . (int) $l->parcelas : '', 'previsto' === $l->status ? 'previsto' : '', ! empty( $l->reembolsavel ) && $com_grupo ? 'a receber' : '' ) );
 		}
 		return $h . '</ul>';
+	}
+
+	/** Carteira da tela que está sendo montada (as linhas do Mês não trazem carteira_id). */
+	private static $cid_tela = 0;
+
+	/** Meios da carteira por id (para o ícone de cada linha), lidos uma vez por tela. */
+	private static function mapa_meios( $cid ) {
+		static $mapa = array();
+		if ( ! isset( $mapa[ $cid ] ) ) {
+			$mapa[ $cid ] = array();
+			foreach ( Carteiraok_Carteira::meios( $cid, false ) as $m ) {
+				$mapa[ $cid ][ (int) $m->id ] = $m;
+			}
+		}
+		return $mapa[ $cid ];
+	}
+
+	/**
+	 * Linha limpa de lançamento: ícone do banco/cartão, nome com detalhes miúdos e valor.
+	 * Sem JavaScript é um link para Editar; com ele, abre a folha de baixo (Editar · Pago ✓ · Apagar).
+	 */
+	private static function linha_lanc( $l, $mes, array $det ) {
+		$meios = self::mapa_meios( self::$cid_tela );
+		$meio  = ! empty( $l->meio_id ) && isset( $meios[ (int) $l->meio_id ] ) ? $meios[ (int) $l->meio_id ] : null;
+		$desc  = $l->descricao ? $l->descricao : 'Lançamento';
+		$v     = (int) $l->valor_centavos;
+		$prev  = 'previsto' === $l->status;
+		$editar = self::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) );
+		$dados = array(
+			'id'      => (int) $l->id,
+			'desc'    => $desc,
+			'det'     => implode( ' · ', array_filter( array_merge( $det, array( $meio ? $meio->apelido . ( $meio->final4 ? ' •' . $meio->final4 : '' ) : '' ) ) ) ),
+			'valor'   => Carteiraok_Util::moeda( $v ),
+			'tipo'    => (string) $l->tipo,
+			'pagar'   => $prev && ! ( $meio && 'cartao' === $meio->tipo ) ? ( 'entrada' === $l->tipo ? 'Recebi ✓' : 'Pago ✓' ) : '',
+			'alcance' => $prev && ! empty( $l->recorrente_id ) && ! ( (float) ( $l->fixa_pct ?? 0 ) > 0 ),
+			'parcelas' => ! empty( $l->compra_id ) && (int) $l->parcelas > 1 ? (int) $l->parcelas : 0,
+			'editar'  => $editar,
+		);
+		$icone = $meio ? self::icone_meio( $meio, 32 ) : '<span class="cok-linha-letra" aria-hidden="true">' . esc_html( mb_strtoupper( mb_substr( $desc, 0, 1 ) ) ) . '</span>';
+		return '<li class="cok-linha' . ( $prev ? ' cok-linha-prevista' : '' ) . '" data-lanc="' . esc_attr( wp_json_encode( $dados ) ) . '"><a class="cok-linha-a" href="' . esc_url( $editar ) . '">'
+			. '<span class="cok-linha-ic">' . $icone . '</span>'
+			. '<span class="cok-linha-txt"><strong>' . esc_html( $desc ) . '</strong><small>' . esc_html( implode( ' · ', array_filter( $det ) ) ) . '</small></span>'
+			. '<span class="cok-linha-v' . ( 'entrada' === $l->tipo || $v < 0 ? ' cok-pos' : '' ) . '">' . ( 'entrada' === $l->tipo ? '+ ' : '' ) . self::m( $v ) . '</span></a></li>';
+	}
+
+	/**
+	 * Folha de baixo com as ações de um lançamento. Os formulários funcionam sozinhos (admin-post),
+	 * e o JS manda pelo admin-ajax (carteiraok_rapido) para não recarregar a página.
+	 */
+	private static function folha_lanc( $mes ) {
+		$volta = esc_attr( substr( $mes, 0, 7 ) );
+		$h  = '<dialog class="cok-folha-lanc" aria-labelledby="cok-fl-titulo" data-ajax="' . esc_url( admin_url( 'admin-ajax.php' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'carteiraok_rapido' ) ) . '">';
+		$h .= '<span class="cok-folha-alca" aria-hidden="true"></span>';
+		$h .= '<div class="cok-fl-topo" tabindex="-1" autofocus><div><strong id="cok-fl-titulo"></strong><small class="cok-fl-det"></small></div><span class="cok-fl-valor"></span></div>';
+		$h .= self::form_inicio( 'confirmar', 'cok-fl-pagar' ) . '<input type="hidden" name="id" value=""><input type="hidden" name="volta" value="' . $volta . '">'
+			. '<label class="cok-fl-campo">Valor certo <small>(deixe vazio se foi o previsto)</small><input type="text" name="valor" inputmode="decimal" placeholder="ex.: 182,40" autocomplete="off"></label>'
+			. '<span class="cok-fl-alcance" hidden><label><input type="radio" name="alcance" value="este" checked> só este mês</label><label><input type="radio" name="alcance" value="diante"> daqui pra frente</label></span>'
+			. '<button class="cok-botao cok-fl-bt-pagar">Pago ✓</button></form>';
+		$h .= '<a class="cok-fl-acao cok-fl-editar" href="#">Editar<span aria-hidden="true">›</span></a>';
+		$h .= self::form_inicio( 'apagar', 'cok-fl-apagar' ) . '<input type="hidden" name="id" value=""><input type="hidden" name="volta" value="' . $volta . '">'
+			. '<label class="cok-fl-todas" hidden><input type="checkbox" name="todas" value="1"> Apagar todas as <span></span> parcelas da compra</label>'
+			. '<button class="cok-fl-acao cok-fl-bt-apagar" data-confirma="Apagar este lançamento? Não dá para desfazer.">Apagar</button></form>';
+		$h .= '<button type="button" class="cok-fl-fechar">Fechar</button>';
+		return $h . '</dialog>';
 	}
 
 	/* ---------------- Envio de arquivo para a IA ---------------- */
@@ -1819,6 +1882,43 @@ class Carteiraok_Painel {
 			wp_send_json_error( array( 'msg' => 'Não consegui criar agora. Tente de novo.' ) );
 		}
 		wp_send_json_success( array( 'id' => $ja, 'nome' => $nome, 'tipo' => $tipo, 'pai_id' => (int) $pai ) );
+	}
+
+	/**
+	 * Ações rápidas da folha do Mês sem recarregar a página: Pago ✓ (confirmar) e Apagar.
+	 * Mesmas regras do admin-post: nonce, permissão e a carteira de quem está conectado (o id só vale se for dela).
+	 * Devolve o Mês montado de novo, para os totais (Sobrou, faturas) ficarem certos.
+	 */
+	public static function ajax_rapido() {
+		if ( ! is_user_logged_in() || ! current_user_can( 'carteiraok_acessar' ) || ! check_ajax_referer( 'carteiraok_rapido', '_rapido', false ) ) {
+			wp_send_json_error( array( 'msg' => 'Sessão expirada. Recarregue a página.' ), 403 );
+		}
+		$cid = Carteiraok_Carteira::da_pessoa( get_current_user_id() );
+		$p   = wp_unslash( $_POST );
+		$faz = (string) ( $p['faz'] ?? '' );
+		$id  = (int) ( $p['id'] ?? 0 );
+		$mes = isset( $p['volta'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $p['volta'] ) ? $p['volta'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' );
+		if ( ! $cid || ! $id || ! Carteiraok_Carteira::da_carteira( 'lancamentos', $id, $cid ) ) {
+			wp_send_json_error( array( 'msg' => 'Esse lançamento não existe mais. Recarregue a página.' ) );
+		}
+		if ( 'confirmar' === $faz ) {
+			$valor = trim( (string) ( $p['valor'] ?? '' ) );
+			if ( '' !== $valor && Carteiraok_Util::para_centavos( $valor ) <= 0 ) {
+				wp_send_json_error( array( 'msg' => 'Valor não entendido. Use, por exemplo, 182,40.' ) );
+			}
+			Carteiraok_Lancamentos::confirmar( $cid, $id, $valor );
+			if ( 'diante' === ( $p['alcance'] ?? '' ) && '' !== $valor ) {
+				Carteiraok_Lancamentos::valor_em_diante( $cid, $id, $valor );
+			}
+			$msg = self::mensagem( 'confirmado' );
+		} elseif ( 'apagar' === $faz ) {
+			Carteiraok_Lancamentos::apagar( $cid, $id, ! empty( $p['todas'] ) );
+			$msg = self::mensagem( 'apagado' );
+		} else {
+			wp_send_json_error( array( 'msg' => 'Não foi possível fazer isso.' ) );
+		}
+		Carteiraok_Lancamentos::gerar_fixas( $cid, $mes ); // fixa em % (dízimo) acompanha a entrada confirmada
+		wp_send_json_success( array( 'msg' => $msg, 'html' => self::aba_mes( $cid, $mes ) ) );
 	}
 
 	public static function acao() {
