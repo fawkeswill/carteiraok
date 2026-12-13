@@ -155,6 +155,10 @@ class Carteiraok_Lancamentos {
 		if ( ! $l ) {
 			return new WP_Error( 'id', 'Lançamento não encontrado.' );
 		}
+		// Mudou a categoria: guarda para a mesma loja vir certa da próxima vez (fatura, frase, iPhone, Claude).
+		if ( array_key_exists( 'grupo_id', $d ) && (int) $d['grupo_id'] && (int) $d['grupo_id'] !== (int) $l->grupo_id ) {
+			Carteiraok_Categorias::aprender( $carteira_id, $d['descricao'] ?? $l->descricao, (int) $d['grupo_id'] );
+		}
 		$comum = array(
 			'descricao'     => mb_substr( sanitize_text_field( $d['descricao'] ?? $l->descricao ), 0, 160 ),
 			'grupo_id'      => array_key_exists( 'grupo_id', $d ) ? Carteiraok_Carteira::da_carteira( 'grupos', $d['grupo_id'], $carteira_id ) : $l->grupo_id,

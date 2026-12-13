@@ -52,39 +52,9 @@ class Carteiraok_Pendencias {
 
 	/* ---------------- Gravar e consultar ---------------- */
 
-	/** Categoria pelo tipo do lugar, entre as que a carteira tem (pelo nome). */
+	/** Categoria pelo tipo do lugar (Cadastros › Lugares e categorias), pela loja aprendida ou pelo histórico. */
 	public static function grupo_pelo_tipo( $cid, $texto ) {
-		$n     = remove_accents( mb_strtolower( (string) $texto ) );
-		$mapa  = array(
-			'/posto|abastec|gasolina|etanol|combust/'                  => array( 'combustivel' ),
-			'/estaciona/'                                              => array( 'estacionamento', 'automovel', 'transporte' ),
-			'/oficina|mecanic|borrach|lava.?jato|autopeca/'            => array( 'manutencao', 'automovel' ),
-			'/restaurante|lanchonete|pizzaria|hamburg|bar\b|cafe|almoc|jantar|lanche|sorvet/' => array( 'restaurante', 'lanche', 'alimentacao' ),
-			'/supermercado|mercado|atacad|padaria|acougue|hortifruti|feira/' => array( 'supermercado', 'mercado', 'padaria', 'alimentacao' ),
-			'/farmacia|drogaria/'                                      => array( 'farmacia', 'remedio', 'saude' ),
-			'/construc|vidrac|ferragem|eletric|madeireira|tinta/'      => array( 'manutencao', 'reforma', 'moradia' ),
-			'/pet ?shop|veterin/'                                      => array( 'pet', 'animais' ),
-		);
-		$folhas = array();
-		foreach ( Carteiraok_Carteira::grupos( $cid, 'saida' ) as $g ) {
-			foreach ( $g->filhos as $f ) {
-				$folhas[ (int) $f->id ] = remove_accents( mb_strtolower( $f->nome ) );
-			}
-			$folhas[ (int) $g->id ] = remove_accents( mb_strtolower( $g->nome ) );
-		}
-		foreach ( $mapa as $re => $nomes ) {
-			if ( ! preg_match( $re, $n ) ) {
-				continue;
-			}
-			foreach ( $nomes as $nome ) {
-				foreach ( $folhas as $id => $f ) {
-					if ( false !== strpos( $f, $nome ) ) {
-						return $id;
-					}
-				}
-			}
-		}
-		return 0;
+		return Carteiraok_Categorias::sugerir( $cid, $texto );
 	}
 
 	public static function criar( $cid, $uid, array $d ) {

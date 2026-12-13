@@ -145,6 +145,13 @@ class Carteiraok_Rapido {
 				'reembolsavel' => ! empty( $l['reembolsavel'] ),
 			);
 		}
+		// O que a pessoa já ensinou (loja corrigida, histórico, tipo de lugar) vale mais que o palpite da IA.
+		foreach ( $out['lancamentos'] as $n => $l ) {
+			$g = Carteiraok_Categorias::sugerir( $carteira_id, $l['descricao'], $l['tipo'] );
+			if ( $g ) {
+				$out['lancamentos'][ $n ]['grupo_id'] = $g;
+			}
+		}
 		return $out;
 	}
 

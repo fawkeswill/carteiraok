@@ -234,7 +234,7 @@ class Carteiraok_Captura {
 				return array( 'situacao' => 'erro', 'mensagem' => 'Não consegui entender o valor deste aviso.' );
 			}
 			// Sem IA (fora do ar ou limite do dia): fica só o que as regras acharam.
-			$l = array( 'tipo' => 'saida', 'valor' => $valor_r, 'descricao' => self::loja( $texto ), 'grupo_id' => 0, 'titular_id' => 0, 'meio_id' => 0, 'parcelas' => $parc_r, 'forma' => '', 'reembolsavel' => false );
+			$l = array( 'tipo' => 'saida', 'valor' => $valor_r, 'descricao' => self::loja( $texto ), 'grupo_id' => Carteiraok_Categorias::sugerir( $cid, self::loja( $texto ) ), 'titular_id' => 0, 'meio_id' => 0, 'parcelas' => $parc_r, 'forma' => '', 'reembolsavel' => false );
 		}
 		// As regras valem mais que a IA no que elas sabem ler com certeza.
 		if ( $valor_r ) {

@@ -223,6 +223,21 @@ class Carteiraok_DB {
 			KEY pessoa (user_id)
 		) {$c};" );
 
+		// Categoria pelo lugar (DB 15): tipo "lugar" (palavras → categoria, editável) e "loja" (correção aprendida).
+		$t = self::tabela( 'categorias_lugar' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			tipo VARCHAR(8) NOT NULL DEFAULT 'loja',
+			chave VARCHAR(80) NOT NULL DEFAULT '',
+			nome VARCHAR(120) NOT NULL DEFAULT '',
+			palavras VARCHAR(255) NULL,
+			grupo_id BIGINT UNSIGNED NULL,
+			atualizado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY carteira_tipo (carteira_id,tipo,chave)
+		) {$c};" );
+
 		// Localização (DB 14): posições do OwnTracks de cada pessoa. registrado_em em UTC (o "tst" do app).
 		$t = self::tabela( 'posicoes' );
 		dbDelta( "CREATE TABLE {$t} (

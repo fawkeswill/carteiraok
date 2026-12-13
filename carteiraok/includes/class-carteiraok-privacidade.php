@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Carteiraok_Privacidade {
 
-	const TABELAS = array( 'posicoes', 'pendencias', 'conectores', 'transferencias', 'pagamentos', 'lancamentos', 'recorrentes', 'documentos', 'ia_uso', 'meios', 'titulares', 'grupos', 'membros' );
+	const TABELAS = array( 'categorias_lugar', 'posicoes', 'pendencias', 'conectores', 'transferencias', 'pagamentos', 'lancamentos', 'recorrentes', 'documentos', 'ia_uso', 'meios', 'titulares', 'grupos', 'membros' );
 
 	public static function iniciar() {
 		add_action( 'admin_post_carteiraok_baixar', array( __CLASS__, 'baixar' ) );
@@ -101,6 +101,7 @@ class Carteiraok_Privacidade {
 			Carteiraok_Logos::apagar_da_carteira( $cid );
 			delete_transient( 'carteiraok_link_' . $cid );
 			delete_option( 'carteiraok_convite_de_' . $cid );
+			delete_option( 'carteiraok_lugares_' . $cid );
 			Carteiraok_Log::info( 'Carteira ' . $cid . ' excluída pelo dono (LGPD).' );
 		} elseif ( $cid ) {
 			$wpdb->delete( Carteiraok_DB::tabela( 'membros' ), array( 'carteira_id' => $cid, 'user_id' => (int) $user_id ) );

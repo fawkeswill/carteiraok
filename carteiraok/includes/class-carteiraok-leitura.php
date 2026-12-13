@@ -416,6 +416,10 @@ class Carteiraok_Leitura {
 				$m[ $k ] = array( (int) $l->grupo_id, (int) $l->titular_id );
 			}
 		}
+		// Loja corrigida pela pessoa (Cadastros › Lugares e categorias, ou ao mudar a categoria) vale mais que o histórico.
+		foreach ( Carteiraok_Categorias::correcoes( $carteira_id ) as $k => $g ) {
+			$m[ $k ] = array( $g, isset( $m[ $k ] ) ? $m[ $k ][1] : 0 );
+		}
 		return $m;
 	}
 
@@ -462,7 +466,8 @@ class Carteiraok_Leitura {
 		$linhas = array();
 		foreach ( $dados['itens'] as $n => $i ) {
 			$k       = self::chave_desc( $i['descricao'] );
-			$grupo   = isset( $mem[ $k ] ) ? $mem[ $k ][0] : ( isset( $grupos_validos[ $i['grupo_id'] ] ) ? $i['grupo_id'] : 0 );
+			$lugar   = in_array( $i['tipo'] ?? '', array( 'saida', 'encargo' ), true ) && ! isset( $mem[ $k ] ) ? Carteiraok_Categorias::por_lugar( $carteira_id, $i['descricao'] ) : 0;
+			$grupo   = isset( $mem[ $k ] ) ? $mem[ $k ][0] : ( $lugar && isset( $grupos_validos[ $lugar ] ) ? $lugar : ( isset( $grupos_validos[ $i['grupo_id'] ] ) ? $i['grupo_id'] : 0 ) );
 			$cartao  = (string) ( $i['cartao'] ?? '' );
 			$titular = isset( $mem[ $k ] ) && $mem[ $k ][1] ? $mem[ $k ][1] : ( $meio && $meio->titular_id ? (int) $meio->titular_id : 0 );
 			// Fatura com cartão adicional: o dono do cartão daquela parte vale mais que a memória.

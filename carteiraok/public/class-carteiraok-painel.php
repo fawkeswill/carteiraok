@@ -1282,7 +1282,52 @@ class Carteiraok_Painel {
 			}
 			$h .= '</ul>' . self::form_inicio( 'salvar_grupo', 'cok-form cok-form-linha' ) . '<input type="hidden" name="tipo" value="' . esc_attr( $tipo ) . '"><input type="text" name="nome" required maxlength="80" placeholder="Novo grupo de ' . esc_attr( mb_strtolower( $rot ) ) . '"><button class="cok-mini">Criar grupo</button></form></details>';
 		}
-		return $h;
+		return $h . self::caixa_lugares( $cid );
+	}
+
+	/** Só categorias de saída (para Lugares e categorias). */
+	private static function select_saidas( $cid, $nome, $atual = 0 ) {
+		$h = '<select name="' . esc_attr( $nome ) . '"><option value="">— sem categoria —</option>';
+		foreach ( Carteiraok_Carteira::grupos( $cid, 'saida' ) as $g ) {
+			if ( ! $g->filhos ) {
+				$h .= '<option value="' . (int) $g->id . '"' . selected( (int) $atual, (int) $g->id, false ) . '>' . esc_html( $g->nome ) . '</option>';
+				continue;
+			}
+			$h .= '<optgroup label="' . esc_attr( $g->nome ) . '">';
+			foreach ( $g->filhos as $f ) {
+				$h .= '<option value="' . (int) $f->id . '"' . selected( (int) $atual, (int) $f->id, false ) . '>' . esc_html( $f->nome ) . '</option>';
+			}
+			$h .= '</optgroup>';
+		}
+		return $h . '</select>';
+	}
+
+	/** Cadastros › Lugares e categorias: tipos de lugar (editáveis) e lojas aprendidas. */
+	private static function caixa_lugares( $cid ) {
+		$h  = '<h3 id="lugares">Lugares e categorias</h3>';
+		$h .= '<p class="cok-nota">É assim que o Carteiraok escolhe a categoria sozinho, na fatura, na foto da nota, nas frases do WhatsApp, nos avisos do celular e nos lugares que o Claude indica. Primeiro valem as lojas que você corrigiu, depois o que você já lançou antes e, por fim, o tipo de lugar.</p>';
+		$h .= '<details class="cok-det"><summary>Tipos de lugar</summary><p class="cok-nota">Se a descrição tiver uma destas palavras, vai para a categoria escolhida. Separe as palavras por vírgula; vale o começo da palavra ("abastec" pega "abastecimento").</p><ul class="cok-itens">';
+		foreach ( Carteiraok_Categorias::lugares( $cid ) as $l ) {
+			$h .= '<li>' . self::form_inicio( 'lugar_salvar', 'cok-form cok-form-linha' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '">';
+			$h .= '<input type="text" name="nome" value="' . esc_attr( $l->nome ) . '" maxlength="120" style="max-width:12em">';
+			$h .= '<input type="text" name="palavras" value="' . esc_attr( $l->palavras ) . '" maxlength="255">';
+			$h .= self::select_saidas( $cid, 'grupo_id', $l->grupo_id ) . '<button class="cok-mini">Salvar</button></form>';
+			$h .= self::form_inicio( 'lugar_apagar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><button class="cok-mini cok-perigo" data-confirma="Apagar este tipo de lugar?">Apagar</button></form></li>';
+		}
+		$h .= '</ul>' . self::form_inicio( 'lugar_salvar', 'cok-form cok-form-linha' ) . '<input type="text" name="nome" required maxlength="120" placeholder="Novo tipo (ex.: Academia)" style="max-width:12em"><input type="text" name="palavras" required maxlength="255" placeholder="palavras: academia, smartfit">' . self::select_saidas( $cid, 'grupo_id' ) . '<button class="cok-mini">Adicionar</button></form></details>';
+		$lojas = Carteiraok_Categorias::lojas( $cid );
+		$h    .= '<details class="cok-det"><summary>Lojas que você corrigiu (' . count( $lojas ) . ')</summary>';
+		if ( ! $lojas ) {
+			$h .= '<p class="cok-nota">Nenhuma ainda. Quando você trocar a categoria de um lançamento, a loja aparece aqui e passa a vir certa sozinha.</p>';
+		} else {
+			$h .= '<ul class="cok-itens">';
+			foreach ( $lojas as $l ) {
+				$h .= '<li>' . self::form_inicio( 'loja_mudar', 'cok-form cok-form-linha' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><span>' . esc_html( $l->nome ) . '</span>' . self::select_saidas( $cid, 'grupo_id', $l->grupo_id ) . '<button class="cok-mini">Salvar</button></form>';
+				$h .= self::form_inicio( 'lugar_apagar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><button class="cok-mini cok-perigo" data-confirma="Esquecer esta loja?">Esquecer</button></form></li>';
+			}
+			$h .= '</ul>';
+		}
+		return $h . '</details>';
 	}
 
 	/* ---------------- Aba Pessoas ---------------- */
@@ -2047,6 +2092,24 @@ class Carteiraok_Painel {
 					set_transient( 'carteiraok_captura_nova_' . $uid, Carteiraok_Captura::nova_chave( $uid ), 10 * MINUTE_IN_SECONDS );
 				}
 				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'chave' ) ) . '#celular' );
+				exit;
+
+			case 'lugar_salvar':
+				$r = Carteiraok_Categorias::salvar_lugar( $cid, (int) ( $p['id'] ?? 0 ), $p['nome'] ?? '', $p['palavras'] ?? '', (int) ( $p['grupo_id'] ?? 0 ) );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'cadastros', $r->get_error_message() );
+				}
+				wp_safe_redirect( self::url( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) ) . '#lugares' );
+				exit;
+
+			case 'loja_mudar':
+				Carteiraok_Categorias::mudar_loja( $cid, (int) ( $p['id'] ?? 0 ), (int) ( $p['grupo_id'] ?? 0 ) );
+				wp_safe_redirect( self::url( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) ) . '#lugares' );
+				exit;
+
+			case 'lugar_apagar':
+				Carteiraok_Categorias::apagar( $cid, (int) ( $p['id'] ?? 0 ) );
+				wp_safe_redirect( self::url( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) ) . '#lugares' );
 				exit;
 
 			case 'local_ligar':
