@@ -51,22 +51,24 @@ class Carteiraok_Avisos {
 		$cid    = (int) $carteira_id;
 		$hoje   = $dia ? $dia : Carteiraok_Util::agora( 'Y-m-d' );
 		$amanha = gmdate( 'Y-m-d', strtotime( $hoje . ' 12:00:00 +1 day' ) );
+		$em3    = gmdate( 'Y-m-d', strtotime( $hoje . ' 12:00:00 +3 days' ) );
 		$l      = Carteiraok_DB::tabela( 'lancamentos' );
 		$m      = Carteiraok_DB::tabela( 'meios' );
 		$r      = Carteiraok_DB::tabela( 'recorrentes' );
 		$linhas = $wpdb->get_results( $wpdb->prepare(
 			"SELECT l.id, l.tipo, l.data, l.descricao, l.valor_centavos, l.status, COALESCE(r.automatico, 0) AS auto
 			 FROM {$l} l LEFT JOIN {$m} m ON m.id = l.meio_id LEFT JOIN {$r} r ON r.id = l.recorrente_id
-			 WHERE l.carteira_id = %d AND l.data IN (%s, %s) AND l.tipo IN ('saida', 'entrada')
+			 WHERE l.carteira_id = %d AND l.data IN (%s, %s, %s) AND l.tipo IN ('saida', 'entrada')
 			   AND (m.id IS NULL OR m.tipo <> 'cartao') AND l.origem <> 'captura'
 			   AND (l.status = 'previsto' OR (r.automatico = 1 AND l.data = %s))
 			 ORDER BY l.valor_centavos DESC, l.id",
 			$cid,
 			$hoje,
 			$amanha,
+			$em3,
 			$hoje
 		) );
-		$a = array( 'dia' => $hoje, 'vence_hoje' => array(), 'vence_amanha' => array(), 'entra_hoje' => array(), 'cartoes' => array(), 'mes_passado' => null );
+		$a = array( 'dia' => $hoje, 'vence_hoje' => array(), 'vence_amanha' => array(), 'vence_em3' => array(), 'em3' => $em3, 'entra_hoje' => array(), 'cartoes' => array(), 'mes_passado' => null );
 		foreach ( $linhas as $x ) {
 			$item = array( 'id' => (int) $x->id, 'descricao' => (string) $x->descricao, 'valor' => (int) $x->valor_centavos, 'auto' => (bool) $x->auto, 'previsto' => 'previsto' === $x->status );
 			if ( 'entrada' === $x->tipo ) {
@@ -75,8 +77,10 @@ class Carteiraok_Avisos {
 				}
 			} elseif ( $x->data === $hoje ) {
 				$a['vence_hoje'][] = $item;
-			} elseif ( $item['previsto'] ) {
+			} elseif ( $x->data === $amanha && $item['previsto'] ) {
 				$a['vence_amanha'][] = $item;
+			} elseif ( $x->data === $em3 && $item['previsto'] && ! $item['auto'] ) {
+				$a['vence_em3'][] = $item; // lembrete 3 dias antes (débito automático não precisa)
 			}
 		}
 
@@ -111,7 +115,7 @@ class Carteiraok_Avisos {
 				$a['mes_passado'] = array( 'mes' => $mes, 'entrada' => $rm['entrada'], 'saida' => $rm['saida'], 'sobra' => $rm['sobra'] );
 			}
 		}
-		$a['tem_algo'] = $a['vence_hoje'] || $a['vence_amanha'] || $a['entra_hoje'] || $a['cartoes'] || $a['mes_passado'];
+		$a['tem_algo'] = $a['vence_hoje'] || $a['vence_amanha'] || $a['vence_em3'] || $a['entra_hoje'] || $a['cartoes'] || $a['mes_passado'];
 		return $a;
 	}
 
@@ -149,10 +153,11 @@ class Carteiraok_Avisos {
 		$blocos = array(
 			'vence_hoje'   => 'Vence hoje',
 			'vence_amanha' => 'Vence amanhã',
+			'vence_em3'    => 'Vence ' . self::dia_curto( $a['em3'] ?? $a['dia'] ),
 			'entra_hoje'   => 'Deve entrar hoje',
 		);
 		foreach ( $blocos as $k => $titulo ) {
-			if ( $a[ $k ] ) {
+			if ( ! empty( $a[ $k ] ) ) {
 				$t .= "\n*" . $titulo . "*\n";
 				foreach ( $a[ $k ] as $i ) {
 					$t .= self::item_txt( $i ) . "\n";
@@ -184,6 +189,10 @@ class Carteiraok_Avisos {
 		$n = count( $a['vence_amanha'] );
 		if ( $n ) {
 			$p[] = 1 === $n ? $a['vence_amanha'][0]['descricao'] . ' vence amanhã' : $n . ' contas vencem amanhã';
+		}
+		$n = count( $a['vence_em3'] ?? array() );
+		if ( $n ) {
+			$p[] = ( 1 === $n ? $a['vence_em3'][0]['descricao'] . ' vence' : $n . ' contas vencem' ) . ' ' . strtok( self::dia_curto( $a['em3'] ), ' ' );
 		}
 		foreach ( $a['cartoes'] as $c ) {
 			$p[] = $c['curto'];
@@ -240,6 +249,7 @@ class Carteiraok_Avisos {
 		}
 		$hoje = Carteiraok_Util::agora( 'Y-m-d' );
 		$hora = (int) Carteiraok_Util::agora( 'G' );
+		self::rodar_semana();
 		if ( $hora >= 20 ) {
 			return; // tarde demais para "bom dia"; amanhã tem de novo
 		}
@@ -293,5 +303,200 @@ class Carteiraok_Avisos {
 		$texto   = str_replace( '*', '', self::texto( $a, $nome, true ) );
 		$texto  .= "\n\nVer tudo: " . Carteiraok_Painel::url() . "\nPara mudar o horário ou parar estes avisos: " . Carteiraok_Painel::url( array( 'aba' => 'conta' ) );
 		return wp_mail( $u->user_email, $assunto, $texto );
+	}
+
+	/* ---------------- Contas a vencer e resumo da semana (melhoria 5, 0.34.0) ---------------- */
+
+	const META_SEMANA    = 'carteiraok_resumo_semana';     // '0' = não quero o resumo de domingo
+	const META_SEMANA_EM = 'carteiraok_resumo_semana_dia'; // último domingo em que recebeu (nunca 2 no dia)
+
+	public static function quer_semana( $uid ) {
+		return '0' !== (string) get_user_meta( (int) $uid, self::META_SEMANA, true );
+	}
+
+	/**
+	 * Contas e faturas que vencem de $de a $ate (inclusive): contas previstas fora do cartão e faturas de cartão com valor a pagar.
+	 * @return array contas (id, data, descricao, valor, auto), faturas (cartao, data, valor), total.
+	 */
+	public static function a_vencer( $cid, $de, $ate ) {
+		global $wpdb;
+		$l = Carteiraok_DB::tabela( 'lancamentos' );
+		$m = Carteiraok_DB::tabela( 'meios' );
+		$r = Carteiraok_DB::tabela( 'recorrentes' );
+		$x = $wpdb->get_results( $wpdb->prepare(
+			"SELECT l.id, l.data, l.descricao, l.valor_centavos, COALESCE(r.automatico, 0) AS auto
+			 FROM {$l} l LEFT JOIN {$m} m ON m.id = l.meio_id LEFT JOIN {$r} r ON r.id = l.recorrente_id
+			 WHERE l.carteira_id = %d AND l.tipo = 'saida' AND l.status = 'previsto' AND l.data BETWEEN %s AND %s
+			   AND (m.id IS NULL OR m.tipo <> 'cartao') AND l.origem <> 'captura'
+			 ORDER BY l.data, l.valor_centavos DESC LIMIT 100",
+			$cid, $de, $ate
+		) );
+		$out = array( 'contas' => array(), 'faturas' => array(), 'total' => 0 );
+		foreach ( $x as $c ) {
+			$out['contas'][] = array( 'id' => (int) $c->id, 'data' => $c->data, 'descricao' => (string) $c->descricao, 'valor' => (int) $c->valor_centavos, 'auto' => (bool) $c->auto );
+			$out['total']   += (int) $c->valor_centavos;
+		}
+		foreach ( Carteiraok_Carteira::meios( $cid ) as $c ) {
+			if ( 'cartao' !== $c->tipo || ! $c->dia_vencimento ) {
+				continue;
+			}
+			// Cada mês tocado pelo período tem um vencimento.
+			for ( $mes = substr( $de, 0, 7 ) . '-01'; $mes <= $ate; $mes = Carteiraok_Util::somar_meses( $mes, 1 ) ) {
+				$venc = substr( $mes, 0, 8 ) . sprintf( '%02d', self::dia_no_mes( $c->dia_vencimento, $mes ) );
+				if ( $venc < $de || $venc > $ate ) {
+					continue;
+				}
+				$falta = self::total_fatura( $cid, (int) $c->id, $mes ) - self::pago_fatura( $cid, (int) $c->id, $mes );
+				if ( $falta > 0 ) {
+					$out['faturas'][] = array( 'cartao' => $c->apelido . ( $c->final4 ? ' •' . $c->final4 : '' ), 'data' => $venc, 'valor' => $falta );
+					$out['total']    += $falta;
+				}
+			}
+		}
+		usort( $out['faturas'], function ( $a, $b ) {
+			return strcmp( $a['data'], $b['data'] );
+		} );
+		return $out;
+	}
+
+	/** Gasto de saída de $de a $ate: o que já aconteceu (confirmado, compras no cartão e avisos do celular), estornos descontam. */
+	private static function gasto( $cid, $de, $ate ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare(
+			'SELECT COALESCE(p.id, g.id, 0) AS gid, COALESCE(p.nome, g.nome, %s) AS nome, SUM(l.valor_centavos) AS total
+			 FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' l
+			 LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' g ON g.id = l.grupo_id
+			 LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . " p ON p.id = g.pai_id
+			 WHERE l.carteira_id = %d AND l.tipo = 'saida' AND l.data BETWEEN %s AND %s
+			   AND (l.status = 'confirmado' OR l.compra_id IS NOT NULL OR l.origem = 'captura')
+			 GROUP BY gid, nome ORDER BY total DESC",
+			'Sem categoria', $cid, $de, $ate
+		) );
+	}
+
+	/**
+	 * Resumo da semana de segunda a domingo que contém $dia (padrão: hoje).
+	 * total, anterior (semana de antes), top (3 categorias), pendencias (abertas, se $uid), proxima (a_vencer da semana seguinte).
+	 */
+	public static function semana( $cid, $uid = 0, $dia = null ) {
+		$dia = $dia ? $dia : Carteiraok_Util::agora( 'Y-m-d' );
+		$ts  = strtotime( $dia . ' 12:00:00' );
+		$seg = gmdate( 'Y-m-d', $ts - ( ( (int) gmdate( 'N', $ts ) ) - 1 ) * DAY_IN_SECONDS );
+		$dom = gmdate( 'Y-m-d', strtotime( $seg . ' 12:00:00 +6 days' ) );
+		$at  = self::gasto( $cid, $seg, $dom );
+		$an  = self::gasto( $cid, gmdate( 'Y-m-d', strtotime( $seg . ' 12:00:00 -7 days' ) ), gmdate( 'Y-m-d', strtotime( $seg . ' 12:00:00 -1 day' ) ) );
+		$s   = array(
+			'de'         => $seg,
+			'ate'        => $dom,
+			'total'      => (int) array_sum( wp_list_pluck( $at, 'total' ) ),
+			'anterior'   => (int) array_sum( wp_list_pluck( $an, 'total' ) ),
+			'top'        => array(),
+			'pendencias' => array(),
+			'proxima'    => self::a_vencer( $cid, gmdate( 'Y-m-d', strtotime( $dom . ' 12:00:00 +1 day' ) ), gmdate( 'Y-m-d', strtotime( $dom . ' 12:00:00 +7 days' ) ) ),
+		);
+		foreach ( array_slice( $at, 0, 3 ) as $g ) {
+			if ( (int) $g->total > 0 ) {
+				$s['top'][] = array( 'categoria' => (string) $g->nome, 'valor' => (int) $g->total );
+			}
+		}
+		if ( $uid && class_exists( 'Carteiraok_Pendencias' ) ) {
+			foreach ( Carteiraok_Pendencias::abertas( $cid, $uid ) as $p ) {
+				$s['pendencias'][] = (string) $p->nome;
+			}
+		}
+		return $s;
+	}
+
+	/** "10/12" */
+	private static function dm( $data ) {
+		return gmdate( 'd/m', strtotime( $data . ' 12:00:00' ) );
+	}
+
+	/** Resumo da semana em texto para o WhatsApp (negrito com *). */
+	public static function texto_semana( array $s, $nome = '' ) {
+		$t  = '📊 *Sua semana' . ( $nome ? ', ' . $nome : '' ) . '* (' . self::dm( $s['de'] ) . ' a ' . self::dm( $s['ate'] ) . ")\n\n";
+		$t .= 'Você gastou *' . Carteiraok_Util::moeda( $s['total'] ) . '*';
+		if ( $s['anterior'] > 0 ) {
+			$dif = $s['total'] - $s['anterior'];
+			$pct = (int) round( abs( $dif ) * 100 / $s['anterior'] );
+			$t  .= 0 === $pct ? ', o mesmo da semana passada.' : ', ' . $pct . '% ' . ( $dif > 0 ? 'a mais' : 'a menos' ) . ' que a semana passada (' . Carteiraok_Util::moeda( $s['anterior'] ) . ').';
+		} else {
+			$t .= '.';
+		}
+		$t .= "\n";
+		if ( $s['top'] ) {
+			$t .= "\n*Onde mais gastou*\n";
+			foreach ( $s['top'] as $i => $g ) {
+				$t .= ( $i + 1 ) . '. ' . $g['categoria'] . ' ' . Carteiraok_Util::moeda( $g['valor'] ) . "\n";
+			}
+		}
+		if ( $s['pendencias'] ) {
+			$t .= "\n*Lugares sem resposta:* " . implode( ', ', array_slice( $s['pendencias'], 0, 5 ) ) . ". Gastou lá? Me diga o valor.\n";
+		}
+		$p = $s['proxima'];
+		if ( $p['contas'] || $p['faturas'] ) {
+			$t .= "\n*Vence na próxima semana* (" . Carteiraok_Util::moeda( $p['total'] ) . ")\n";
+			foreach ( $p['contas'] as $c ) {
+				$t .= '• ' . self::dm( $c['data'] ) . ' ' . $c['descricao'] . ' ' . Carteiraok_Util::moeda( $c['valor'] ) . ( $c['auto'] ? ' (débito automático)' : '' ) . "\n";
+			}
+			foreach ( $p['faturas'] as $f ) {
+				$t .= '• ' . self::dm( $f['data'] ) . ' fatura ' . $f['cartao'] . ' ' . Carteiraok_Util::moeda( $f['valor'] ) . "\n";
+			}
+		} else {
+			$t .= "\nNada vence na próxima semana. 👍\n";
+		}
+		return rtrim( $t );
+	}
+
+	/** Domingo, das 18h até antes do silêncio: manda o resumo da semana a cada membro que quer (uma vez por domingo). */
+	public static function rodar_semana( $agora = null, $so_carteira = 0 ) {
+		global $wpdb;
+		$agora = $agora ? $agora : Carteiraok_Util::agora();
+		$hoje  = substr( $agora, 0, 10 );
+		if ( '0' !== gmdate( 'w', strtotime( $hoje . ' 12:00:00' ) ) || (int) substr( $agora, 11, 2 ) < 18 ) {
+			return 0;
+		}
+		$n = 0;
+		$sql = 'SELECT * FROM ' . Carteiraok_DB::tabela( 'membros' ) . ( $so_carteira ? $wpdb->prepare( ' WHERE carteira_id = %d', $so_carteira ) : '' ) . ' LIMIT 500';
+		foreach ( $wpdb->get_results( $sql ) as $m ) {
+			$uid = (int) $m->user_id;
+			if ( ! self::quer_semana( $uid ) || get_user_meta( $uid, self::META_SEMANA_EM, true ) === $hoje ) {
+				continue;
+			}
+			if ( class_exists( 'Carteiraok_Pendencias' ) && Carteiraok_Pendencias::silencio( $uid, $agora ) ) {
+				continue;
+			}
+			update_user_meta( $uid, self::META_SEMANA_EM, $hoje ); // marca antes: nunca 2 no mesmo domingo
+			if ( 'nada' !== self::enviar_semana( $m ) ) {
+				++$n;
+			}
+		}
+		return $n;
+	}
+
+	/** Manda o resumo da semana a um membro: WhatsApp se estiver na janela grátis de 23 h, senão e-mail. */
+	public static function enviar_semana( $m ) {
+		$cid = (int) $m->carteira_id;
+		$u   = get_userdata( (int) $m->user_id );
+		if ( ! $u ) {
+			return 'erro';
+		}
+		Carteiraok_Lancamentos::gerar_fixas( $cid );
+		$s = self::semana( $cid, (int) $m->user_id );
+		if ( ! $s['total'] && ! $s['anterior'] && ! $s['proxima']['contas'] && ! $s['proxima']['faturas'] && ! $s['pendencias'] ) {
+			return 'nada'; // carteira parada: não incomoda
+		}
+		$nome  = strtok( $u->display_name, ' ' );
+		$texto = self::texto_semana( $s, $nome );
+		$janela = $m->whatsapp && ! empty( $m->wa_ultima ) && Carteiraok_WhatsApp::ligado()
+			&& strtotime( $m->wa_ultima ) > strtotime( Carteiraok_Util::agora() ) - 23 * HOUR_IN_SECONDS;
+		if ( $janela ) {
+			$r = Carteiraok_WhatsApp::enviar_texto( $m->whatsapp, $texto );
+			if ( ! is_wp_error( $r ) ) {
+				return 'whatsapp';
+			}
+		}
+		$corpo = str_replace( '*', '', $texto ) . "\n\nVer tudo: " . Carteiraok_Painel::url() . "\nPara parar este resumo: " . Carteiraok_Painel::url( array( 'aba' => 'conta' ) );
+		return wp_mail( $u->user_email, 'Carteiraok: sua semana, ' . Carteiraok_Util::moeda( $s['total'] ) . ' gastos', $corpo ) ? 'email' : 'erro';
 	}
 }

@@ -250,6 +250,20 @@ class Carteiraok_MCP {
 				'annotations' => $escr,
 			),
 			array(
+				'name'        => 'contas_a_vencer',
+				'title'       => 'Contas a vencer',
+				'description' => 'Contas fixas e outras contas ainda não pagas (fora do cartão) e faturas de cartão com valor a pagar que vencem de hoje até daqui a N dias. Para "o que vence esta semana?", "tenho conta pra pagar?".',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array( 'dias' => array( 'type' => 'integer', 'description' => 'Quantos dias à frente (padrão 7, máximo 60).' ) ) ),
+				'annotations' => $leit,
+			),
+			array(
+				'name'        => 'resumo_semanal',
+				'title'       => 'Resumo da semana',
+				'description' => 'Semana de segunda a domingo: quanto gastou, comparação com a semana anterior, 3 categorias com mais gasto, lugares sem resposta e o que vence na semana seguinte. Para "como foi minha semana?".',
+				'inputSchema' => array( 'type' => 'object', 'properties' => array( 'semana' => array( 'type' => 'string', 'description' => '"atual" (padrão), "passada" ou uma data AAAA-MM-DD de dentro da semana.' ) ) ),
+				'annotations' => $leit,
+			),
+			array(
 				'name'        => 'listar_pendencias',
 				'title'       => 'Pendências abertas',
 				'description' => 'Lugares indicados nas últimas 48 h em que o usuário ainda não disse se gastou. Chame no começo da conversa e pergunte das abertas. Traz também os possíveis gastos não lançados (expirados) dos últimos 7 dias.',
@@ -845,6 +859,56 @@ class Carteiraok_MCP {
 		Carteiraok_Log::info( 'MCP: criar_pendencia ' . $id . ' na carteira ' . (int) $cid . '.' );
 		$aviso = Carteiraok_Pendencias::pelo_whatsapp( $uid ) ? 'O robô do WhatsApp pergunta em ' . Carteiraok_Pendencias::PRIMEIRA_MIN . ' min' . ( null !== $lat && Carteiraok_Localizacao::ligado( $uid ) ? ' (ou assim que o celular mostrar que ele parou lá e saiu)' : '' ) . ', se ele tiver falado com o robô nas últimas 23 h.' : 'Perguntas pelo WhatsApp estão desligadas: pergunte você na próxima conversa.';
 		return array( 'criada' => true, 'pendencia' => Carteiraok_Pendencias::descrever( $p ), 'observacao' => $aviso . ' Não precisa avisar o usuário que anotou.' );
+	}
+
+	public static function f_contas_a_vencer( $cid, $uid, array $a ) {
+		Carteiraok_Lancamentos::gerar_fixas( $cid );
+		$dias = max( 1, min( 60, (int) ( $a['dias'] ?? 7 ) ) );
+		$hoje = Carteiraok_Util::agora( 'Y-m-d' );
+		$v    = Carteiraok_Avisos::a_vencer( $cid, $hoje, gmdate( 'Y-m-d', strtotime( $hoje . ' 12:00:00 +' . $dias . ' days' ) ) );
+		$r    = array( 'de' => $hoje, 'dias' => $dias, 'total' => self::reais( $v['total'] ), 'contas' => array(), 'faturas' => array() );
+		foreach ( $v['contas'] as $c ) {
+			$r['contas'][] = array( 'id' => $c['id'], 'vence' => $c['data'], 'descricao' => $c['descricao'], 'valor' => self::reais( $c['valor'] ), 'debito_automatico' => $c['auto'] );
+		}
+		foreach ( $v['faturas'] as $f ) {
+			$r['faturas'][] = array( 'cartao' => $f['cartao'], 'vence' => $f['data'], 'falta_pagar' => self::reais( $f['valor'] ) );
+		}
+		if ( ! $r['contas'] && ! $r['faturas'] ) {
+			$r['observacao'] = 'Nada a vencer no período.';
+		}
+		return $r;
+	}
+
+	public static function f_resumo_semanal( $cid, $uid, array $a ) {
+		$w   = (string) ( $a['semana'] ?? 'atual' );
+		$dia = Carteiraok_Util::agora( 'Y-m-d' );
+		if ( 'passada' === $w ) {
+			$dia = gmdate( 'Y-m-d', strtotime( $dia . ' 12:00:00 -7 days' ) );
+		} elseif ( self::data_ok( $w ) ) {
+			$dia = $w;
+		}
+		$s = Carteiraok_Avisos::semana( $cid, $uid, $dia );
+		$p = $s['proxima'];
+		return array(
+			'de'                      => $s['de'],
+			'ate'                     => $s['ate'],
+			'gasto'                   => self::reais( $s['total'] ),
+			'gasto_semana_anterior'   => self::reais( $s['anterior'] ),
+			'top_categorias'          => array_map( function ( $g ) {
+				return array( 'categoria' => $g['categoria'], 'valor' => self::reais( $g['valor'] ) );
+			}, $s['top'] ),
+			'lugares_sem_resposta'    => $s['pendencias'],
+			'vence_semana_seguinte'   => array(
+				'total'   => self::reais( $p['total'] ),
+				'contas'  => array_map( function ( $c ) {
+					return array( 'vence' => $c['data'], 'descricao' => $c['descricao'], 'valor' => self::reais( $c['valor'] ) );
+				}, $p['contas'] ),
+				'faturas' => array_map( function ( $f ) {
+					return array( 'cartao' => $f['cartao'], 'vence' => $f['data'], 'falta_pagar' => self::reais( $f['valor'] ) );
+				}, $p['faturas'] ),
+			),
+			'texto_pronto'            => Carteiraok_Avisos::texto_semana( $s ),
+		);
 	}
 
 	public static function f_listar_pendencias( $cid, $uid, array $a ) {

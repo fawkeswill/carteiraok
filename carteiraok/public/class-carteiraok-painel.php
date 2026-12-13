@@ -1381,7 +1381,7 @@ class Carteiraok_Painel {
 
 		if ( $eu ) {
 			$pf  = Carteiraok_Avisos::prefs( $eu );
-			$h  .= '<h3>Aviso do dia</h3><p class="cok-nota">Todo dia, só quando há algo: contas que vencem hoje e amanhã, fatura que fecha ou vence, e no dia 1º como o mês fechou. Pelo WhatsApp, mandar "bom dia" ao robô traz a mesma agenda na hora.</p>';
+			$h  .= '<h3>Aviso do dia</h3><p class="cok-nota">Todo dia, só quando há algo: contas que vencem hoje, amanhã e daqui a 3 dias, fatura que fecha ou vence, e no dia 1º como o mês fechou. Pelo WhatsApp, mandar "bom dia" ao robô traz a mesma agenda na hora.</p>';
 			$h  .= self::form_inicio( 'salvar_avisos' ) . '<p><label><input type="checkbox" name="avisos" value="1"' . checked( $pf['ligado'], true, false ) . '> Quero receber o aviso do dia</label></p><p><label>Por onde <select name="avisos_canal">';
 			foreach ( Carteiraok_Avisos::CANAIS as $k => $n ) {
 				$h .= '<option value="' . esc_attr( $k ) . '"' . selected( $pf['canal'], $k, false ) . '>' . esc_html( $n ) . '</option>';
@@ -1390,7 +1390,9 @@ class Carteiraok_Painel {
 			for ( $i = 5; $i <= 12; $i++ ) {
 				$h .= '<option value="' . $i . '"' . selected( $pf['hora'], $i, false ) . '>' . $i . 'h</option>';
 			}
-			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' ) . '<p><button class="cok-botao">Salvar</button></p></form>';
+			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' );
+			$h .= '<p><label><input type="checkbox" name="semana" value="1"' . checked( Carteiraok_Avisos::quer_semana( $uid ), true, false ) . '> Quero o resumo da semana no domingo às 18h</label><br><span class="cok-nota">Quanto gastou, comparação com a semana anterior, onde mais gastou e o que vence na semana seguinte. Vai pelo WhatsApp se você falou com o robô nas últimas 23 horas; senão, por e-mail.</span></p>';
+			$h .= '<p><button class="cok-botao">Salvar</button></p></form>';
 		}
 		$h .= self::caixa_claude( $uid );
 		$h .= self::caixa_localizacao( $uid, Carteiraok_Carteira::da_pessoa( $uid ) );
@@ -2034,6 +2036,7 @@ class Carteiraok_Painel {
 					'avisos_canal' => isset( Carteiraok_Avisos::CANAIS[ $p['avisos_canal'] ?? '' ] ) ? $p['avisos_canal'] : 'whatsapp',
 					'avisos_hora'  => max( 5, min( 12, (int) ( $p['avisos_hora'] ?? 8 ) ) ),
 				), array( 'carteira_id' => $cid, 'user_id' => $uid ) );
+				update_user_meta( $uid, Carteiraok_Avisos::META_SEMANA, ! empty( $p['semana'] ) ? '1' : '0' );
 				self::voltar( array( 'aba' => 'conta', 'ok' => 'salvo' ) );
 				break;
 
