@@ -720,3 +720,6 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 .cok-intervalo-linha select { flex: 1; }
 .cok-ultima-parc { margin: .3rem 0 .6rem; font-size: .85rem; color: var(--cok-verde); }
 .cok-ultima-parc:empty { display: none; }
+
+/* Repete personalizado */
+.cok-rep-custom[hidden] { display: none; }

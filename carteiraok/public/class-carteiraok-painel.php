@@ -965,7 +965,7 @@ class Carteiraok_Painel {
 			. '<div class="cok-intervalo-custom" hidden><label>A cada <span class="cok-intervalo-linha"><input type="number" name="intervalo_qtd" min="1" max="365" value="1" inputmode="numeric">'
 			. '<select name="intervalo_unid"><option value="dia">dia(s)</option><option value="semana">semana(s)</option><option value="mes" selected>mês(es)</option><option value="ano">ano(s)</option></select></span></label></div>'
 			. '<p class="cok-ultima-parc" aria-live="polite"></p></div>';
-		$h .= '<div class="cok-repete-tudo"><label>Repete? ' . self::select_frequencia( '', true ) . '</label>';
+		$h .= '<div class="cok-repete-tudo"><label>Repete? ' . self::select_frequencia( '', true ) . '</label>' . self::bloco_repete_custom();
 		$h .= '<div class="cok-so-repete" hidden>' . self::escolha_automatico( 0 )
 			. self::campo_fim( '' )
 			. '<p class="cok-nota">Vai também para a aba <strong>Fixas</strong>: nos próximos meses aparece sozinho no mesmo dia da data acima. Para mudar ou parar, é lá.</p></div></div>';
@@ -1424,7 +1424,16 @@ class Carteiraok_Painel {
 	private static function texto_frequencia( $f ) {
 		$meses = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
 		$mes   = $meses[ (int) substr( $f->inicio, 5, 2 ) ] ?? '';
+		list( $u, $q ) = Carteiraok_Lancamentos::intervalo_da_fixa( $f );
+		if ( 'custom' === ( $f->frequencia ?: 'mensal' ) ) {
+			$nomes = array( 'dia' => array( 'dia', 'dias' ), 'semana' => array( 'semana', 'semanas' ), 'mes' => array( 'mês', 'meses' ), 'ano' => array( 'ano', 'anos' ) );
+			return 'a cada ' . ( $q > 1 ? $q . ' ' . $nomes[ $u ][1] : $nomes[ $u ][0] ) . ( in_array( $u, array( 'dia', 'semana' ), true ) ? '' : ' (desde ' . $mes . ')' );
+		}
 		switch ( $f->frequencia ?: 'mensal' ) {
+			case 'diaria':
+				return 'todo dia';
+			case 'semanal':
+				return 'toda semana';
 			case 'anual':
 				return 'todo ano em ' . $mes;
 			case 'semestral':
@@ -1441,7 +1450,7 @@ class Carteiraok_Painel {
 		$entrada = 'entrada' === $f->tipo;
 		$meio    = $f->meio_id && isset( $meios[ (int) $f->meio_id ] ) ? $meios[ (int) $f->meio_id ] : null;
 		$icone   = $meio ? self::icone_meio( $meio, 38 ) : '<span class="cok-emoji-meio">' . ( $entrada ? '💰' : '🧾' ) . '</span>';
-		$sub     = 'Dia ' . (int) $f->dia . ' · ' . self::texto_frequencia( $f ) . ( $meio ? ' · ' . ( $entrada ? 'cai no ' : '' ) . $meio->apelido : '' );
+		$sub     = ( Carteiraok_Lancamentos::passo_dias( $f ) ? 'Desde ' . gmdate( 'd/m/Y', strtotime( Carteiraok_Lancamentos::primeira_data( $f->inicio, $f->dia ) ) ) : 'Dia ' . (int) $f->dia ) . ' · ' . self::texto_frequencia( $f ) . ( $meio ? ' · ' . ( $entrada ? 'cai no ' : '' ) . $meio->apelido : '' );
 		$h  = '<div class="cok-card-meio">';
 		$h .= '<div class="cok-card-topo"><span class="cok-card-icone' . ( $meio && Carteiraok_Logos::url( $meio ) ? ' cok-com-logo' : '' ) . '" aria-hidden="true">' . $icone . '</span><div><strong class="cok-card-nome">' . esc_html( $f->descricao ) . '</strong><span class="cok-card-sub">' . esc_html( $sub ) . '</span></div></div>';
 		if ( (float) $f->percentual > 0 ) {
@@ -1465,7 +1474,7 @@ class Carteiraok_Painel {
 	/** <select> da repetição. $com_nao = primeira opção "Não repete". */
 	private static function select_frequencia( $atual = 'mensal', $com_nao = false ) {
 		$h = '<select name="frequencia">' . ( $com_nao ? '<option value="">Não, só esta vez</option>' : '' );
-		foreach ( array( 'mensal' => 'Todo mês', 'bimestral' => 'A cada 2 meses', 'trimestral' => 'A cada 3 meses', 'semestral' => 'A cada 6 meses', 'anual' => 'Uma vez por ano (13º, férias, IPVA...)' ) as $fr => $rot ) {
+		foreach ( array( 'diaria' => 'Todo dia', 'semanal' => 'Toda semana', 'mensal' => 'Todo mês', 'bimestral' => 'A cada 2 meses', 'trimestral' => 'A cada 3 meses', 'semestral' => 'A cada 6 meses', 'anual' => 'Uma vez por ano (13º, férias, IPVA...)', 'custom' => 'Personalizado…' ) as $fr => $rot ) {
 			$h .= '<option value="' . $fr . '"' . selected( $atual, $fr, false ) . '>' . $rot . '</option>';
 		}
 		return $h . '</select>';
@@ -1479,6 +1488,17 @@ class Carteiraok_Painel {
 			. 'Digite o <b>mês da última parcela</b> (ex.: <code>2030-12</code> ou <code>12/2030</code>) <b>ou quantas parcelas são</b> (ex.: <code>60</code> ou <code>60 meses</code>). '
 			. 'Se digitar a quantidade, o Carteiraok conta a partir da data da 1ª parcela e troca pelo mês certo. Vazio = não tem fim.</div>'
 			. '<p class="cok-fim-res" aria-live="polite"></p></div>';
+	}
+
+	/** "A cada __ dia(s)/semana(s)/mês(es)/ano(s)" do Repete personalizado (aparece quando a opção Personalizado é escolhida). */
+	private static function bloco_repete_custom( $f = null ) {
+		$unid = $f && ! empty( $f->intervalo_unid ) ? $f->intervalo_unid : 'mes';
+		$qtd  = $f && ! empty( $f->intervalo_qtd ) ? (int) $f->intervalo_qtd : 1;
+		$h    = '<div class="cok-rep-custom" hidden><label>A cada <span class="cok-intervalo-linha"><input type="number" name="rep_qtd" min="1" max="365" value="' . $qtd . '" inputmode="numeric"><select name="rep_unid">';
+		foreach ( array( 'dia' => 'dia(s)', 'semana' => 'semana(s)', 'mes' => 'mês(es)', 'ano' => 'ano(s)' ) as $k => $r ) {
+			$h .= '<option value="' . $k . '"' . selected( $unid, $k, false ) . '>' . $r . '</option>';
+		}
+		return $h . '</select></span></label></div>';
 	}
 
 	/** Formulário de entrada/conta fixa (nova ou editar). */
@@ -1514,7 +1534,7 @@ class Carteiraok_Painel {
 		$h .= '<p class="cok-nota cok-so-pct">Todo mês o valor é calculado sobre as entradas daquele mês (as recebidas e as previstas) e acompanha quando elas mudam, até você marcar como pago.</p>';
 		$h .= '<label class="cok-so-fixo">Valor <input type="text" name="valor" inputmode="decimal" required value="' . ( $f && ! $pct ? esc_attr( number_format( $f->valor_centavos / 100, 2, ',', '.' ) ) : '' ) . '" placeholder="0,00"></label>';
 		$h .= '<label class="cok-check cok-so-fixo"><input type="checkbox" name="valor_variavel" value="1"' . checked( (int) $v( 'valor_variavel', 0 ), 1, false ) . '> O valor muda (o valor acima é uma estimativa)</label>';
-		$h .= '<label>Repete ' . self::select_frequencia( $v( 'frequencia', 'mensal' ) ) . '</label>';
+		$h .= '<label>Repete ' . self::select_frequencia( $v( 'frequencia', 'mensal' ) ) . '</label>' . self::bloco_repete_custom( $f );
 		$h .= '<label><span data-so-tipo="entrada">Dia que cai na conta</span><span data-so-tipo="saida investimento">Dia do vencimento</span> <input type="number" name="dia" min="1" max="31" required value="' . (int) $v( 'dia', 5 ) . '"></label>';
 		$h .= '<label><span data-so-tipo="entrada">Primeiro mês (no anual, o mês em que cai)</span><span data-so-tipo="saida investimento">A partir de</span> <input type="month" name="inicio" value="' . esc_attr( $f ? substr( $f->inicio, 0, 7 ) : Carteiraok_Util::agora( 'Y-m' ) ) . '"></label>';
 		$h .= '<p class="cok-aviso-antigo" role="alert" hidden></p>';

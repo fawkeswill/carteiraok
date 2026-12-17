@@ -190,7 +190,16 @@
 			verRepete();
 		}
 
-		// "Até": aceita o mês final ou quantas parcelas são; calcula, preenche e explica.
+		// Repete personalizado: "A cada __ dia(s)/semana(s)/mês(es)/ano(s)" só aparece com a opção Personalizado.
+		var repCustom = form.querySelector( '.cok-rep-custom' );
+		var freqSel = form.querySelector( 'select[name="frequencia"]' );
+		if ( repCustom && freqSel ) {
+			var verCustom = function () { repCustom.hidden = freqSel.value !== 'custom'; };
+			freqSel.addEventListener( 'change', verCustom );
+			verCustom();
+		}
+
+		// "Até": aceita o mês final, a data exata ou quantas vezes são; calcula, preenche e explica.
 		var MESES = [ 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro' ];
 		var PASSOS = { mensal: 1, bimestral: 2, trimestral: 3, semestral: 6, anual: 12 };
 		function nomeMes( n ) { return MESES[ n % 12 ] + ' de ' + Math.floor( n / 12 ); }
@@ -202,11 +211,38 @@
 			var d = form.querySelector( 'input[name="data"]' ) || form.querySelector( 'input[name="inicio"]' );
 			return d ? mesDe( d.value ) : null;
 		}
-		function passoDoForm() {
+		// De quanto em quanto tempo repete: { meses: n } ou { dias: n }.
+		function repeteDoForm() {
 			var f = form.querySelector( 'select[name="frequencia"]' );
-			return ( f && PASSOS[ f.value ] ) || 1;
+			var v = f ? f.value : '';
+			if ( PASSOS[ v ] ) { return { meses: PASSOS[ v ], dias: 0 }; }
+			if ( v === 'semanal' ) { return { meses: 0, dias: 7 }; }
+			if ( v === 'diaria' ) { return { meses: 0, dias: 1 }; }
+			if ( v === 'custom' ) {
+				var q = Math.max( 1, parseInt( ( form.querySelector( 'input[name="rep_qtd"]' ) || {} ).value, 10 ) || 1 );
+				var u = ( form.querySelector( 'select[name="rep_unid"]' ) || {} ).value;
+				if ( u === 'dia' ) { return { meses: 0, dias: q }; }
+				if ( u === 'semana' ) { return { meses: 0, dias: 7 * q }; }
+				return { meses: u === 'ano' ? 12 * q : q, dias: 0 };
+			}
+			return { meses: 1, dias: 0 };
+		}
+		// Primeira data: a data do Lançar, ou o dia do mês de início no cadastro de Fixas.
+		function dataInicioForm() {
+			var d = form.querySelector( 'input[name="data"]' );
+			var m = d && /^(\d{4})-(\d{2})-(\d{2})$/.exec( d.value );
+			if ( m ) { return new Date( Date.UTC( +m[ 1 ], +m[ 2 ] - 1, +m[ 3 ] ) ); }
+			var i = form.querySelector( 'input[name="inicio"]' );
+			var dia = form.querySelector( 'input[name="dia"]' );
+			var n = i ? mesDe( i.value ) : null;
+			if ( n === null || ! dia ) { return null; }
+			var y = Math.floor( n / 12 ), mm = n % 12;
+			var ult = new Date( Date.UTC( y, mm + 1, 0 ) ).getUTCDate();
+			return new Date( Date.UTC( y, mm, Math.min( Math.max( 1, parseInt( dia.value, 10 ) || 1 ), ult ) ) );
 		}
 		function ym( n ) { return Math.floor( n / 12 ) + '-' + ( '0' + ( ( n % 12 ) + 1 ) ).slice( -2 ); }
+		function iso( dt ) { return dt.getUTCFullYear() + '-' + ( '0' + ( dt.getUTCMonth() + 1 ) ).slice( -2 ) + '-' + ( '0' + dt.getUTCDate() ).slice( -2 ); }
+		function br( dt ) { return ( '0' + dt.getUTCDate() ).slice( -2 ) + '/' + ( '0' + ( dt.getUTCMonth() + 1 ) ).slice( -2 ) + '/' + dt.getUTCFullYear(); }
 		var fimCampo = form.querySelector( 'input[data-fim]' );
 		if ( fimCampo ) {
 			var fimRes = form.querySelector( '.cok-fim-res' );
@@ -216,14 +252,50 @@
 				fimRes.textContent = texto;
 				fimRes.classList.toggle( 'cok-erro-txt', !! erro );
 			};
+			var calcularFimDias = function ( t, trocar, dias ) {
+				var d0 = dataInicioForm();
+				var m0 = /^(\d{4})-(\d{2})-(\d{2})$/.exec( t );
+				var m = /^(\d{4})-(\d{1,2})$/.exec( t );
+				var m2 = /^(\d{1,2})\s*[\/.-]\s*(\d{4})$/.exec( t );
+				var m3 = /^(\d{1,3})\s*(m[eê]s(?:es)?|parcelas?|vezes|x)?$/.exec( t );
+				var fimD = null;
+				if ( m0 ) {
+					fimD = new Date( Date.UTC( +m0[ 1 ], +m0[ 2 ] - 1, +m0[ 3 ] ) );
+				} else if ( m || ( m2 && +m2[ 1 ] >= 1 && +m2[ 1 ] <= 12 ) ) {
+					var nm = m ? mesDe( t ) : +m2[ 2 ] * 12 + ( +m2[ 1 ] - 1 );
+					fimD = new Date( Date.UTC( Math.floor( nm / 12 ), ( nm % 12 ) + 1, 0 ) );
+				} else if ( m3 && d0 && +m3[ 1 ] >= 1 ) {
+					if ( m3[ 2 ] && m3[ 2 ].charAt( 0 ) === 'm' ) {
+						var nn = d0.getUTCFullYear() * 12 + d0.getUTCMonth() + ( +m3[ 1 ] - 1 );
+						fimD = new Date( Date.UTC( Math.floor( nn / 12 ), ( nn % 12 ) + 1, 0 ) );
+					} else {
+						fimD = new Date( d0.getTime() + ( +m3[ 1 ] - 1 ) * dias * 86400000 );
+						if ( trocar ) { fimCampo.value = iso( fimD ); }
+					}
+				}
+				if ( ! fimD ) {
+					mostrarFim( m3 && ! d0 ? 'Preencha antes a data da 1ª vez.' : 'Não entendi. Digite a data ou o mês do fim (ex.: 2030-12) ou quantas vezes são (ex.: 52).', true );
+					return;
+				}
+				if ( d0 && fimD < d0 ) {
+					mostrarFim( 'Essa data é antes do início. Confira as datas.', true );
+					return;
+				}
+				mostrarFim( d0 ? ( Math.floor( ( fimD - d0 ) / ( dias * 86400000 ) ) + 1 ) + ' vezes, de ' + br( d0 ) + ' a ' + br( fimD ) + '.' : 'Termina em ' + br( fimD ) + '.' );
+			};
 			var calcularFim = function ( trocar ) {
 				var t = fimCampo.value.trim().toLowerCase();
 				var ini = inicioDoForm();
-				var passo = passoDoForm();
+				var rp = repeteDoForm();
 				if ( ! t ) {
 					mostrarFim( '' );
 					return;
 				}
+				if ( rp.dias ) {
+					calcularFimDias( t, trocar, rp.dias );
+					return;
+				}
+				var passo = rp.meses || 1;
 				var fim = null;
 				var m = /^(\d{4})-(\d{1,2})/.exec( t );
 				var m2 = /^(\d{1,2})\s*[\/.-]\s*(\d{4})$/.exec( t );
@@ -256,10 +328,11 @@
 			};
 			fimCampo.addEventListener( 'change', function () { calcularFim( true ); } );
 			fimCampo.addEventListener( 'input', function () { calcularFim( false ); } );
-			[ 'input[name="data"]', 'input[name="inicio"]', 'select[name="frequencia"]' ].forEach( function ( q ) {
+			[ 'input[name="data"]', 'input[name="inicio"]', 'input[name="dia"]', 'select[name="frequencia"]', 'input[name="rep_qtd"]', 'select[name="rep_unid"]' ].forEach( function ( q ) {
 				var el = form.querySelector( q );
 				if ( el ) {
 					el.addEventListener( 'change', function () { calcularFim( false ); } );
+					el.addEventListener( 'input', function () { calcularFim( false ); } );
 				}
 			} );
 			fimInfo.addEventListener( 'click', function () {

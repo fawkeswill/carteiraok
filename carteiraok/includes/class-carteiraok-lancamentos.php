@@ -20,6 +20,58 @@ class Carteiraok_Lancamentos {
 	/** Repetição das fixas: nome => de quantos em quantos meses. */
 	const FREQUENCIAS = array( 'mensal' => 1, 'bimestral' => 2, 'trimestral' => 3, 'semestral' => 6, 'anual' => 12 );
 
+	/** Intervalo de uma conta fixa: array( unidade dia|semana|mes|ano, quantidade ). */
+	public static function intervalo_da_fixa( $f ) {
+		$f  = (object) $f;
+		$fr = ! empty( $f->frequencia ) ? $f->frequencia : 'mensal';
+		if ( 'anual' === $fr ) {
+			return array( 'ano', 1 );
+		}
+		if ( isset( self::FREQUENCIAS[ $fr ] ) ) {
+			return array( 'mes', self::FREQUENCIAS[ $fr ] );
+		}
+		if ( 'semanal' === $fr ) {
+			return array( 'semana', 1 );
+		}
+		if ( 'diaria' === $fr ) {
+			return array( 'dia', 1 );
+		}
+		if ( 'custom' === $fr ) {
+			$u = in_array( $f->intervalo_unid ?? '', array( 'dia', 'semana', 'mes', 'ano' ), true ) ? $f->intervalo_unid : 'mes';
+			$q = max( 1, min( array( 'dia' => 365, 'semana' => 52, 'mes' => 60, 'ano' => 10 )[ $u ], (int) ( $f->intervalo_qtd ?? 1 ) ) );
+			return array( $u, $q );
+		}
+		return array( 'mes', 1 );
+	}
+
+	/** De quantos em quantos meses a fixa cai (null se ela anda por dias ou semanas). */
+	public static function passo_meses( $f ) {
+		list( $u, $q ) = self::intervalo_da_fixa( $f );
+		if ( 'mes' === $u ) {
+			return $q;
+		}
+		return 'ano' === $u ? 12 * $q : null;
+	}
+
+	/** De quantos em quantos dias a fixa cai (0 se ela anda por meses). */
+	public static function passo_dias( $f ) {
+		list( $u, $q ) = self::intervalo_da_fixa( $f );
+		return 'dia' === $u ? $q : ( 'semana' === $u ? 7 * $q : 0 );
+	}
+
+	/** Primeira data de uma fixa: o dia dela dentro do mês de início (dia 31 em mês curto vira o último). */
+	public static function primeira_data( $inicio, $dia ) {
+		$mes = substr( $inicio, 0, 7 ) . '-01';
+		return substr( $mes, 0, 8 ) . sprintf( '%02d', min( max( 1, (int) $dia ), (int) gmdate( 't', strtotime( $mes . ' 12:00:00' ) ) ) );
+	}
+
+	/** Uma data 'Y-m-d' mais N dias. */
+	private static function mais_dias( $data, $n ) {
+		$dt = DateTime::createFromFormat( '!Y-m-d', $data );
+		$dt->modify( ( $n >= 0 ? '+' : '' ) . (int) $n . ' days' );
+		return $dt->format( 'Y-m-d' );
+	}
+
 	private static function t( $nome ) {
 		return Carteiraok_DB::tabela( $nome );
 	}
@@ -383,7 +435,9 @@ class Carteiraok_Lancamentos {
 			'percentual'     => $pct,
 			'valor_variavel' => ! empty( $d['valor_variavel'] ) ? 1 : 0,
 			'dia'            => max( 1, min( 31, (int) ( $d['dia'] ?? 10 ) ) ),
-			'frequencia'     => isset( self::FREQUENCIAS[ $d['frequencia'] ?? '' ] ) ? $d['frequencia'] : 'mensal',
+			'frequencia'     => isset( self::FREQUENCIAS[ $d['frequencia'] ?? '' ] ) || in_array( $d['frequencia'] ?? '', array( 'semanal', 'diaria', 'custom' ), true ) ? $d['frequencia'] : 'mensal',
+			'intervalo_unid' => null,
+			'intervalo_qtd'  => null,
 			'automatico'     => ! empty( $d['automatico'] ) ? 1 : 0,
 			'grupo_id'       => Carteiraok_Carteira::da_carteira( 'grupos', $d['grupo_id'] ?? 0, $carteira_id ),
 			'titular_id'     => Carteiraok_Carteira::da_carteira( 'titulares', $d['titular_id'] ?? 0, $carteira_id ),
@@ -392,9 +446,18 @@ class Carteiraok_Lancamentos {
 			'fim'            => null,
 			'ativo'          => 1,
 		);
+		if ( 'custom' === $linha['frequencia'] ) {
+			$bruto = (object) array( 'frequencia' => 'custom', 'intervalo_unid' => $d['rep_unid'] ?? ( $d['intervalo_unid'] ?? 'mes' ), 'intervalo_qtd' => $d['rep_qtd'] ?? ( $d['intervalo_qtd'] ?? 1 ) );
+			list( $linha['intervalo_unid'], $linha['intervalo_qtd'] ) = self::intervalo_da_fixa( $bruto );
+		}
+		$passo_m = self::passo_meses( $linha );
+		$passo_d = self::passo_dias( $linha );
+		if ( $passo_d && null !== $pct ) {
+			return new WP_Error( 'percentual', 'Conta em % das entradas só funciona repetindo por mês ou ano. Escolha outra repetição ou informe o valor em reais.' );
+		}
 		$fim_txt = trim( (string) ( $d['fim'] ?? '' ) );
 		if ( '' !== $fim_txt ) {
-			$fim = Carteiraok_Util::fim_da_fixa( $fim_txt, $linha['inicio'], self::FREQUENCIAS[ $linha['frequencia'] ] );
+			$fim = $passo_d ? self::fim_em_dias( $fim_txt, $linha, $passo_d ) : Carteiraok_Util::fim_da_fixa( $fim_txt, $linha['inicio'], $passo_m );
 			if ( ! $fim ) {
 				return new WP_Error( 'fim', 'Não entendi o "Até". Digite o mês da última parcela (ex.: 2030-12) ou quantas parcelas são (ex.: 60 ou 60 meses).' );
 			}
@@ -420,6 +483,23 @@ class Carteiraok_Lancamentos {
 	}
 
 	/**
+	 * "Até" de uma fixa que anda por dias ou semanas: data exata AAAA-MM-DD, mês (vale até o último dia dele),
+	 * ou quantas parcelas são (conta a partir da primeira data). Devolve 'Y-m-d' ou null.
+	 */
+	private static function fim_em_dias( $texto, array $linha, $passo_dias ) {
+		$t   = trim( mb_strtolower( (string) $texto ) );
+		$ini = self::primeira_data( $linha['inicio'], $linha['dia'] );
+		if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $t ) && self::data_valida( $t ) ) {
+			return $t;
+		}
+		if ( preg_match( '/^(\d{1,3})\s*(parcelas?|vezes|x)?$/u', $t, $m ) ) {
+			return (int) $m[1] >= 1 ? self::mais_dias( $ini, ( (int) $m[1] - 1 ) * $passo_dias ) : null;
+		}
+		$mes = Carteiraok_Util::fim_da_fixa( $t, $linha['inicio'], 1 );
+		return $mes ? gmdate( 'Y-m-t', strtotime( $mes . ' 12:00:00' ) ) : null;
+	}
+
+	/**
 	 * Lançar com "Repete": cria a fixa (dia e primeiro mês = a data informada) e grava este mês
 	 * como o primeiro dela, já confirmado se a data já chegou. Devolve o id da fixa.
 	 */
@@ -439,6 +519,8 @@ class Carteiraok_Lancamentos {
 			'valor'      => $p['valor'] ?? '',
 			'dia'        => (int) substr( $data, 8, 2 ),
 			'frequencia' => $p['frequencia'] ?? 'mensal',
+			'rep_qtd'    => $p['rep_qtd'] ?? 1,
+			'rep_unid'   => $p['rep_unid'] ?? 'mes',
 			'automatico' => $p['automatico'] ?? 0,
 			'grupo_id'   => $p['grupo_id'] ?? 0,
 			'titular_id' => $p['titular_id'] ?? 0,
@@ -450,7 +532,13 @@ class Carteiraok_Lancamentos {
 			return $id;
 		}
 		$mes   = Carteiraok_Util::mes( $data );
-		$linha = $wpdb->get_row( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND competencia = %s', $carteira_id, $id, $mes ) );
+		$fixa  = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'recorrentes' ) . ' WHERE id = %d', $id ) );
+		if ( $fixa && self::passo_dias( $fixa ) ) {
+			// Por dias ou semanas várias caem no mesmo mês: a do dia lançado é a da data exata.
+			$linha = $wpdb->get_row( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND data = %s', $carteira_id, $id, $data ) );
+		} else {
+			$linha = $wpdb->get_row( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND recorrente_id = %d AND competencia = %s', $carteira_id, $id, $mes ) );
+		}
 		$extra = array(
 			'data'          => $data,
 			'origem'        => 'manual',
@@ -589,6 +677,11 @@ class Carteiraok_Lancamentos {
 			if ( (float) $f->percentual > 0 ) {
 				continue; // calculada sobre as entradas: ver recalcular_percentuais()
 			}
+			$passo = self::passo_meses( $f );
+			if ( null === $passo ) {
+				self::gerar_por_data( $carteira_id, $f, $limite );
+				continue;
+			}
 			$mes = $f->gerado_ate ? Carteiraok_Util::somar_meses( $f->gerado_ate, 1 ) : $f->inicio;
 			// Nunca gera mais de 3 meses para trás (conta cadastrada com início antigo).
 			$min = Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), -3 );
@@ -596,7 +689,6 @@ class Carteiraok_Lancamentos {
 				$mes = $min;
 			}
 			$ultimo = null;
-			$passo  = self::FREQUENCIAS[ $f->frequencia ?? 'mensal' ] ?? 1;
 			while ( $mes <= $limite && ( ! $f->fim || $mes <= $f->fim ) ) {
 				if ( $passo > 1 && 0 !== self::meses_entre( $f->inicio, $mes ) % $passo ) {
 					$ultimo = $mes;
@@ -638,6 +730,49 @@ class Carteiraok_Lancamentos {
 	}
 
 	/**
+	 * Fixa por dias ou semanas (todo dia, toda semana, a cada 15 dias...): gera uma linha por data, do último ponto
+	 * gerado (gerado_ate) até 12 meses adiante, sem passar de 3 meses para trás nem do "Até".
+	 */
+	private static function gerar_por_data( $carteira_id, $f, $limite ) {
+		global $wpdb;
+		$pd    = self::passo_dias( $f );
+		$min   = Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), -3 );
+		$topo  = min( $limite, Carteiraok_Util::somar_meses( Carteiraok_Util::agora( 'Y-m-01' ), 12 ) );
+		$teto  = gmdate( 'Y-m-t', strtotime( $topo . ' 12:00:00' ) );
+		if ( $f->fim && $f->fim < $teto ) {
+			$teto = $f->fim;
+		}
+		$prox = $f->gerado_ate ? self::mais_dias( $f->gerado_ate, $pd ) : self::primeira_data( $f->inicio, $f->dia );
+		if ( $prox < $min ) {
+			$dias = (int) floor( ( strtotime( $min . ' 12:00:00' ) - strtotime( $prox . ' 12:00:00' ) ) / 86400 );
+			$prox = self::mais_dias( $prox, (int) ceil( $dias / $pd ) * $pd );
+		}
+		$ultimo = null;
+		for ( $n = 0; $prox <= $teto && $n < 800; $n++ ) {
+			if ( (int) $f->valor_centavos > 0 ) {
+				self::gravar( $carteira_id, array(
+					'tipo'              => $f->tipo,
+					'data'              => $prox,
+					'valor'             => (int) $f->valor_centavos,
+					'valor_em_centavos' => true,
+					'descricao'         => $f->descricao,
+					'grupo_id'          => $f->grupo_id,
+					'titular_id'        => $f->titular_id,
+					'meio_id'           => $f->meio_id,
+					'recorrente_id'     => $f->id,
+					'origem'            => 'fixa',
+					'status'            => ! empty( $f->automatico ) && $prox <= Carteiraok_Util::agora( 'Y-m-d' ) ? 'confirmado' : 'previsto',
+				) );
+			}
+			$ultimo = $prox;
+			$prox   = self::mais_dias( $prox, $pd );
+		}
+		if ( $ultimo ) {
+			$wpdb->update( self::t( 'recorrentes' ), array( 'gerado_ate' => $ultimo ), array( 'id' => (int) $f->id ) );
+		}
+	}
+
+	/**
 	 * Fixas em % das entradas (dízimo): em cada mês, valor = % de todas as entradas daquele mês
 	 * (recebidas e previstas). Enquanto o mês está previsto, acompanha as entradas: cria quando
 	 * aparece entrada, muda quando ela muda e some se não sobrar entrada. Pago (confirmado) ou
@@ -670,7 +805,7 @@ class Carteiraok_Lancamentos {
 			) ) as $l ) {
 				$tem[ $l->competencia ] = $l;
 			}
-			$passo = self::FREQUENCIAS[ $f->frequencia ?? 'mensal' ] ?? 1;
+			$passo = self::passo_meses( $f ) ?? 1;
 			for ( $mes = $de; $mes <= $ate; $mes = Carteiraok_Util::somar_meses( $mes, 1 ) ) {
 				if ( $passo > 1 && 0 !== self::meses_entre( $f->inicio, $mes ) % $passo ) {
 					continue;

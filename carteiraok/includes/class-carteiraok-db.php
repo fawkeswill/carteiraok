@@ -154,6 +154,8 @@ class Carteiraok_DB {
 			valor_variavel TINYINT(1) NOT NULL DEFAULT 0,
 			dia TINYINT UNSIGNED NOT NULL DEFAULT 10,
 			frequencia VARCHAR(10) NOT NULL DEFAULT 'mensal',
+			intervalo_unid VARCHAR(8) NULL,
+			intervalo_qtd SMALLINT UNSIGNED NULL,
 			automatico TINYINT(1) NOT NULL DEFAULT 0,
 			percentual DECIMAL(5,2) NULL,
 			grupo_id BIGINT UNSIGNED NULL,
