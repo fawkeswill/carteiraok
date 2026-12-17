@@ -157,7 +157,7 @@ class Carteiraok_Captura {
 		}
 		$parcelas = 1;
 		if ( preg_match( '/\b(?:em\s+)?(\d{1,2})\s*x\b/iu', $t, $m ) && (int) $m[1] > 1 ) {
-			$parcelas = min( 48, (int) $m[1] );
+			$parcelas = min( 120, (int) $m[1] );
 		}
 		return array( $valor, $final, $parcelas );
 	}

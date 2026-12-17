@@ -28,7 +28,7 @@ class Carteiraok_Lancamentos {
 	 * Grava um lançamento (ou as parcelas de uma compra).
 	 *
 	 * $d: tipo, data (AAAA-MM-DD), valor (texto ou centavos com valor_em_centavos), descricao, grupo_id,
-	 *     titular_id, meio_id, parcelas (1..48), valor_eh_parcela (bool), parcela_inicial (para faturas
+	 *     titular_id, meio_id, parcelas (1..120), valor_eh_parcela (bool), parcela_inicial (para faturas
 	 *     que chegam no meio do parcelamento, ex.: 3 de 10), so_esta (não cria as próximas parcelas),
 	 *     negativo (estorno: grava saída com valor negativo),
 	 *     reembolsavel, origem, status, documento_id.
@@ -58,7 +58,7 @@ class Carteiraok_Lancamentos {
 		$meio_id = Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'] ?? 0, $carteira_id );
 		$meio    = $meio_id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'meios' ) . ' WHERE id = %d', $meio_id ) ) : null;
 
-		$parcelas = max( 1, min( 48, (int) ( $d['parcelas'] ?? 1 ) ) );
+		$parcelas = max( 1, min( 120, (int) ( $d['parcelas'] ?? 1 ) ) );
 		$inicial  = max( 1, min( $parcelas, (int) ( $d['parcela_inicial'] ?? 1 ) ) );
 		$cartao   = $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento && $meio->dia_vencimento;
 		if ( $cartao ) {
@@ -369,9 +369,20 @@ class Carteiraok_Lancamentos {
 			'titular_id'     => Carteiraok_Carteira::da_carteira( 'titulares', $d['titular_id'] ?? 0, $carteira_id ),
 			'meio_id'        => Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'] ?? 0, $carteira_id ),
 			'inicio'         => Carteiraok_Util::mes( ! empty( $d['inicio'] ) ? $d['inicio'] . '-01' : Carteiraok_Util::agora( 'Y-m-01' ) ),
-			'fim'            => ! empty( $d['fim'] ) ? Carteiraok_Util::mes( $d['fim'] . '-01' ) : null,
+			'fim'            => null,
 			'ativo'          => 1,
 		);
+		$fim_txt = trim( (string) ( $d['fim'] ?? '' ) );
+		if ( '' !== $fim_txt ) {
+			$fim = Carteiraok_Util::fim_da_fixa( $fim_txt, $linha['inicio'], self::FREQUENCIAS[ $linha['frequencia'] ] );
+			if ( ! $fim ) {
+				return new WP_Error( 'fim', 'Não entendi o "Até". Digite o mês da última parcela (ex.: 2030-12) ou quantas parcelas são (ex.: 60 ou 60 meses).' );
+			}
+			if ( $fim < $linha['inicio'] ) {
+				return new WP_Error( 'fim', 'O mês do "Até" é antes do primeiro mês. Confira as datas.' );
+			}
+			$linha['fim'] = $fim;
+		}
 		if ( $id ) {
 			$id = (int) Carteiraok_Carteira::da_carteira( 'recorrentes', $id, $carteira_id );
 			if ( ! $id ) {

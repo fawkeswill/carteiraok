@@ -136,6 +136,31 @@ class Carteiraok_Util {
 		return $ts ? gmdate( 'Y-m-01', $ts ) : null;
 	}
 
+	/**
+	 * Lê o "Até" de uma conta que repete e devolve o mês final "AAAA-MM-01" (ou null se não entendeu).
+	 * Aceita "2030-12", "12/2030" e, contando a partir do primeiro mês: "60", "60x", "60 parcelas"
+	 * (parcelas, respeitando de quanto em quanto tempo repete) e "60 meses" (meses corridos).
+	 */
+	public static function fim_da_fixa( $texto, $inicio, $passo = 1 ) {
+		$t = trim( mb_strtolower( (string) $texto ) );
+		$passo = max( 1, (int) $passo );
+		if ( preg_match( '/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/', $t, $m ) && (int) $m[2] >= 1 && (int) $m[2] <= 12 ) {
+			return sprintf( '%04d-%02d-01', $m[1], $m[2] );
+		}
+		if ( preg_match( '#^(\d{1,2})\s*[/.-]\s*(\d{4})$#', $t, $m ) && (int) $m[1] >= 1 && (int) $m[1] <= 12 ) {
+			return sprintf( '%04d-%02d-01', $m[2], $m[1] );
+		}
+		if ( preg_match( '/^(\d{1,3})\s*(m[eê]s(?:es)?|parcelas?|vezes|x)?$/u', $t, $m ) ) {
+			$n = (int) $m[1];
+			$mes_corrido = isset( $m[2] ) && 0 === strpos( $m[2], 'm' );
+			if ( $n < 1 || $n > ( $mes_corrido ? 240 : 120 ) ) {
+				return null;
+			}
+			return self::somar_meses( $inicio, $mes_corrido ? $n - 1 : ( $n - 1 ) * $passo );
+		}
+		return null;
+	}
+
 	/** Soma N meses a um mês "AAAA-MM-01". */
 	public static function somar_meses( $mes, $n ) {
 		$dt = DateTime::createFromFormat( '!Y-m-d', (string) $mes, self::fuso() );

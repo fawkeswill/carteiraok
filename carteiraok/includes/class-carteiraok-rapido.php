@@ -140,7 +140,7 @@ class Carteiraok_Rapido {
 				'grupo_id'     => (int) ( $l['grupo_id'] ?? 0 ),
 				'titular_id'   => (int) ( $l['titular_id'] ?? 0 ),
 				'meio_id'      => (int) ( $l['meio_id'] ?? 0 ),
-				'parcelas'     => max( 1, min( 48, (int) ( $l['parcelas'] ?? 1 ) ) ),
+				'parcelas'     => max( 1, min( 120, (int) ( $l['parcelas'] ?? 1 ) ) ),
 				'forma'        => in_array( $l['forma'] ?? '', array( 'credito', 'debito', 'pix', 'boleto', 'dinheiro' ), true ) ? $l['forma'] : '',
 				'reembolsavel' => ! empty( $l['reembolsavel'] ),
 			);

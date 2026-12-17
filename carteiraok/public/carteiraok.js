@@ -187,6 +187,118 @@
 			verRepete();
 		}
 
+		// "Até": aceita o mês final ou quantas parcelas são; calcula, preenche e explica.
+		var MESES = [ 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro' ];
+		var PASSOS = { mensal: 1, bimestral: 2, trimestral: 3, semestral: 6, anual: 12 };
+		function nomeMes( n ) { return MESES[ n % 12 ] + ' de ' + Math.floor( n / 12 ); }
+		function mesDe( s ) {
+			var m = /^(\d{4})-(\d{1,2})/.exec( s || '' );
+			return m && +m[ 2 ] >= 1 && +m[ 2 ] <= 12 ? +m[ 1 ] * 12 + ( +m[ 2 ] - 1 ) : null;
+		}
+		function inicioDoForm() {
+			var d = form.querySelector( 'input[name="data"]' ) || form.querySelector( 'input[name="inicio"]' );
+			return d ? mesDe( d.value ) : null;
+		}
+		function passoDoForm() {
+			var f = form.querySelector( 'select[name="frequencia"]' );
+			return ( f && PASSOS[ f.value ] ) || 1;
+		}
+		function ym( n ) { return Math.floor( n / 12 ) + '-' + ( '0' + ( ( n % 12 ) + 1 ) ).slice( -2 ); }
+		var fimCampo = form.querySelector( 'input[data-fim]' );
+		if ( fimCampo ) {
+			var fimRes = form.querySelector( '.cok-fim-res' );
+			var fimInfo = form.querySelector( '.cok-info' );
+			var fimBalao = form.querySelector( '.cok-balao' );
+			var mostrarFim = function ( texto, erro ) {
+				fimRes.textContent = texto;
+				fimRes.classList.toggle( 'cok-erro-txt', !! erro );
+			};
+			var calcularFim = function ( trocar ) {
+				var t = fimCampo.value.trim().toLowerCase();
+				var ini = inicioDoForm();
+				var passo = passoDoForm();
+				if ( ! t ) {
+					mostrarFim( '' );
+					return;
+				}
+				var fim = null;
+				var m = /^(\d{4})-(\d{1,2})/.exec( t );
+				var m2 = /^(\d{1,2})\s*[\/.-]\s*(\d{4})$/.exec( t );
+				var m3 = /^(\d{1,3})\s*(m[eê]s(?:es)?|parcelas?|vezes|x)?$/.exec( t );
+				if ( m ) {
+					fim = mesDe( t );
+				} else if ( m2 && +m2[ 1 ] >= 1 && +m2[ 1 ] <= 12 ) {
+					fim = +m2[ 2 ] * 12 + ( +m2[ 1 ] - 1 );
+				} else if ( m3 && ini !== null && +m3[ 1 ] >= 1 ) {
+					var corrido = m3[ 2 ] && m3[ 2 ].charAt( 0 ) === 'm';
+					fim = ini + ( corrido ? +m3[ 1 ] - 1 : ( +m3[ 1 ] - 1 ) * passo );
+				}
+				if ( fim === null ) {
+					mostrarFim( m3 && ini === null ? 'Preencha antes a data da 1ª parcela.' : 'Não entendi. Digite o mês da última parcela (ex.: 2030-12) ou quantas parcelas são (ex.: 60).', true );
+					return;
+				}
+				if ( trocar ) {
+					fimCampo.value = ym( fim );
+				}
+				if ( ini !== null && fim < ini ) {
+					mostrarFim( 'Esse mês é antes do início. Confira as datas.', true );
+					return;
+				}
+				var resumo = 'A última parcela cai em ' + nomeMes( fim ) + '.';
+				if ( ini !== null ) {
+					var n = Math.floor( ( fim - ini ) / passo ) + 1;
+					resumo = ( n > 1 ? n + ' parcelas' : '1 parcela' ) + ', de ' + nomeMes( ini ) + ' a ' + nomeMes( fim ) + '.';
+				}
+				mostrarFim( resumo );
+			};
+			fimCampo.addEventListener( 'change', function () { calcularFim( true ); } );
+			fimCampo.addEventListener( 'input', function () { calcularFim( false ); } );
+			[ 'input[name="data"]', 'input[name="inicio"]', 'select[name="frequencia"]' ].forEach( function ( q ) {
+				var el = form.querySelector( q );
+				if ( el ) {
+					el.addEventListener( 'change', function () { calcularFim( false ); } );
+				}
+			} );
+			fimInfo.addEventListener( 'click', function () {
+				fimBalao.hidden = ! fimBalao.hidden;
+				fimInfo.setAttribute( 'aria-expanded', fimBalao.hidden ? 'false' : 'true' );
+			} );
+			calcularFim( false );
+		}
+
+		// Aviso de data antiga (conta que repete só é criada a partir de 3 meses atrás).
+		var avisoAntigo = form.querySelector( '.cok-aviso-antigo' );
+		if ( avisoAntigo ) {
+			var verAntigo = function () {
+				var ini = inicioDoForm();
+				var hoje = new Date();
+				var agora = hoje.getFullYear() * 12 + hoje.getMonth();
+				var f = form.querySelector( 'select[name="frequencia"]' );
+				var repete = !! form.querySelector( 'input[name="inicio"]' ) || !! ( f && f.value );
+				if ( ini === null || ini >= agora - 3 ) {
+					avisoAntigo.hidden = true;
+					return;
+				}
+				var atras = agora - ini;
+				var texto = '⚠️ Essa data é de ' + nomeMes( ini ) + ', ' + atras + ( atras === 1 ? ' mês' : ' meses' ) + ' atrás. ';
+				if ( repete ) {
+					texto += 'Conta que repete só é criada a partir de ' + nomeMes( agora - 3 ) + ': os meses antes disso não aparecem. Se a 1ª parcela já passou, use a data da próxima e digite em “Até” o mês da última.';
+				} else {
+					texto += 'Confira se é isso mesmo.';
+				}
+				avisoAntigo.textContent = texto;
+				avisoAntigo.hidden = false;
+			};
+			[ 'input[name="data"]', 'input[name="inicio"]', 'select[name="frequencia"]' ].forEach( function ( q ) {
+				var el = form.querySelector( q );
+				if ( el ) {
+					el.addEventListener( 'change', verAntigo );
+					el.addEventListener( 'input', verAntigo );
+				}
+			} );
+			verAntigo();
+		}
+
 		// Fixa: valor em reais ou % das entradas do mês (dízimo). Entrada é sempre em reais.
 		function verModo() {
 			var escolhido = form.querySelector( 'input[name="modo"]:checked' );

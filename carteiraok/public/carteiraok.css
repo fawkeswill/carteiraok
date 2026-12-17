@@ -701,3 +701,14 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 .cok-filtros-linha select { padding: .42rem .6rem; border: 1.5px solid var(--cok-linha); border-radius: 12px; background: #fff; font: inherit; font-size: .85rem; color: var(--cok-tinta); max-width: 11.5rem; }
 .cok-filtros-res { display: flex; align-items: center; gap: .6rem; min-height: 1.6rem; padding: .35rem .15rem 0; font-size: .8rem; color: var(--cok-suave); }
 .cok-fatura-lista li[hidden] { display: none; }
+
+/* Campo "Até" com balão de ajuda e aviso de data antiga */
+.cok-campo-fim { position: relative; }
+.cok-campo-fim .cok-info { position: absolute; right: .15rem; top: -.1rem; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: var(--cok-azul-claro); color: var(--cok-azul); font-weight: 700; font-size: .85rem; cursor: pointer; line-height: 1; }
+.cok-balao { margin: .35rem 0 0; padding: .7rem .85rem; border-radius: 14px; background: var(--cok-azul-claro); color: var(--cok-tinta); font-size: .85rem; line-height: 1.45; }
+.cok-balao[hidden], .cok-aviso-antigo[hidden] { display: none; }
+.cok-balao code { background: #fff; padding: .05rem .3rem; border-radius: 6px; }
+.cok-fim-res { margin: .3rem 0 0; font-size: .85rem; color: var(--cok-verde); min-height: 0; }
+.cok-fim-res:empty { display: none; }
+.cok-fim-res.cok-erro-txt { color: var(--cok-vermelho); }
+.cok-aviso-antigo { margin: .2rem 0 .5rem; padding: .65rem .85rem; border-radius: 14px; background: #fff4e5; color: var(--cok-ambar); font-size: .86rem; line-height: 1.4; }

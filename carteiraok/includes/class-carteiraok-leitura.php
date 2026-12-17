@@ -276,7 +276,7 @@ class Carteiraok_Leitura {
 			if ( $valor <= 0 ) {
 				continue;
 			}
-			$parcelas = max( 0, min( 48, (int) ( $i['parcelas'] ?? 0 ) ) );
+			$parcelas = max( 0, min( 120, (int) ( $i['parcelas'] ?? 0 ) ) );
 			$parcela  = max( 0, min( $parcelas, (int) ( $i['parcela'] ?? 0 ) ) );
 			if ( $parcelas < 2 || $parcela < 1 ) {
 				$parcelas = 0;

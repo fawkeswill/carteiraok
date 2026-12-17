@@ -952,15 +952,16 @@ class Carteiraok_Painel {
 		$h .= '<label class="cok-valor-grande"><span>Valor</span><span class="cok-valor-linha"><small>R$</small><input type="text" name="valor" inputmode="decimal" required placeholder="0,00" autofocus></span></label>';
 		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" placeholder="ex.: Posto Shell, Feira, Pró-labore"></label>';
 		$h .= '<label>Data <input type="date" name="data" value="' . esc_attr( $data ) . '" required></label>';
+		$h .= '<p class="cok-aviso-antigo" role="alert" hidden></p>';
 		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', $grupo ) . '</label>';
 		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
 		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
-		$h .= '<div data-so-tipo="saida"><div class="cok-parcelado"><label>Em quantas parcelas? <input type="number" name="parcelas" min="1" max="48" value="1" inputmode="numeric"></label>'
+		$h .= '<div data-so-tipo="saida"><div class="cok-parcelado"><label>Em quantas parcelas? <input type="number" name="parcelas" min="1" max="120" value="1" inputmode="numeric"></label>'
 			. '<div class="cok-parc-mais" hidden><label>O valor acima é <select name="valor_e"><option value="total">o total da compra</option><option value="parcela">o de cada parcela</option></select></label>'
 			. '<p class="cok-nota cok-parc-cartao">No cartão, cada parcela cai numa fatura.</p><p class="cok-nota cok-parc-outro">A data acima é a da 1ª parcela; as outras vencem no mesmo dia dos meses seguintes e você marca como pagas.</p></div></div></div>';
 		$h .= '<label>Repete? ' . self::select_frequencia( '', true ) . '</label>';
 		$h .= '<div class="cok-so-repete" hidden>' . self::escolha_automatico( 0 )
-			. '<label>Até (vazio se não tem fim) <input type="month" name="fim"></label>'
+			. self::campo_fim( '' )
 			. '<p class="cok-nota">Vai também para a aba <strong>Fixas</strong>: nos próximos meses aparece sozinho no mesmo dia da data acima. Para mudar ou parar, é lá.</p></div>';
 		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"> Vou receber esse valor de volta (gasto da empresa ou de outra pessoa)</label>';
 		$h .= '<p class="cok-lancar-fim"><button class="cok-botao cok-botao-cheio">Lançar</button> <label class="cok-check cok-inline-label"><input type="checkbox" name="outro" value="1" checked> lançar outro em seguida</label></p></form></div>';
@@ -1464,6 +1465,16 @@ class Carteiraok_Painel {
 		return $h . '</select>';
 	}
 
+	/** Campo "Até" das contas que repetem: aceita o mês final ou quantas parcelas são (o JS calcula e preenche). */
+	private static function campo_fim( $valor ) {
+		return '<div class="cok-campo-fim"><label>Até (vazio se não tem fim) <input type="text" name="fim" data-fim value="' . esc_attr( $valor ) . '" placeholder="ex.: 2030-12 ou 60 meses" autocomplete="off" maxlength="20"></label>'
+			. '<button type="button" class="cok-info" aria-expanded="false" aria-label="Como preencher o Até">?</button>'
+			. '<div class="cok-balao" hidden><strong>Quando a conta termina</strong><br>'
+			. 'Digite o <b>mês da última parcela</b> (ex.: <code>2030-12</code> ou <code>12/2030</code>) <b>ou quantas parcelas são</b> (ex.: <code>60</code> ou <code>60 meses</code>). '
+			. 'Se digitar a quantidade, o Carteiraok conta a partir da data da 1ª parcela e troca pelo mês certo. Vazio = não tem fim.</div>'
+			. '<p class="cok-fim-res" aria-live="polite"></p></div>';
+	}
+
 	/** Formulário de entrada/conta fixa (nova ou editar). */
 	private static function form_fixa( $cid, $f, $tipo ) {
 		$v = function ( $campo, $padrao = '' ) use ( $f ) {
@@ -1500,11 +1511,12 @@ class Carteiraok_Painel {
 		$h .= '<label>Repete ' . self::select_frequencia( $v( 'frequencia', 'mensal' ) ) . '</label>';
 		$h .= '<label><span data-so-tipo="entrada">Dia que cai na conta</span><span data-so-tipo="saida investimento">Dia do vencimento</span> <input type="number" name="dia" min="1" max="31" required value="' . (int) $v( 'dia', 5 ) . '"></label>';
 		$h .= '<label><span data-so-tipo="entrada">Primeiro mês (no anual, o mês em que cai)</span><span data-so-tipo="saida investimento">A partir de</span> <input type="month" name="inicio" value="' . esc_attr( $f ? substr( $f->inicio, 0, 7 ) : Carteiraok_Util::agora( 'Y-m' ) ) . '"></label>';
+		$h .= '<p class="cok-aviso-antigo" role="alert" hidden></p>';
 		$h .= '<label><span data-so-tipo="entrada">Cai em</span><span data-so-tipo="saida investimento">Pago com</span> ' . self::select_meios( $cid, 'meio_id', (int) $v( 'meio_id', 0 ) ) . '</label>';
 		$h .= self::escolha_automatico( (int) $v( 'automatico', 0 ) );
 		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', (int) $v( 'grupo_id', 0 ) ) . '</label>';
 		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id', (int) $v( 'titular_id', 0 ) ) . '</label>';
-		$h .= '<label>Até (vazio se não tem fim) <input type="month" name="fim" value="' . esc_attr( $f && $f->fim ? substr( $f->fim, 0, 7 ) : '' ) . '"></label>';
+		$h .= self::campo_fim( $f && $f->fim ? substr( $f->fim, 0, 7 ) : '' );
 		$h .= '<p class="cok-nota" data-so-tipo="entrada">13º costuma vir em duas parcelas (novembro e dezembro): cadastre as duas, cada uma "uma vez por ano".</p>';
 		return $h . '<p><button class="cok-botao">' . ( $f ? 'Salvar' : 'Adicionar' ) . '</button></p></form>';
 	}
