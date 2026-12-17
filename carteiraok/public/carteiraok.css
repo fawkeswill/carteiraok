@@ -723,3 +723,31 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 
 /* Repete personalizado */
 .cok-rep-custom[hidden] { display: none; }
+
+/* Histórico: últimos lançamentos pela hora do registro */
+.cok-hist-tit { font-size: 1.25rem; margin: .4em 0 .2em; }
+.cok-hist-filtros { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .8rem 0; }
+.cok-hist-filtros input[type="search"] { flex: 1 1 12rem; min-width: 0; }
+.cok-hist-filtros input[type="search"], .cok-hist-filtros select { padding: .62rem .9rem; border: 1.5px solid var(--cok-linha); border-radius: 14px; background: #fff; font: inherit; font-size: 1rem; color: var(--cok-tinta); box-sizing: border-box; }
+.cok-hist-filtros .cok-botao { padding: .62rem 1.1rem; }
+.cok-hist { padding: 0; overflow: hidden; }
+.cok-hist-item { border-bottom: 1px solid #f0f2f6; }
+.cok-hist-item:last-child { border-bottom: 0; }
+.cok-hist-item > summary { display: grid; grid-template-columns: 36px 1fr auto; gap: .75rem; align-items: center; padding: .75rem 1rem; cursor: pointer; list-style: none; }
+.cok-hist-item > summary::-webkit-details-marker { display: none; }
+.cok-hist-item > summary::before { content: none; }
+.cok-hist-item[open] > summary { background: #fafbfd; }
+.cok-hist-txt { display: grid; min-width: 0; line-height: 1.35; }
+.cok-hist-txt strong { font-weight: 600; font-size: .95rem; overflow-wrap: anywhere; }
+.cok-hist-txt small { font-size: .78rem; color: var(--cok-suave); overflow-wrap: anywhere; }
+.cok-hist-v { font-weight: 600; white-space: nowrap; font-size: .95rem; }
+.cok-hist-v.cok-pos { color: var(--cok-verde); }
+.cok-hist-lote > summary .cok-hist-v { color: var(--cok-azul); font-size: .85rem; }
+.cok-hist-dentro { border-top: 1px solid #f0f2f6; border-left: 3px solid var(--cok-azul-claro); }
+.cok-hist-det { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1rem; margin: 0; padding: .6rem 1rem .4rem; font-size: .88rem; background: #fafbfd; }
+.cok-hist-det dt { color: var(--cok-suave); }
+.cok-hist-det dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.cok-hist-links { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0; padding: .4rem 1rem .9rem; background: #fafbfd; font-weight: 600; font-size: .92rem; }
+.cok-hist-links a { padding: .35rem 0; }
+.cok-hist-pag { display: flex; justify-content: space-between; margin: 1rem 0; }
+.cok-hist-atalho { text-align: center; margin: 1rem 0; }

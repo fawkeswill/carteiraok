@@ -3,7 +3,7 @@
  * Plugin Name:       Carteiraok – finanças do dono de pequeno negócio (por Visão e Comando)
  * Plugin URI:        https://carteiraok.com.br
  * Description:       Controle financeiro pessoal e da empresa, sem misturar: mande nota, fatura ou extrato pelo WhatsApp e a IA lança tudo. Visão do mês e do ano.
- * Version:     0.43.0
+ * Version:     0.44.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Visão e Comando
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CARTEIRAOK_VERSION', '0.43.0' );
+define( 'CARTEIRAOK_VERSION', '0.44.0' );
 define( 'CARTEIRAOK_DB_VERSION', '16' );
 define( 'CARTEIRAOK_FILE', __FILE__ );
 define( 'CARTEIRAOK_DIR', plugin_dir_path( __FILE__ ) );
@@ -28,6 +28,7 @@ require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-carteira.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-logos.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-lancamentos.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-transferencias.php';
+require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-historico.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-ia.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-leitura.php';
 require_once CARTEIRAOK_DIR . 'includes/class-carteiraok-rapido.php';

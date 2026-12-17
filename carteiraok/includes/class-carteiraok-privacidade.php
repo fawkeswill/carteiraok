@@ -110,6 +110,7 @@ class Carteiraok_Privacidade {
 			}
 			$wpdb->update( Carteiraok_DB::tabela( 'lancamentos' ), array( 'lancado_por' => null ), array( 'carteira_id' => $cid, 'lancado_por' => (int) $user_id ) );
 			$wpdb->update( Carteiraok_DB::tabela( 'pagamentos' ), array( 'lancado_por' => null ), array( 'carteira_id' => $cid, 'lancado_por' => (int) $user_id ) );
+			$wpdb->update( Carteiraok_DB::tabela( 'transferencias' ), array( 'lancado_por' => null ), array( 'carteira_id' => $cid, 'lancado_por' => (int) $user_id ) );
 			$wpdb->update( Carteiraok_DB::tabela( 'ia_uso' ), array( 'user_id' => 0 ), array( 'carteira_id' => $cid, 'user_id' => (int) $user_id ) );
 			$wpdb->update( Carteiraok_DB::tabela( 'documentos' ), array( 'enviado_por' => null ), array( 'carteira_id' => $cid, 'enviado_por' => (int) $user_id ) );
 			Carteiraok_Log::info( 'Usuário ' . (int) $user_id . ' saiu da carteira ' . $cid . ' e excluiu a conta (LGPD).' );

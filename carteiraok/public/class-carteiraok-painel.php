@@ -18,6 +18,7 @@ class Carteiraok_Painel {
 		'destino'   => 'Para onde vai',
 		'cartoes'   => 'Cartões',
 		'fixas'     => 'Fixas',
+		'historico' => 'Histórico',
 		'cadastros' => 'Cadastros',
 		'pessoas'   => 'Pessoas',
 		'conta'     => 'Minha conta',
@@ -260,7 +261,7 @@ class Carteiraok_Painel {
 				$h .= self::aba_lancar( $cid );
 				break;
 			case 'editar':
-				$h .= self::aba_editar( $cid, (int) ( $g['id'] ?? 0 ) );
+				$h .= self::aba_editar( $cid, (int) ( $g['id'] ?? 0 ), 'historico' === ( $g['de'] ?? '' ) );
 				break;
 			case 'conferir':
 				$h .= self::aba_conferir( $cid, (int) ( $g['doc'] ?? 0 ), isset( $g['meio'] ) ? (int) $g['meio'] : null, isset( $g['comp'] ) ? (string) $g['comp'] : '', isset( $g['ajuste'] ) && '' !== $g['ajuste'] ? (int) $g['ajuste'] : null );
@@ -281,6 +282,9 @@ class Carteiraok_Painel {
 			case 'fixas':
 				$h .= self::aba_fixas( $cid );
 				break;
+			case 'historico':
+				$h .= self::aba_historico( $cid, $g );
+				break;
 			case 'cadastros':
 				$h .= self::aba_cadastros( $cid );
 				break;
@@ -300,7 +304,7 @@ class Carteiraok_Painel {
 	}
 
 	/** Abas que ficam no "Mais" do menu de baixo (celular). */
-	const MAIS = array( 'fixas', 'destino', 'cadastros', 'pessoas', 'conta' );
+	const MAIS = array( 'historico', 'fixas', 'destino', 'cadastros', 'pessoas', 'conta' );
 
 	/** Ícones simples (traço) do menu de baixo e do topo. */
 	private static function icone( $nome ) {
@@ -320,7 +324,7 @@ class Carteiraok_Painel {
 
 	/**
 	 * Menu fixo embaixo, só no celular (no computador ficam as abas de cima):
-	 * Mês · Cartões · + (Lançar) · Ano · Mais (Fixas, Para onde vai, Cadastros, Pessoas, Minha conta, Sair).
+	 * Mês · Cartões · + (Lançar) · Ano · Mais (Histórico, Fixas, Para onde vai, Cadastros, Pessoas, Minha conta, Sair).
 	 */
 	private static function menu_baixo( $aba ) {
 		$ativa = 'conferir' === $aba ? 'lancar' : ( 'editar' === $aba ? 'mes' : $aba );
@@ -880,14 +884,14 @@ class Carteiraok_Painel {
 
 	/* ---------------- Editar lançamento ---------------- */
 
-	private static function aba_editar( $cid, $id ) {
+	private static function aba_editar( $cid, $id, $do_historico = false ) {
 		$l = Carteiraok_Lancamentos::um( $cid, $id );
 		if ( ! $l ) {
 			return '<p class="cok-nota">Lançamento não encontrado.</p>';
 		}
 		$volta = substr( $l->competencia, 0, 7 );
 		$h     = '<h3>Editar lançamento' . ( $l->parcelas ? ' <span class="cok-tag">parcela ' . (int) $l->parcela . '/' . (int) $l->parcelas . '</span>' : '' ) . '</h3>';
-		$h    .= self::form_inicio( 'editar', 'cok-form' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">';
+		$h    .= self::form_inicio( 'editar', 'cok-form' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">' . ( $do_historico ? '<input type="hidden" name="volta_historico" value="1">' : '' );
 		if ( ! $l->compra_id ) {
 			$h .= '<div class="cok-tipos">';
 			foreach ( array( 'saida' => 'Saída', 'entrada' => 'Entrada', 'investimento' => 'Investimento' ) as $k => $r ) {
@@ -925,7 +929,7 @@ class Carteiraok_Painel {
 			$h .= '<label class="cok-check"><input type="checkbox" name="todas" value="1" checked> Aplicar descrição, grupo e "de quem é" a todas as parcelas desta compra</label>';
 			$h .= '<p class="cok-nota">Para mudar a data, o cartão ou o número de parcelas, apague a compra (todas as parcelas) e lance de novo.</p>';
 		}
-		$h .= '<p><button class="cok-botao">Salvar</button> <a class="cok-botao cok-claro" href="' . esc_url( self::url( array( 'aba' => 'mes', 'mes' => $volta ) ) ) . '">Cancelar</a></p></form>';
+		$h .= '<p><button class="cok-botao">Salvar</button> <a class="cok-botao cok-claro" href="' . esc_url( self::url( $do_historico ? array( 'aba' => 'historico' ) : array( 'aba' => 'mes', 'mes' => $volta ) ) ) . '">Cancelar</a></p></form>';
 		return $h;
 	}
 
@@ -971,7 +975,203 @@ class Carteiraok_Painel {
 			. '<p class="cok-nota">Vai também para a aba <strong>Fixas</strong>: nos próximos meses aparece sozinho no mesmo dia da data acima. Para mudar ou parar, é lá.</p></div></div>';
 		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"> Vou receber esse valor de volta (gasto da empresa ou de outra pessoa)</label>';
 		$h .= '<p class="cok-lancar-fim"><button class="cok-botao cok-botao-cheio">Lançar</button> <label class="cok-check cok-inline-label"><input type="checkbox" name="outro" value="1" checked> lançar outro em seguida</label></p></form></div>';
+		$h .= '<p class="cok-hist-atalho"><a href="' . esc_url( self::url( array( 'aba' => 'historico' ) ) ) . '">Ver os últimos lançamentos ›</a></p>';
 		return $h;
+	}
+
+	/* ---------------- Aba Histórico (últimos lançamentos pela hora do registro) ---------------- */
+
+	private static function aba_historico( $cid, array $g ) {
+		self::$cid_tela = (int) $cid;
+		$busca   = isset( $g['busca'] ) && is_string( $g['busca'] ) ? mb_substr( sanitize_text_field( $g['busca'] ), 0, 60 ) : '';
+		$entrada = isset( $g['entrou'] ) && is_string( $g['entrou'] ) && isset( Carteiraok_Historico::ENTRADAS[ $g['entrou'] ] ) ? $g['entrou'] : '';
+		$pagina  = max( 1, (int) ( $g['pag'] ?? 1 ) );
+		$r       = Carteiraok_Historico::pagina( $cid, $pagina, $busca, $entrada );
+
+		$h  = '<h2 class="cok-hist-tit">Últimos lançamentos</h2><p class="cok-nota">Do mais novo para o mais antigo, pela data e hora em que foram registrados. Toque em um para ver os detalhes.</p>';
+		// Formulário GET: leva junto os parâmetros do endereço da página (links sem "bonito" têm ?page_id=).
+		$h .= '<form class="cok-hist-filtros" method="get" action="' . esc_url( self::url() ) . '">';
+		parse_str( (string) wp_parse_url( self::url(), PHP_URL_QUERY ), $fixos );
+		foreach ( $fixos + array( 'aba' => 'historico' ) as $k => $v ) {
+			$h .= '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( $v ) . '">';
+		}
+		$h .= '<input type="search" name="busca" value="' . esc_attr( $busca ) . '" placeholder="Procurar pelo nome" aria-label="Procurar pelo nome">';
+		$h .= '<select name="entrou" aria-label="Por onde entrou"><option value="">Por onde entrou: todos</option>';
+		foreach ( Carteiraok_Historico::ENTRADAS as $k => $e ) {
+			$h .= '<option value="' . esc_attr( $k ) . '"' . selected( $entrada, $k, false ) . '>' . esc_html( $e[0] ) . '</option>';
+		}
+		$h .= '</select><button class="cok-botao">Procurar</button>'
+			. ( $busca || $entrada ? '<a href="' . esc_url( self::url( array( 'aba' => 'historico' ) ) ) . '">Limpar</a>' : '' ) . '</form>';
+
+		if ( ! $r['lotes'] ) {
+			return $h . '<p class="cok-nota">' . ( $busca || $entrada ? 'Nada encontrado com esse filtro.' : ( $pagina > 1 ? 'Não há mais registros.' : 'Nada lançado ainda.' ) ) . '</p>';
+		}
+		$dia = '';
+		foreach ( $r['lotes'] as $lote ) {
+			$d = substr( $lote->em, 0, 10 );
+			if ( $d !== $dia ) {
+				$h  .= ( $dia ? '</div>' : '' ) . '<h3>' . esc_html( self::dia_do_registro( $d ) ) . '</h3><div class="cok-cartao cok-hist">';
+				$dia = $d;
+			}
+			$h .= count( $lote->registros ) > 1 ? self::hist_lote( $lote ) : self::hist_registro( $lote->registros[0], true );
+		}
+		$h .= '</div>';
+
+		$args = array_filter( array( 'aba' => 'historico', 'busca' => rawurlencode( $busca ), 'entrou' => $entrada ) );
+		$nav  = ( $pagina > 1 ? '<a class="cok-botao cok-claro" href="' . esc_url( self::url( $args + array( 'pag' => $pagina - 1 ) ) ) . '">‹ Mais novos</a>' : '<span></span>' )
+			. ( $r['mais'] ? '<a class="cok-botao cok-claro" href="' . esc_url( self::url( $args + array( 'pag' => $pagina + 1 ) ) ) . '">Mais antigos ›</a>' : '' );
+		return $h . '<nav class="cok-hist-pag" aria-label="Páginas do histórico">' . $nav . '</nav>';
+	}
+
+	private static function dia_do_registro( $dia ) {
+		$hoje  = Carteiraok_Util::agora( 'Y-m-d' );
+		$texto = gmdate( 'd/m/Y', strtotime( $dia ) );
+		if ( $dia === $hoje ) {
+			return 'Registrados hoje, ' . $texto;
+		}
+		return ( gmdate( 'Y-m-d', strtotime( $hoje . ' 12:00:00 -1 day' ) ) === $dia ? 'Registrados ontem, ' : 'Registrados em ' ) . $texto;
+	}
+
+	/** Várias coisas que entraram juntas (fatura, extrato, nota, fixas): uma linha que abre a lista. */
+	private static function hist_lote( $lote ) {
+		$meios = array();
+		$mapa  = self::mapa_meios( self::$cid_tela );
+		$l1    = null;
+		foreach ( $lote->registros as $r ) {
+			foreach ( $r->linhas as $l ) {
+				$l1 = $l1 ? $l1 : $l;
+				if ( ! empty( $l->meio_id ) && isset( $mapa[ (int) $l->meio_id ] ) ) {
+					$meios[ (int) $l->meio_id ] = $mapa[ (int) $l->meio_id ];
+				}
+			}
+		}
+		$n    = count( $lote->registros );
+		$meio = 1 === count( $meios ) ? reset( $meios ) : null;
+		$tit  = array( 'fatura' => 'Fatura do cartão', 'extrato' => 'Extrato do banco', 'fixa' => 'Contas fixas' )[ $lote->origem ] ?? 'Foto ou arquivo';
+		if ( $meio && 'fixa' !== $lote->origem ) {
+			$tit .= ' ' . $meio->apelido . ( $meio->final4 ? ' •' . $meio->final4 : '' );
+		}
+		$det = substr( $lote->em, 11, 5 ) . ' · ' . ( 'fixa' === $lote->origem ? 'geradas sozinhas pelo Carteiraok' : Carteiraok_Historico::por_onde( $lote->origem, $l1 ) . ' · ' . Carteiraok_Historico::quem( $lote->autor, $lote->origem ) );
+		$h   = '<details class="cok-hist-item cok-hist-lote"><summary><span class="cok-linha-ic">' . ( $meio && 'fixa' !== $lote->origem ? self::icone_meio( $meio, 36 ) : '<span class="cok-linha-letra" aria-hidden="true">' . ( 'fixa' === $lote->origem ? '🔁' : '📄' ) . '</span>' ) . '</span>'
+			. '<span class="cok-hist-txt"><strong>' . esc_html( $tit ) . '</strong><small>' . esc_html( $det ) . '</small></span>'
+			. '<span class="cok-hist-v">' . $n . ' itens</span></summary><div class="cok-hist-dentro">';
+		foreach ( array_reverse( $lote->registros ) as $r ) {
+			$h .= self::hist_registro( $r, false );
+		}
+		return $h . '</div></details>';
+	}
+
+	/** Um registro (lançamento, compra parcelada, conta fixa, transferência ou pagamento de fatura). */
+	private static function hist_registro( $r, $com_hora ) {
+		if ( empty( $r->linhas ) ) {
+			return '';
+		}
+		$l     = $r->linhas[0];
+		$mapa  = self::mapa_meios( self::$cid_tela );
+		$data  = gmdate( 'd/m/Y', strtotime( $l->data ) );
+		$icone = '';
+		$links = array();
+		$v     = (int) $l->valor_centavos;
+		$extra = array(); // detalhes que só aparecem ao abrir
+		$sinal = '';
+
+		if ( 'transferencia' === $r->classe ) {
+			$tipo  = 'Transferência';
+			$desc  = $l->descricao ? $l->descricao : 'Transferência entre contas';
+			$conta = ( $l->de_nome ? $l->de_nome : 'conta apagada' ) . ' → ' . ( $l->para_nome ? $l->para_nome : 'conta apagada' );
+			$resumo = array( $tipo, $data, $conta );
+			$campos = array( 'Tipo' => $tipo, 'Data' => $data, 'Contas' => $conta );
+			$icone  = '⇄';
+			$links[ self::url( array( 'aba' => 'mes', 'mes' => substr( $l->data, 0, 7 ) ) ) ] = 'Ver no mês';
+		} elseif ( 'pagamento' === $r->classe ) {
+			$tipo   = 'Pagamento de fatura';
+			$cartao = ( $l->cartao_nome ? $l->cartao_nome : 'cartão apagado' ) . ( $l->cartao_final4 ? ' •' . $l->cartao_final4 : '' );
+			$desc   = 'Fatura ' . $cartao . ' paga';
+			$resumo = array( $tipo, $data, $l->banco_nome );
+			$campos = array( 'Tipo' => $tipo, 'Data do pagamento' => $data, 'Cartão' => $cartao, 'Fatura de' => self::nome_mes_longo( $l->competencia ), 'Pago com' => $l->banco_nome ? $l->banco_nome : 'não registrado' );
+			$icone  = '✓';
+			$links[ self::url( array( 'aba' => 'cartoes', 'cartao' => (int) $l->cartao_id, 'mes' => substr( $l->competencia, 0, 7 ) ) ) ] = 'Ver a fatura';
+		} else {
+			$meio   = ! empty( $l->meio_id ) && isset( $mapa[ (int) $l->meio_id ] ) ? $mapa[ (int) $l->meio_id ] : null;
+			$desc   = $l->descricao ? $l->descricao : 'Lançamento';
+			$tipo   = $v < 0 ? 'Estorno' : ( array( 'entrada' => 'Receita', 'investimento' => 'Investimento' )[ $l->tipo ] ?? 'Despesa' );
+			$sinal  = 'entrada' === $l->tipo ? '+ ' : '';
+			$conta  = $meio ? $meio->apelido . ( $meio->final4 ? ' •' . $meio->final4 : '' ) : '';
+			$grupo  = $l->grupo ? ( $l->grupo_pai ? $l->grupo_pai . ' › ' : '' ) . $l->grupo : '';
+			$ult    = end( $r->linhas );
+			$qtd    = count( $r->linhas );
+			$vezes  = '';
+			if ( $r->fixa ) {
+				$vezes = $qtd > 1 ? 'conta fixa, ' . $qtd . ' vezes (' . self::rotulo_mes( $l->competencia ) . ' a ' . self::rotulo_mes( $ult->competencia ) . ')' : 'conta fixa';
+			} elseif ( $l->parcelas ) {
+				// Valor da parcela: o da última, porque a sobra de centavos fica na primeira.
+				$vezes = $qtd > 1
+					? ( $qtd === (int) $l->parcelas ? $qtd . 'x' : 'parcelas ' . (int) $l->parcela . ' a ' . (int) $ult->parcela . ' de ' . (int) $l->parcelas ) . ' de ' . Carteiraok_Util::moeda( $ult->valor_centavos )
+					: 'parcela ' . (int) $l->parcela . '/' . (int) $l->parcelas;
+				$v = (int) array_sum( array_map( function ( $x ) {
+					return (int) $x->valor_centavos;
+				}, $r->linhas ) );
+			}
+			$resumo = array( $tipo, $data, $conta ? $conta : 'sem conta', $grupo ? $l->grupo : 'sem categoria', $vezes );
+			$campos = array(
+				'Tipo'            => $tipo,
+				$r->fixa ? 'Primeira data' : ( $l->parcelas && ( ! $meio || 'cartao' !== $meio->tipo ) ? 'Data da 1ª parcela' : 'Data da compra' ) => $data,
+				'Conta ou cartão' => $conta ? $conta : 'sem conta',
+				'Categoria'       => $grupo ? $grupo : 'sem categoria',
+				'De quem é'       => $l->titular ? $l->titular : 'não informado',
+				'Parcelas'        => $l->parcelas ? $vezes : '',
+				'Repete'          => $r->fixa ? $vezes : '',
+				( $meio && 'cartao' === $meio->tipo ? 'Fatura de' : 'Conta no mês de' ) => self::nome_mes_longo( $l->competencia ) . ( $qtd > 1 ? ' a ' . self::nome_mes_longo( $ult->competencia ) : '' ),
+				'Situação'        => 1 === $qtd ? ( 'previsto' === $l->status ? 'previsto (ainda não confirmado)' : 'confirmado' ) : self::hist_situacao( $r->linhas ),
+				'Receber de volta' => (int) $l->reembolsavel ? 'sim' : '',
+				'Lugar'           => (string) $l->local_nome,
+			);
+			if ( 'entrada' === $l->tipo && ! $l->parcelas && ! $r->fixa ) {
+				$campos = array( 'Tipo' => $tipo, 'Data' => $data ) + array_diff_key( $campos, array( 'Data da compra' => 1 ) );
+			}
+			$icone = $meio ? self::icone_meio( $meio, 36 ) : '';
+			$links[ self::url( array( 'aba' => 'editar', 'id' => (int) $l->id, 'de' => 'historico' ) ) ] = $qtd > 1 && $r->fixa ? 'Abrir e editar (1º mês)' : 'Abrir e editar';
+			$links[ $meio && 'cartao' === $meio->tipo
+				? self::url( array( 'aba' => 'cartoes', 'cartao' => (int) $meio->id, 'mes' => substr( $l->competencia, 0, 7 ) ) )
+				: self::url( array( 'aba' => 'mes', 'mes' => substr( $l->competencia, 0, 7 ) ) ) ] = $meio && 'cartao' === $meio->tipo ? 'Ver na fatura' : 'Ver no mês';
+			$mudou = max( array_map( function ( $x ) {
+				return (string) $x->atualizado_em;
+			}, $r->linhas ) );
+			if ( strtotime( $mudou ) - strtotime( $r->em ) > 60 ) {
+				$extra['Última mudança'] = self::data_hora( $mudou );
+			}
+		}
+		if ( '' === $icone || in_array( $icone, array( '⇄', '✓' ), true ) ) {
+			$icone = '<span class="cok-linha-letra" aria-hidden="true">' . esc_html( '' !== $icone ? $icone : mb_strtoupper( mb_substr( $desc, 0, 1 ) ) ) . '</span>';
+		}
+		$onde = Carteiraok_Historico::por_onde( $r->origem, $l );
+		$quem = Carteiraok_Historico::quem( $r->autor, $r->origem );
+		$h    = '<details class="cok-hist-item"><summary><span class="cok-linha-ic">' . $icone . '</span><span class="cok-hist-txt"><strong>' . esc_html( $desc ) . '</strong>'
+			. ( $com_hora ? '<small>' . esc_html( substr( $r->em, 11, 5 ) . ' · ' . $onde . ' · ' . $quem ) . '</small>' : '' )
+			. '<small>' . preg_replace( '/R\$[\s\x{00A0}]?-?[\d.,]+/u', '<span class="cok-val">$0</span>', esc_html( implode( ' · ', array_filter( $resumo ) ) ) ) . '</small></span>'
+			. '<span class="cok-hist-v cok-val' . ( $sinal || $v < 0 ? ' cok-pos' : '' ) . '">' . $sinal . self::m( $v ) . '</span></summary><dl class="cok-hist-det">';
+		$campos = array( 'Registrado em' => self::data_hora( $r->em, true ), 'Quem lançou' => $quem, 'Por onde entrou' => $onde ) + $campos + $extra;
+		foreach ( array_filter( $campos, 'strlen' ) as $k => $t ) {
+			$h .= '<dt>' . esc_html( $k ) . '</dt><dd>' . preg_replace( '/R\$[\s\x{00A0}]?-?[\d.,]+/u', '<span class="cok-val">$0</span>', esc_html( $t ) ) . '</dd>';
+		}
+		$h .= '</dl><p class="cok-hist-links">';
+		foreach ( $links as $u => $t ) {
+			$h .= '<a href="' . esc_url( $u ) . '">' . esc_html( $t ) . '</a>';
+		}
+		return $h . '</p></details>';
+	}
+
+	private static function data_hora( $em, $segundos = false ) {
+		return gmdate( 'd/m/Y', strtotime( $em ) ) . ' às ' . substr( $em, 11, $segundos ? 8 : 5 );
+	}
+
+	/** "2 confirmados e 10 previstos". */
+	private static function hist_situacao( array $linhas ) {
+		$prev = count( array_filter( $linhas, function ( $x ) {
+			return 'previsto' === $x->status;
+		} ) );
+		$conf = count( $linhas ) - $prev;
+		return implode( ' e ', array_filter( array( $conf ? $conf . ( 1 === $conf ? ' confirmado' : ' confirmados' ) : '', $prev ? $prev . ( 1 === $prev ? ' previsto' : ' previstos' ) : '' ) ) );
 	}
 
 	/* ---------------- Aba Ano (a grade da planilha) ---------------- */
@@ -2268,7 +2468,7 @@ class Carteiraok_Painel {
 				if ( 'diante' === ( $p['alcance'] ?? '' ) ) {
 					Carteiraok_Lancamentos::em_diante( $cid, (int) ( $p['id'] ?? 0 ) );
 				}
-				self::voltar( array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'salvo' ) );
+				self::voltar( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico', 'ok' => 'salvo' ) : array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'salvo' ) );
 				break;
 
 			case 'apagar':
