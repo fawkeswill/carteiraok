@@ -1720,3 +1720,20 @@ document.addEventListener( 'change', function ( ev ) {
 		aplicar();
 	} )();
 } )();
+
+/* Editar compra parcelada: no cartão a data é a da compra e não há intervalo; fora dele é a da 1ª parcela. */
+( function () {
+	document.querySelectorAll( '.cok-compra-toda' ).forEach( function ( c ) {
+		var meio = c.querySelector( 'select[name="meio_id"]' );
+		var rot  = c.querySelector( '.cok-compra-data' );
+		function ver() {
+			var op = meio.options[ meio.selectedIndex ];
+			var cartao = !! op && op.getAttribute( 'data-tipo' ) === 'cartao';
+			rot.textContent = rot.getAttribute( cartao ? 'data-cartao' : 'data-outro' );
+			c.querySelector( '.cok-compra-intervalo' ).hidden = cartao;
+			c.querySelector( '.cok-compra-cartao' ).hidden = ! cartao;
+		}
+		meio.addEventListener( 'change', ver );
+		ver();
+	} );
+} )();

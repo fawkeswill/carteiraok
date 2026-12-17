@@ -910,6 +910,9 @@ class Carteiraok_Painel {
 			return $fixa ? preg_replace( '/^<(select|input) /', '<$1 data-original="' . esc_attr( (string) $valor ) . '" ', $html, 1 ) : $html;
 		};
 		$h .= '<label>Valor' . ( $l->parcelas ? ' desta parcela' : '' ) . ' <input type="text" name="valor" inputmode="decimal" required value="' . esc_attr( $valor_txt ) . '"' . ( $fixa && ! $pct ? ' data-original="' . esc_attr( $valor_txt ) . '"' : '' ) . '></label>';
+		if ( $l->compra_id ) {
+			$h .= '<label>Se mudar o valor, vale para <select name="valor_alcance"><option value="todas">todas as parcelas</option><option value="diante">esta e as próximas</option><option value="esta" selected>só esta parcela</option></select></label>';
+		}
 		if ( $fixa ) {
 			$h .= '<fieldset class="cok-escolha cok-alcance" hidden><legend>Esta é uma fixa. A mudança vale para:</legend>'
 				. '<label class="cok-check"><input type="radio" name="alcance" value="este" checked> <span><strong>Só este mês</strong></span></label>'
@@ -924,13 +927,53 @@ class Carteiraok_Painel {
 		if ( ! $l->compra_id ) {
 			$h .= '<label>' . ( 'entrada' === $l->tipo ? 'Caiu em' : 'Pago com' ) . ' ' . $orig( self::select_meios( $cid, 'meio_id', (int) $l->meio_id ), $l->meio_id ? (int) $l->meio_id : '' ) . '</label>';
 		}
+		if ( $l->compra_id ) {
+			$h .= self::campos_da_compra( $cid, $l );
+		}
 		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"' . checked( (int) $l->reembolsavel, 1, false ) . '> Vou receber esse valor de volta</label>';
 		if ( $l->compra_id ) {
 			$h .= '<label class="cok-check"><input type="checkbox" name="todas" value="1" checked> Aplicar descrição, grupo e "de quem é" a todas as parcelas desta compra</label>';
-			$h .= '<p class="cok-nota">Para mudar a data, o cartão ou o número de parcelas, apague a compra (todas as parcelas) e lance de novo.</p>';
 		}
 		$h .= '<p><button class="cok-botao">Salvar</button> <a class="cok-botao cok-claro" href="' . esc_url( self::url( $do_historico ? array( 'aba' => 'historico' ) : array( 'aba' => 'mes', 'mes' => $volta ) ) ) . '">Cancelar</a></p></form>';
+		$h .= '<details class="cok-perigo"><summary>Apagar este lançamento</summary>' . self::form_inicio( 'apagar', 'cok-form' )
+			. '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">' . ( $do_historico ? '<input type="hidden" name="volta_historico" value="1">' : '' )
+			. ( $l->compra_id ? '<label class="cok-check"><input type="checkbox" name="todas" value="1" checked> Apagar todas as parcelas da compra</label>' : '' )
+			. '<p class="cok-nota">Não dá para desfazer.</p><button class="cok-botao cok-vermelho">Sim, apagar</button></form></details>';
 		return $h;
+	}
+
+	/** Depois de salvar uma compra parcelada: onde ficaram as parcelas ('' se não é parcelada). */
+	private static function resumo_da_compra( $cid, $id ) {
+		$l = Carteiraok_Lancamentos::um( $cid, $id );
+		if ( ! $l || ! $l->compra_id ) {
+			return '';
+		}
+		$linhas = Carteiraok_Lancamentos::da_compra( $cid, (int) $l->compra_id );
+		$ult    = end( $linhas );
+		$meio   = self::mapa_meios( $cid )[ (int) $l->meio_id ] ?? null;
+		$n      = count( $linhas );
+		return 'Salvo. ' . $n . ( 1 === $n ? ' parcela' : ' parcelas' ) . ( $meio ? ' em ' . $meio->apelido . ( $meio->final4 ? ' •' . $meio->final4 : '' ) : '' )
+			. ( $meio && 'cartao' === $meio->tipo ? ', fatura de ' : ', de ' ) . self::rotulo_mes( $linhas[0]->competencia ) . ( $n > 1 ? ' a ' . self::rotulo_mes( $ult->competencia ) : '' ) . '.';
+	}
+
+	/** Editar compra parcelada: conta ou cartão, data, número de parcelas e intervalo valem para a compra toda. */
+	private static function campos_da_compra( $cid, $l ) {
+		$linhas = Carteiraok_Lancamentos::da_compra( $cid, (int) $l->compra_id );
+		$um     = $linhas[0];
+		$mapa   = self::mapa_meios( $cid );
+		$meio   = $mapa[ (int) $um->meio_id ] ?? null;
+		$cartao = $meio && 'cartao' === $meio->tipo;
+		list( $qtd, $unid ) = Carteiraok_Lancamentos::intervalo_da_compra( $cartao ? array() : $linhas );
+		$h  = '<fieldset class="cok-escolha cok-compra-toda"><legend>Vale para a compra toda (todas as parcelas)</legend>';
+		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id', (int) $um->meio_id ) . '</label>';
+		$outra = 'Data da ' . ( (int) $um->parcela > 1 ? 'parcela ' . (int) $um->parcela : '1ª parcela' );
+		$h .= '<label><span class="cok-compra-data" data-cartao="Data da compra" data-outro="' . esc_attr( $outra ) . '">' . esc_html( $cartao ? 'Data da compra' : $outra ) . '</span> <input type="date" name="data" required value="' . esc_attr( $um->data ) . '"></label>';
+		$h .= '<label>Total de parcelas <input type="number" name="parcelas" min="' . max( 1, (int) $um->parcela ) . '" max="120" inputmode="numeric" required value="' . (int) $l->parcelas . '"></label>';
+		$h .= '<div class="cok-compra-intervalo"' . ( $cartao ? ' hidden' : '' ) . '><label>Uma parcela a cada <span class="cok-intervalo-linha"><input type="number" name="intervalo_qtd" min="1" max="3660" inputmode="numeric" value="' . (int) $qtd . '"><select name="intervalo_unid">';
+		foreach ( array( 'dia' => 'dia(s)', 'semana' => 'semana(s)', 'mes' => 'mês(es)', 'ano' => 'ano(s)' ) as $k => $r ) {
+			$h .= '<option value="' . $k . '"' . selected( $unid, $k, false ) . '>' . $r . '</option>';
+		}
+		return $h . '</select></span></label></div><p class="cok-nota cok-compra-cartao"' . ( $cartao ? '' : ' hidden' ) . '>No cartão cai uma parcela por fatura, a partir da data da compra.</p></fieldset>';
 	}
 
 	/* ---------------- Aba Lançar ---------------- */
@@ -2258,10 +2301,10 @@ class Carteiraok_Painel {
 		exit;
 	}
 
-	private static function voltar_erro( $aba, $texto ) {
+	private static function voltar_erro( $aba, $texto, array $mais = array() ) {
 		$c = strtolower( wp_generate_password( 10, false, false ) );
 		set_transient( 'carteiraok_msg_' . $c, $texto, 5 * MINUTE_IN_SECONDS );
-		self::voltar( array( 'aba' => $aba, 'erro' => $c ) );
+		self::voltar( array( 'aba' => $aba, 'erro' => $c ) + $mais );
 	}
 
 	/**
@@ -2461,19 +2504,26 @@ class Carteiraok_Painel {
 
 			case 'editar':
 				$p['reembolsavel'] = ! empty( $p['reembolsavel'] ); // caixa desmarcada não vem no formulário
-				$r = Carteiraok_Lancamentos::editar( $cid, (int) ( $p['id'] ?? 0 ), $p, ! empty( $p['todas'] ) );
+				$r = Carteiraok_Lancamentos::editar_compra( $cid, (int) ( $p['id'] ?? 0 ), $p, ! empty( $p['todas'] ), $uid );
 				if ( is_wp_error( $r ) ) {
-					self::voltar_erro( 'mes', $r->get_error_message() );
+					// Volta para o mesmo lançamento, para corrigir ali.
+					self::voltar_erro( 'editar', $r->get_error_message(), array( 'id' => (int) ( $p['id'] ?? 0 ) ) + ( ! empty( $p['volta_historico'] ) ? array( 'de' => 'historico' ) : array() ) );
+				}
+				$ok  = 'salvo';
+				$txt = self::resumo_da_compra( $cid, (int) ( $p['id'] ?? 0 ) );
+				if ( $txt ) {
+					$ok = strtolower( wp_generate_password( 10, false, false ) );
+					set_transient( 'carteiraok_msg_' . $ok, $txt, 5 * MINUTE_IN_SECONDS );
 				}
 				if ( 'diante' === ( $p['alcance'] ?? '' ) ) {
 					Carteiraok_Lancamentos::em_diante( $cid, (int) ( $p['id'] ?? 0 ) );
 				}
-				self::voltar( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico', 'ok' => 'salvo' ) : array( 'aba' => 'mes', 'mes' => $volta, 'ok' => 'salvo' ) );
+				self::voltar( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico', 'ok' => $ok ) : array( 'aba' => 'mes', 'mes' => $volta, 'ok' => $ok ) );
 				break;
 
 			case 'apagar':
 				Carteiraok_Lancamentos::apagar( $cid, (int) ( $p['id'] ?? 0 ), ! empty( $p['todas'] ) );
-				self::voltar( self::destino( $p, $volta ) + array( 'ok' => 'apagado' ) );
+				self::voltar( ( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico' ) : self::destino( $p, $volta ) ) + array( 'ok' => 'apagado' ) );
 				break;
 
 			case 'valor': // aba Ano: muda só o valor

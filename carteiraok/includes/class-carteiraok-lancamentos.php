@@ -288,6 +288,196 @@ class Carteiraok_Lancamentos {
 		return true;
 	}
 
+	/** As parcelas guardadas de uma compra, em ordem. */
+	public static function da_compra( $carteira_id, $compra_id ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND compra_id = %d ORDER BY parcela, id', $carteira_id, $compra_id ) );
+	}
+
+	/**
+	 * Intervalo entre as parcelas, deduzido das duas últimas datas (as primeiras podem ter a data do pagamento):
+	 * array( quantidade, unidade dia|mes ). No cartão ou sem como saber, 1 mês.
+	 */
+	public static function intervalo_da_compra( array $linhas ) {
+		$n = count( $linhas );
+		if ( $n < 2 ) {
+			return array( 1, 'mes' );
+		}
+		$a = $linhas[ $n - 2 ];
+		$b = $linhas[ $n - 1 ];
+		$k = max( 1, (int) $b->parcela - (int) $a->parcela );
+		if ( $b->data <= $a->data ) {
+			return array( 1, 'mes' );
+		}
+		$meses = self::meses_entre( $a->data, $b->data );
+		$da    = (int) substr( $a->data, 8, 2 );
+		$db    = (int) substr( $b->data, 8, 2 );
+		$fim_a = $da === (int) gmdate( 't', strtotime( $a->data . ' 12:00:00' ) );
+		$fim_b = $db === (int) gmdate( 't', strtotime( $b->data . ' 12:00:00' ) );
+		if ( $meses > 0 && 0 === $meses % $k && ( $da === $db || ( $fim_b && $da > $db ) || ( $fim_a && $db > $da && $da < 31 ) ) ) {
+			return array( intdiv( $meses, $k ), 'mes' );
+		}
+		return array( max( 1, (int) round( ( strtotime( $b->data . ' 12:00:00' ) - strtotime( $a->data . ' 12:00:00' ) ) / 86400 / $k ) ), 'dia' );
+	}
+
+	/**
+	 * Edita uma compra parcelada inteira (tela Editar): o que editar() já faz mais, para a compra toda:
+	 * meio_id (conta ou cartão), data (da compra no cartão; da 1ª parcela guardada fora dele), parcelas (total),
+	 * intervalo_qtd + intervalo_unid (fora do cartão) e valor_alcance (esta | diante | todas).
+	 * O que não vier, ou vier igual, não muda (faturas ajustadas à mão continuam onde estão).
+	 * As parcelas que já existem são mudadas no lugar; só cria ou apaga no fim da fila, e nunca apaga parcela
+	 * confirmada. Devolve true ou WP_Error (nesse caso nada mudou).
+	 */
+	public static function editar_compra( $carteira_id, $id, array $d, $todas = false, $user_id = 0 ) {
+		global $wpdb;
+		$l = self::um( $carteira_id, $id );
+		if ( ! $l || ! $l->compra_id ) {
+			return self::editar( $carteira_id, $id, $d, $todas );
+		}
+		$t      = self::t( 'lancamentos' );
+		$linhas = self::da_compra( $carteira_id, $l->compra_id );
+		$um     = $linhas[0];
+		$ultima = end( $linhas );
+		$ini    = (int) $um->parcela;
+		$n_velho = (int) $l->parcelas;
+
+		$busca_meio = function ( $mid ) use ( $wpdb, $carteira_id ) {
+			return $mid ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'meios' ) . ' WHERE id = %d AND carteira_id = %d', $mid, $carteira_id ) ) : null;
+		};
+		$e_cartao = function ( $m ) {
+			return $m && 'cartao' === $m->tipo && $m->dia_fechamento && $m->dia_vencimento;
+		};
+		$meio_velho = $busca_meio( (int) $um->meio_id );
+		$meio_id    = array_key_exists( 'meio_id', $d ) ? (int) Carteiraok_Carteira::da_carteira( 'meios', $d['meio_id'], $carteira_id ) : (int) $um->meio_id;
+		if ( ! $meio_id && $meio_velho && ! (int) $meio_velho->ativo ) {
+			$meio_id = (int) $meio_velho->id; // conta desativada não aparece na lista da tela: não perder
+		}
+		$meio       = $busca_meio( $meio_id );
+		$era_cartao = $e_cartao( $meio_velho );
+		$cartao     = $e_cartao( $meio );
+		$muda_meio  = $meio_id !== (int) $um->meio_id;
+
+		if ( isset( $d['data'] ) && '' !== $d['data'] && ! self::data_valida( $d['data'] ) ) {
+			return new WP_Error( 'data', 'Informe uma data válida.' );
+		}
+		$data      = ! empty( $d['data'] ) ? $d['data'] : $um->data;
+		$muda_data = $data !== $um->data;
+
+		$n = isset( $d['parcelas'] ) && '' !== $d['parcelas'] ? (int) $d['parcelas'] : $n_velho;
+		if ( $n < 1 || $n > 120 ) {
+			return new WP_Error( 'parcelas', 'O número de parcelas vai de 1 a 120.' );
+		}
+		if ( $n < $ini ) {
+			return new WP_Error( 'parcelas', 'Esta compra começa na parcela ' . $ini . ': o total não pode ser menor que isso.' );
+		}
+		foreach ( $linhas as $x ) {
+			if ( $n < $n_velho && (int) $x->parcela > $n && 'confirmado' === $x->status ) {
+				return new WP_Error( 'parcelas', 'A parcela ' . (int) $x->parcela . ' já está confirmada, então não dá para diminuir para ' . $n . '. Nada foi mudado.' );
+			}
+		}
+
+		list( $qtd_v, $unid_v ) = self::intervalo_da_compra( $era_cartao ? array() : $linhas );
+		$unid = in_array( $d['intervalo_unid'] ?? '', array( 'dia', 'semana', 'mes', 'ano' ), true ) ? $d['intervalo_unid'] : $unid_v;
+		$qtd  = isset( $d['intervalo_qtd'] ) && (int) $d['intervalo_qtd'] > 0 ? (int) $d['intervalo_qtd'] : $qtd_v;
+		$qtd  = min( array( 'dia' => 3660, 'semana' => 520, 'mes' => 120, 'ano' => 10 )[ $unid ], $qtd );
+		$muda_int = ! $cartao && ( $qtd !== $qtd_v || $unid !== $unid_v );
+		if ( ! $cartao && ( $n - 1 ) * $qtd * array( 'dia' => 1, 'semana' => 7, 'mes' => 31, 'ano' => 366 )[ $unid ] > 366 * 50 ) {
+			return new WP_Error( 'intervalo', 'As parcelas passariam de 50 anos. Diminua a quantidade ou o intervalo.' );
+		}
+		if ( isset( $d['valor'] ) && '' !== $d['valor'] && 0 === (int) Carteiraok_Util::para_centavos( $d['valor'] ) ) {
+			return new WP_Error( 'valor', 'Informe o valor.' );
+		}
+
+		$wpdb->query( 'START TRANSACTION' );
+		$r = self::editar( $carteira_id, $id, $d, $todas );
+		if ( is_wp_error( $r ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return $r;
+		}
+		$agora  = Carteiraok_Util::agora();
+		$hoje   = substr( $agora, 0, 10 );
+		$falhou = false;
+		$grava  = function ( $rid, array $dados ) use ( $wpdb, $t, $carteira_id, $agora, &$falhou ) {
+			if ( $dados && false === $wpdb->update( $t, $dados + array( 'atualizado_em' => $agora ), array( 'id' => (int) $rid, 'carteira_id' => (int) $carteira_id ) ) ) {
+				$falhou = true;
+			}
+		};
+
+		// Valor: só se mudou mesmo (a 1ª parcela pode ter uns centavos a mais, que não vão para as outras).
+		$valor = (int) self::um( $carteira_id, $id )->valor_centavos;
+		$alc   = $d['valor_alcance'] ?? 'esta';
+		if ( $valor !== (int) $l->valor_centavos && in_array( $alc, array( 'diante', 'todas' ), true ) ) {
+			foreach ( $linhas as $x ) {
+				if ( 'todas' === $alc || (int) $x->parcela >= (int) $l->parcela ) {
+					$grava( $x->id, array( 'valor_centavos' => $valor ) );
+				}
+			}
+		}
+
+		// Datas e meses de cada parcela.
+		$refaz = $muda_data || $muda_int || ( $muda_meio && ( $cartao || $era_cartao ) );
+		$passo = function ( $base, $k ) use ( $qtd, $unid ) {
+			return self::data_somar( $base, $k * $qtd, $unid );
+		};
+		if ( $cartao ) {
+			$fatura = Carteiraok_Util::mes_fatura( $data, $meio->dia_fechamento, $meio->dia_vencimento );
+			if ( $era_cartao ) {
+				// De cartão para cartão (ou só a data): anda o mesmo tanto que a fatura andou. Vale também para
+				// compra que entrou no meio (3/10) e para fatura adiantada ou adiada à mão.
+				$anda = self::meses_entre( Carteiraok_Util::mes_fatura( $um->data, $meio_velho->dia_fechamento, $meio_velho->dia_vencimento ), $fatura );
+			}
+		}
+		foreach ( $linhas as $x ) {
+			$k     = (int) $x->parcela - $ini;
+			$dados = array();
+			if ( $muda_meio ) {
+				$dados['meio_id'] = $meio_id ? $meio_id : null;
+			}
+			if ( $refaz && $cartao ) {
+				$dados['data']        = $data;
+				$dados['competencia'] = $era_cartao ? Carteiraok_Util::somar_meses( $x->competencia, $anda ) : Carteiraok_Util::somar_meses( $fatura, $k );
+				if ( ! $era_cartao && 0 === $k ) {
+					$dados['status'] = 'confirmado'; // a compra já foi feita; as próximas a fatura confirma
+				}
+			} elseif ( $refaz && ( 0 === $k || $era_cartao || 'confirmado' !== $x->status ) ) {
+				// Fora do cartão, parcela já paga (que não a 1ª) fica com a data do pagamento.
+				$dados['data']        = $passo( $data, $k );
+				$dados['competencia'] = Carteiraok_Util::mes( $dados['data'] );
+				if ( $dados['data'] > $hoje ) {
+					$dados['status'] = 'previsto'; // ainda não venceu
+				}
+			}
+			$grava( $x->id, $dados );
+		}
+
+		if ( $n !== $n_velho ) {
+			foreach ( $linhas as $x ) {
+				if ( (int) $x->parcela > $n ) {
+					$falhou = false === $wpdb->delete( $t, array( 'id' => (int) $x->id, 'carteira_id' => (int) $carteira_id ) ) || $falhou;
+				} else {
+					$grava( $x->id, 1 === $n ? array( 'parcelas' => null, 'parcela' => null, 'compra_id' => null ) : array( 'parcelas' => $n ) );
+				}
+			}
+			// Só estica a fila se ela ia até o fim (fatura importada pode ter guardado só uma parcela).
+			if ( $n > $n_velho && (int) $ultima->parcela === $n_velho ) {
+				$base = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE id = %d", $ultima->id ), ARRAY_A ); // phpcs:ignore
+				for ( $p = $n_velho + 1; $p <= $n; $p++ ) {
+					$nova = $base;
+					unset( $nova['id'] );
+					$nova['parcela']     = $p;
+					$nova['data']        = $cartao ? $base['data'] : $passo( $base['data'], $p - $n_velho );
+					$nova['competencia'] = $cartao ? Carteiraok_Util::somar_meses( $base['competencia'], $p - $n_velho ) : Carteiraok_Util::mes( $nova['data'] );
+					$nova['status']      = 'previsto';
+					$nova['lancado_por'] = $user_id ? (int) $user_id : $base['lancado_por'];
+					$nova['atualizado_em'] = $agora; // criado_em continua o da compra: é o mesmo registro no Histórico
+					$falhou = ! $wpdb->insert( $t, $nova ) || $falhou;
+				}
+			}
+		}
+		$wpdb->query( $falhou ? 'ROLLBACK' : 'COMMIT' );
+		return $falhou ? new WP_Error( 'banco', 'Não foi possível gravar agora. Nada foi mudado.' ) : true;
+	}
+
 	/** Confirma um previsto (conta fixa paga), podendo corrigir o valor. */
 	public static function confirmar( $carteira_id, $id, $valor = null ) {
 		global $wpdb;
