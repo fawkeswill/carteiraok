@@ -66,7 +66,7 @@
 	document.querySelectorAll( 'form.cok-form' ).forEach( function ( form ) {
 		var grupos = form.querySelector( 'select.cok-grupos' );
 		var meios = form.querySelector( 'select.cok-meios' );
-		var soCartao = form.querySelector( '.cok-so-cartao' );
+		var parcelado = form.querySelector( '.cok-parcelado' );
 
 		// Só mostra os grupos do tipo escolhido (saída, entrada, investimento).
 		function filtrarGrupos() {
@@ -86,13 +86,26 @@
 			}
 		}
 
-		// Parcelas só aparecem quando o pagamento é no cartão.
+		// Parcelas: em qualquer saída. Some se a conta repete; a explicação muda se é no cartão.
 		function verCartao() {
-			if ( ! soCartao || ! meios ) {
+			if ( ! parcelado ) {
 				return;
 			}
-			var op = meios.options[ meios.selectedIndex ];
-			soCartao.hidden = ! ( op && op.getAttribute( 'data-tipo' ) === 'cartao' );
+			var freq = form.querySelector( 'select[name="frequencia"]' );
+			var num = parcelado.querySelector( 'input[name="parcelas"]' );
+			var op = meios ? meios.options[ meios.selectedIndex ] : null;
+			var cartao = !! ( op && op.getAttribute( 'data-tipo' ) === 'cartao' );
+			parcelado.hidden = !! ( freq && freq.value );
+			parcelado.querySelector( '.cok-parc-mais' ).hidden = ! ( parseInt( num.value, 10 ) > 1 );
+			parcelado.querySelector( '.cok-parc-cartao' ).hidden = ! cartao;
+			parcelado.querySelector( '.cok-parc-outro' ).hidden = cartao;
+		}
+		if ( parcelado ) {
+			parcelado.querySelector( 'input[name="parcelas"]' ).addEventListener( 'input', verCartao );
+			var fr = form.querySelector( 'select[name="frequencia"]' );
+			if ( fr ) {
+				fr.addEventListener( 'change', verCartao );
+			}
 		}
 
 		// Cadastro de meio: dias da fatura só para cartão.

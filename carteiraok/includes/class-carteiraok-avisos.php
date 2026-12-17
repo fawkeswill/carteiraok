@@ -366,9 +366,10 @@ class Carteiraok_Avisos {
 			'SELECT COALESCE(p.id, g.id, 0) AS gid, COALESCE(p.nome, g.nome, %s) AS nome, SUM(l.valor_centavos) AS total
 			 FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' l
 			 LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' g ON g.id = l.grupo_id
-			 LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . " p ON p.id = g.pai_id
+			 LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' p ON p.id = g.pai_id
+			 LEFT JOIN ' . Carteiraok_DB::tabela( 'meios' ) . " m ON m.id = l.meio_id
 			 WHERE l.carteira_id = %d AND l.tipo = 'saida' AND l.data BETWEEN %s AND %s
-			   AND (l.status = 'confirmado' OR l.compra_id IS NOT NULL OR l.origem = 'captura')
+			   AND (l.status = 'confirmado' OR (l.compra_id IS NOT NULL AND m.tipo = 'cartao') OR l.origem = 'captura')
 			 GROUP BY gid, nome ORDER BY total DESC",
 			'Sem categoria', $cid, $de, $ate
 		) );

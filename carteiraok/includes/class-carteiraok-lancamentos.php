@@ -84,10 +84,13 @@ class Carteiraok_Lancamentos {
 		// so_esta: grava só a parcela da fatura (com o n/N), sem criar as próximas.
 		$ultima  = ! empty( $d['so_esta'] ) ? $inicial : $parcelas;
 		for ( $n = $inicial; $n <= $ultima; $n++ ) {
+			// No cartão todas as parcelas guardam a data da compra (a fatura é a competência). Fora do cartão (boleto,
+			// carnê, empréstimo) cada parcela vence um mês depois: a data anda junto para o aviso de vencimento.
+			$data_n = ( $cartao || $parcelas < 2 ) ? $data : self::data_mais_meses( $data, $n - $inicial );
 			$linha = array(
 				'carteira_id'    => $carteira_id,
 				'tipo'           => $tipo,
-				'data'           => $data,
+				'data'           => $data_n,
 				'competencia'    => Carteiraok_Util::somar_meses( $primeira, $n - $inicial ),
 				'valor_centavos' => $base + ( $n === $inicial ? $sobra : 0 ),
 				'descricao'      => mb_substr( sanitize_text_field( $d['descricao'] ?? '' ), 0, 160 ),
@@ -100,8 +103,8 @@ class Carteiraok_Lancamentos {
 				'recorrente_id'  => ! empty( $d['recorrente_id'] ) ? (int) $d['recorrente_id'] : null,
 				'reembolsavel'   => ! empty( $d['reembolsavel'] ) ? 1 : 0,
 				'origem'         => $origem,
-				// Parcelas futuras ficam "previsto" até a fatura daquele mês chegar.
-				'status'         => ( $n > $inicial && $parcelas > 1 ) ? 'previsto' : $status,
+				// Parcelas futuras ficam "previsto" até a fatura daquele mês chegar (ou até serem pagas).
+				'status'         => ( $parcelas > 1 && ( $n > $inicial || ( ! $cartao && $data_n > Carteiraok_Util::agora( 'Y-m-d' ) ) ) ) ? 'previsto' : $status,
 				'documento_id'   => ! empty( $d['documento_id'] ) ? (int) $d['documento_id'] : null,
 				'lancado_por'    => $user_id ? (int) $user_id : null,
 				'criado_em'      => $agora,
@@ -119,6 +122,13 @@ class Carteiraok_Lancamentos {
 			$ids[] = $id;
 		}
 		return $ids;
+	}
+
+	/** Mesma data N meses depois (dia 31 em mês de 30 vira 30). */
+	private static function data_mais_meses( $data, $n ) {
+		$mes = Carteiraok_Util::somar_meses( substr( $data, 0, 7 ) . '-01', $n );
+		$dia = min( (int) substr( $data, 8, 2 ), (int) gmdate( 't', strtotime( $mes . ' 12:00:00' ) ) );
+		return substr( $mes, 0, 8 ) . sprintf( '%02d', $dia );
 	}
 
 	private static function data_valida( $data ) {

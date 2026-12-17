@@ -343,7 +343,7 @@ class Carteiraok_Painel {
 		$msgs = array(
 			'lancado'     => 'Lançado.',
 			'repete'      => 'Lançado e guardado em Fixas: nos próximos meses aparece sozinho.',
-			'parcelado'   => 'Compra lançada com as parcelas nas próximas faturas.',
+			'parcelado'   => 'Compra lançada em parcelas nos próximos meses.',
 			'apagado'     => 'Apagado.',
 			'confirmado'  => 'Confirmado como pago.',
 			'pago'        => 'Fatura marcada como paga. O valor saiu do saldo do banco.',
@@ -955,7 +955,9 @@ class Carteiraok_Painel {
 		$h .= '<label>Grupo ' . self::select_grupos( $cid, 'grupo_id', $grupo ) . '</label>';
 		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
 		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
-		$h .= '<div class="cok-so-cartao"><label>Parcelas <input type="number" name="parcelas" min="1" max="48" value="1"></label><p class="cok-nota">Informe o valor total da compra; dividimos nas próximas faturas.</p></div>';
+		$h .= '<div data-so-tipo="saida"><div class="cok-parcelado"><label>Em quantas parcelas? <input type="number" name="parcelas" min="1" max="48" value="1" inputmode="numeric"></label>'
+			. '<div class="cok-parc-mais" hidden><label>O valor acima é <select name="valor_e"><option value="total">o total da compra</option><option value="parcela">o de cada parcela</option></select></label>'
+			. '<p class="cok-nota cok-parc-cartao">No cartão, cada parcela cai numa fatura.</p><p class="cok-nota cok-parc-outro">A data acima é a da 1ª parcela; as outras vencem no mesmo dia dos meses seguintes e você marca como pagas.</p></div></div></div>';
 		$h .= '<label>Repete? ' . self::select_frequencia( '', true ) . '</label>';
 		$h .= '<div class="cok-so-repete" hidden>' . self::escolha_automatico( 0 )
 			. '<label>Até (vazio se não tem fim) <input type="month" name="fim"></label>'
@@ -2118,7 +2120,8 @@ class Carteiraok_Painel {
 					'grupo_id'     => $p['grupo_id'] ?? 0,
 					'titular_id'   => $p['titular_id'] ?? 0,
 					'meio_id'      => $p['meio_id'] ?? 0,
-					'parcelas'     => $p['parcelas'] ?? 1,
+					'parcelas'     => 'saida' === ( $p['tipo'] ?? 'saida' ) ? ( $p['parcelas'] ?? 1 ) : 1,
+					'valor_eh_parcela' => 'parcela' === ( $p['valor_e'] ?? '' ),
 					'reembolsavel' => ! empty( $p['reembolsavel'] ),
 					'origem'       => 'manual',
 				), $uid );

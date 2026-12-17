@@ -156,7 +156,7 @@ class Carteiraok_MCP {
 			'categoria'            => array( 'type' => 'string', 'description' => 'Nome ou id da categoria (ex.: "Alimentação > Restaurante" ou "Combustível"). Tem que existir: veja listar_categorias_e_contas.' ),
 			'data'                 => array_merge( $data, array( 'description' => 'AAAA-MM-DD; se não vier, hoje. Data futura entra como prevista.' ) ),
 			'conta'                => array( 'type' => 'string', 'description' => 'Banco, cartão ou dinheiro: nome, final de 4 dígitos ou id. Opcional.' ),
-			'parcelas'             => array( 'type' => 'integer', 'description' => 'Só no cartão de crédito: em quantas vezes (1 a 48). Cada parcela cai numa fatura.' ),
+			'parcelas'             => array( 'type' => 'integer', 'description' => 'Em quantas vezes (1 a 48). No cartão cada parcela cai numa fatura; fora do cartão (boleto, carnê, empréstimo) cada uma vence um mês depois da data.' ),
 			'de_quem'              => array( 'type' => 'string', 'description' => 'Pessoa ou empresa dona do gasto (nome ou id). Se não vier, quem está falando.' ),
 			'vou_receber_de_volta' => array( 'type' => 'boolean', 'description' => 'true se a empresa ou alguém vai devolver esse dinheiro.' ),
 			'confirmar_duplicado'  => array( 'type' => 'boolean', 'description' => 'Só use true se o usuário confirmou que quer lançar de novo um lançamento igual feito há menos de 2 minutos.' ),
@@ -695,9 +695,6 @@ class Carteiraok_MCP {
 			}
 		}
 		$parcelas = max( 1, min( 48, (int) ( $a['parcelas'] ?? 1 ) ) );
-		if ( $parcelas > 1 && ( ! $meio || 'cartao' !== $meio->tipo ) ) {
-			return new WP_Error( 'parcelas', 'Parcelado só no cartão de crédito: informe o cartão em "conta".' );
-		}
 		$titular = ! empty( $a['de_quem'] ) ? self::achar_titular( $cid, $a['de_quem'] ) : Carteiraok_Rapido::titular_da_pessoa( $cid, $uid );
 		if ( is_wp_error( $titular ) ) {
 			return $titular;
@@ -749,7 +746,7 @@ class Carteiraok_MCP {
 		if ( $parcelas > 1 ) {
 			$r['total_da_compra'] = self::reais( $valor );
 			$r['parcelas']        = $parcelas;
-			$r['observacao']      = 'Uma parcela em cada fatura; as próximas ficam previstas.';
+			$r['observacao']      = $meio && 'cartao' === $meio->tipo ? 'Uma parcela em cada fatura; as próximas ficam previstas.' : 'Uma parcela por mês, a partir da data; as próximas ficam previstas até serem pagas.';
 		}
 		return $r;
 	}
