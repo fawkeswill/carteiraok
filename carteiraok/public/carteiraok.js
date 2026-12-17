@@ -1398,4 +1398,75 @@ document.addEventListener( 'change', function ( ev ) {
 				aviso( 'Sem conexão agora. Tente de novo.', true );
 			} );
 	} );
+
+	// Cartões: ordenar e filtrar as compras da fatura (sem recarregar a página).
+	( function () {
+		var caixa = document.querySelector( '[data-fatura-filtros]' );
+		var lista = document.querySelector( '.cok-fatura-lista' );
+		if ( ! caixa || ! lista ) {
+			return;
+		}
+		var linhas = [].slice.call( lista.children );
+		linhas.forEach( function ( li, n ) { li.setAttribute( 'data-i', n ); } );
+		function campo( nome ) { return caixa.querySelector( '[data-f="' + nome + '"]' ); }
+		function norm( t ) { return ( t || '' ).toLowerCase().normalize( 'NFD' ).replace( /[\u0300-\u036f]/g, '' ); }
+		function reais( c ) { return 'R$ ' + ( c / 100 ).toLocaleString( 'pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 } ); }
+		var ordens = {
+			'data': function ( a, b ) { return a.d < b.d ? -1 : a.d > b.d ? 1 : a.i - b.i; },
+			'data-desc': function ( a, b ) { return a.d < b.d ? 1 : a.d > b.d ? -1 : b.i - a.i; },
+			'maior': function ( a, b ) { return b.v - a.v || a.i - b.i; },
+			'menor': function ( a, b ) { return a.v - b.v || a.i - b.i; },
+			'nome': function ( a, b ) { return a.n.localeCompare( b.n, 'pt-BR' ) || a.i - b.i; },
+			'cat': function ( a, b ) { return a.g.localeCompare( b.g, 'pt-BR' ) || a.i - b.i; }
+		};
+		var guardada = '';
+		try { guardada = window.localStorage.getItem( 'cokFaturaOrdem' ) || ''; } catch ( e ) {}
+		if ( guardada && ordens[ guardada ] ) {
+			campo( 'ordem' ).value = guardada;
+		}
+		function aplicar() {
+			var busca = norm( campo( 'busca' ).value.trim() );
+			var tipo = campo( 'tipo' ).value;
+			var quem = campo( 'quem' ) ? campo( 'quem' ).value : '';
+			var cat = campo( 'cat' ) ? campo( 'cat' ).value : '';
+			var ordem = campo( 'ordem' ).value;
+			var dados = linhas.map( function ( li ) {
+				return {
+					li: li,
+					i: parseInt( li.getAttribute( 'data-i' ), 10 ),
+					v: parseInt( li.getAttribute( 'data-v' ), 10 ) || 0,
+					d: li.getAttribute( 'data-d' ) || '',
+					n: norm( li.getAttribute( 'data-n' ) ),
+					g: li.getAttribute( 'data-g' ) || '',
+					t: li.getAttribute( 'data-t' ) || '',
+					p: li.getAttribute( 'data-p' ) === '1'
+				};
+			} );
+			var ok = dados.filter( function ( x ) {
+				return ( ! busca || x.n.indexOf( busca ) >= 0 || norm( x.g ).indexOf( busca ) >= 0 || norm( x.t ).indexOf( busca ) >= 0 )
+					&& ( ! tipo || ( tipo === 'parcelada' ) === x.p )
+					&& ( ! quem || x.t === quem )
+					&& ( ! cat || x.g === cat );
+			} );
+			dados.forEach( function ( x ) { x.li.hidden = ok.indexOf( x ) < 0; } );
+			ok.sort( ordens[ ordem ] || ordens.data ).forEach( function ( x ) { lista.appendChild( x.li ); } );
+			dados.filter( function ( x ) { return ok.indexOf( x ) < 0; } ).forEach( function ( x ) { lista.appendChild( x.li ); } );
+			var filtrado = ok.length !== dados.length;
+			var soma = ok.reduce( function ( s, x ) { return s + x.v; }, 0 );
+			campo( 'res' ).textContent = filtrado ? ok.length + ' de ' + dados.length + ' compras · ' + reais( soma ) : dados.length + ' compras';
+			campo( 'limpar' ).hidden = ! ( filtrado || busca );
+			if ( ! ok.length ) {
+				campo( 'res' ).textContent = 'Nenhuma compra com esse filtro.';
+			}
+			try { window.localStorage.setItem( 'cokFaturaOrdem', ordem ); } catch ( e ) {}
+		}
+		caixa.addEventListener( 'input', aplicar );
+		caixa.addEventListener( 'change', aplicar );
+		campo( 'limpar' ).addEventListener( 'click', function () {
+			campo( 'busca' ).value = '';
+			[ 'tipo', 'quem', 'cat' ].forEach( function ( n ) { if ( campo( n ) ) { campo( n ).value = ''; } } );
+			aplicar();
+		} );
+		aplicar();
+	} )();
 } )();

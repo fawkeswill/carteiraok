@@ -1283,7 +1283,11 @@ class Carteiraok_Painel {
 			if ( ! $itens ) {
 				$h .= '<p class="cok-nota">Nada nesta fatura.</p>';
 			} else {
-				$h .= '<h3>Compras desta fatura</h3><div class="cok-cartao cok-cartao-lista"><ul class="cok-itens cok-fatura-lista">';
+				$h .= '<h3>Compras desta fatura</h3>';
+				if ( count( $itens ) > 1 ) {
+					$h .= self::filtros_fatura( $itens );
+				}
+				$h .= '<div class="cok-cartao cok-cartao-lista"><ul class="cok-itens cok-fatura-lista">';
 				foreach ( $itens as $i ) {
 					$desc = $i->descricao ? $i->descricao : (string) $i->grupo;
 					$det  = array_filter( array(
@@ -1293,7 +1297,7 @@ class Carteiraok_Painel {
 						! empty( $i->reembolsavel ) ? 'a receber' : '',
 					) );
 					$v    = (int) $i->valor_centavos;
-					$h   .= '<li><a class="cok-fatura-a" href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $i->id ) ) ) . '">'
+					$h   .= '<li data-v="' . $v . '" data-d="' . esc_attr( (string) $i->data ) . '" data-n="' . esc_attr( mb_strtolower( $desc ) ) . '" data-g="' . esc_attr( (string) $i->grupo ) . '" data-t="' . esc_attr( (string) $i->titular ) . '" data-p="' . ( $i->parcelas ? 1 : 0 ) . '"><a class="cok-fatura-a" href="' . esc_url( self::url( array( 'aba' => 'editar', 'id' => (int) $i->id ) ) ) . '">'
 						. '<span class="cok-fatura-txt"><span class="cok-fatura-tit"><strong>' . esc_html( $desc ) . '</strong>'
 						. ( $i->titular ? '<span class="cok-tag">' . esc_html( (string) $i->titular ) . '</span>' : '' )
 						. '</span><small>' . esc_html( implode( ' · ', $det ) ) . '</small></span>'
@@ -1303,6 +1307,45 @@ class Carteiraok_Painel {
 				$h .= self::caixa_pagamento( $cid, $meio_c, $mes, $soma );
 			}
 		}
+		return $h;
+	}
+
+	/** Ordenar e filtrar as compras da fatura (tudo no celular, sem recarregar; o JS lê os data- de cada linha). */
+	private static function filtros_fatura( array $itens ) {
+		$quem = array();
+		$cats = array();
+		foreach ( $itens as $i ) {
+			if ( $i->titular ) {
+				$quem[ (string) $i->titular ] = true;
+			}
+			if ( $i->grupo ) {
+				$cats[ (string) $i->grupo ] = true;
+			}
+		}
+		ksort( $quem );
+		ksort( $cats );
+		$h  = '<div class="cok-fatura-filtros" data-fatura-filtros>';
+		$h .= '<input type="search" data-f="busca" placeholder="Buscar compra" aria-label="Buscar compra" autocomplete="off">';
+		$h .= '<div class="cok-filtros-linha"><label><span>Ordenar</span><select data-f="ordem">'
+			. '<option value="data">Data (mais antiga)</option><option value="data-desc">Data (mais recente)</option>'
+			. '<option value="maior">Maior valor</option><option value="menor">Menor valor</option>'
+			. '<option value="nome">Nome (A a Z)</option><option value="cat">Categoria</option></select></label>';
+		$h .= '<label><span>Tipo</span><select data-f="tipo"><option value="">Todas</option><option value="vista">À vista</option><option value="parcelada">Parceladas</option></select></label>';
+		if ( count( $quem ) > 1 ) {
+			$h .= '<label><span>De quem</span><select data-f="quem"><option value="">Todos</option>';
+			foreach ( array_keys( $quem ) as $q ) {
+				$h .= '<option value="' . esc_attr( $q ) . '">' . esc_html( $q ) . '</option>';
+			}
+			$h .= '</select></label>';
+		}
+		if ( count( $cats ) > 1 ) {
+			$h .= '<label><span>Categoria</span><select data-f="cat"><option value="">Todas</option>';
+			foreach ( array_keys( $cats ) as $c ) {
+				$h .= '<option value="' . esc_attr( $c ) . '">' . esc_html( $c ) . '</option>';
+			}
+			$h .= '</select></label>';
+		}
+		$h .= '</div><div class="cok-filtros-res" aria-live="polite"><span data-f="res"></span> <button type="button" class="cok-mini" data-f="limpar" hidden>Limpar filtros</button></div></div>';
 		return $h;
 	}
 

@@ -691,3 +691,13 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 	.cok-heroi.cok-heroi-marca { padding: 1.5rem 1.7rem 1.25rem; }
 	.cok-cartao-pilula { min-width: 185px; }
 }
+
+/* Cartões: ordenar e filtrar as compras da fatura */
+.cok-fatura-filtros { margin: 0 0 .7rem; }
+.cok-fatura-filtros input[type="search"] { width: 100%; box-sizing: border-box; padding: .62rem .9rem; border: 1.5px solid var(--cok-linha); border-radius: 14px; background: #fff; font: inherit; font-size: .92rem; }
+.cok-filtros-linha { display: flex; gap: .5rem; overflow-x: auto; padding: .55rem .05rem .2rem; scrollbar-width: none; }
+.cok-filtros-linha::-webkit-scrollbar { display: none; }
+.cok-filtros-linha label { flex: 0 0 auto; display: flex; flex-direction: column; gap: .15rem; font-size: .7rem; color: var(--cok-suave); }
+.cok-filtros-linha select { padding: .42rem .6rem; border: 1.5px solid var(--cok-linha); border-radius: 12px; background: #fff; font: inherit; font-size: .85rem; color: var(--cok-tinta); max-width: 11.5rem; }
+.cok-filtros-res { display: flex; align-items: center; gap: .6rem; min-height: 1.6rem; padding: .35rem .15rem 0; font-size: .8rem; color: var(--cok-suave); }
+.cok-fatura-lista li[hidden] { display: none; }
