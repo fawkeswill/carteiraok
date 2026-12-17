@@ -148,9 +148,12 @@ class Carteiraok_Painel {
 		return $h . '</select>';
 	}
 
-	private static function select_meios( $carteira_id, $nome, $atual = 0 ) {
+	private static function select_meios( $carteira_id, $nome, $atual = 0, $sem_cartao = false ) {
 		$h = '<select name="' . esc_attr( $nome ) . '" class="cok-meios"><option value="" data-tipo="">— não informar —</option>';
 		foreach ( Carteiraok_Carteira::meios( $carteira_id ) as $m ) {
+			if ( $sem_cartao && 'cartao' === $m->tipo ) {
+				continue;
+			}
 			$h .= '<option value="' . (int) $m->id . '" data-tipo="' . esc_attr( $m->tipo ) . '"' . selected( $atual, $m->id, false ) . '>' . esc_html( self::nome_meio( $m ) ) . '</option>';
 		}
 		return $h . '</select>';
@@ -891,6 +894,10 @@ class Carteiraok_Painel {
 		}
 		$volta = substr( $l->competencia, 0, 7 );
 		$h     = '<h3>Editar lançamento' . ( $l->parcelas ? ' <span class="cok-tag">parcela ' . (int) $l->parcela . '/' . (int) $l->parcelas . '</span>' : '' ) . '</h3>';
+		$emp   = self::frase_emprestimo( $cid, (int) $l->emprestimo_id );
+		if ( $emp ) {
+			$h .= '<p class="cok-nota">' . ( 'entrada' === $l->tipo ? 'Dinheiro que entrou de um empréstimo' : 'Parcela de um empréstimo' ) . ': ' . esc_html( $emp ) . '.</p>';
+		}
 		$h    .= self::form_inicio( 'editar', 'cok-form' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">' . ( $do_historico ? '<input type="hidden" name="volta_historico" value="1">' : '' );
 		if ( ! $l->compra_id ) {
 			$h .= '<div class="cok-tipos">';
@@ -938,6 +945,7 @@ class Carteiraok_Painel {
 		$h .= '<details class="cok-perigo"><summary>Apagar este lançamento</summary>' . self::form_inicio( 'apagar', 'cok-form' )
 			. '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">' . ( $do_historico ? '<input type="hidden" name="volta_historico" value="1">' : '' )
 			. ( $l->compra_id ? '<label class="cok-check"><input type="checkbox" name="todas" value="1" checked> Apagar todas as parcelas da compra</label>' : '' )
+			. ( $emp ? '<label class="cok-check"><input type="checkbox" name="emprestimo" value="1"> Apagar o empréstimo inteiro (o que entrou e todas as parcelas)</label>' : '' )
 			. '<p class="cok-nota">Não dá para desfazer.</p><button class="cok-botao cok-vermelho">Sim, apagar</button></form></details>';
 		return $h;
 	}
@@ -978,6 +986,63 @@ class Carteiraok_Painel {
 
 	/* ---------------- Aba Lançar ---------------- */
 
+	/** Os quatro tipos no alto do Lançar. Empréstimo tem formulário próprio (o JS troca um pelo outro). */
+	private static function tipos_do_lancar( $tipo, $nome ) {
+		$h = '<div class="cok-tipos cok-tipos-4">';
+		foreach ( array( 'saida' => 'Saída', 'entrada' => 'Entrada', 'investimento' => 'Investimento', 'emprestimo' => 'Empréstimo' ) as $k => $r ) {
+			$h .= '<label><input type="radio" name="' . $nome . '" value="' . $k . '"' . checked( $tipo, $k, false ) . '> <span>' . $r . '</span></label>';
+		}
+		return $h . '</div>';
+	}
+
+	/** Lançar › Empréstimo: quanto entra e em que conta + como paga (as parcelas somam mais que a entrada: juros). */
+	private static function form_emprestimo( $cid, $aberto ) {
+		$hoje  = Carteiraok_Util::agora( 'Y-m-d' );
+		$grupo = 0;
+		foreach ( Carteiraok_Carteira::grupos( $cid, 'saida' ) as $g ) {
+			foreach ( array_merge( $g->filhos, $g->filhos ? array() : array( $g ) ) as $f ) {
+				if ( ! $grupo && 0 === stripos( remove_accents( $f->nome ), 'emprestimo' ) ) {
+					$grupo = (int) $f->id;
+				}
+			}
+		}
+		$mes  = Carteiraok_Util::somar_meses( substr( $hoje, 0, 7 ) . '-01', 1 );
+		$prox = substr( $mes, 0, 8 ) . sprintf( '%02d', min( (int) substr( $hoje, 8, 2 ), (int) gmdate( 't', strtotime( $mes . ' 12:00:00' ) ) ) );
+		$h  = self::form_inicio( 'emprestimo', 'cok-form cok-form-emprestimo' . ( $aberto ? '' : ' cok-oculto' ) );
+		$h .= self::tipos_do_lancar( 'emprestimo', 'tela' );
+		$h .= '<label class="cok-valor-grande"><span>Quanto vou receber</span><span class="cok-valor-linha"><small>R$</small><input type="text" name="valor" inputmode="decimal" required placeholder="0,00"></span></label>';
+		$h .= '<label>Cai em qual conta ' . str_replace( 'class="cok-meios"', 'class="cok-meios" required', self::select_meios( $cid, 'meio_entrada', 0, true ) ) . '</label>';
+		$h .= '<label>Data em que o dinheiro entra <input type="date" name="data" required value="' . esc_attr( $hoje ) . '"></label>';
+		$h .= '<h4 class="cok-emp-tit">Como vou pagar</h4>';
+		$h .= '<div class="cok-emp-dupla"><label>Parcelas <input type="number" name="parcelas" min="1" max="120" inputmode="numeric" required placeholder="12"></label>'
+			. '<label>Valor de cada uma <input type="text" name="valor_parcela" inputmode="decimal" required placeholder="1.200,00"></label></div>';
+		$h .= '<div class="cok-emp-conta" aria-live="polite" hidden></div>';
+		$h .= '<label>Pago com ' . str_replace( 'class="cok-meios"', 'class="cok-emp-paga"', self::select_meios( $cid, 'meio_id' ) ) . '</label>';
+		$h .= '<label><span class="cok-emp-data">Data da 1ª parcela</span> <input type="date" name="data_parcela" required value="' . esc_attr( $prox ) . '"></label>';
+		$h .= '<div class="cok-emp-int"><label>Uma parcela a cada <span class="cok-intervalo-linha"><input type="number" name="intervalo_qtd" min="1" max="365" inputmode="numeric" value="1"><select name="intervalo_unid">'
+			. '<option value="dia">dia(s)</option><option value="semana">semana(s)</option><option value="mes" selected>mês(es)</option><option value="ano">ano(s)</option></select></span></label></div>';
+		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" placeholder="ex.: Empréstimo Bradesco"></label>';
+		$h .= '<label>De quem é ' . self::select_titulares( $cid, 'titular_id' ) . '</label>';
+		$h .= '<label>Grupo das parcelas ' . self::select_grupos( $cid, 'grupo_id', $grupo ) . '</label>';
+		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"> Vou receber as parcelas de volta (empréstimo da empresa ou de outra pessoa)</label>';
+		return $h . '<p class="cok-lancar-fim"><button class="cok-botao cok-botao-cheio">Lançar empréstimo</button></p></form>';
+	}
+
+	/** Frase com os números de um empréstimo ('' se não houver). */
+	private static function frase_emprestimo( $cid, $emprestimo_id ) {
+		$r = $emprestimo_id ? Carteiraok_Lancamentos::resumo_emprestimo( $cid, $emprestimo_id ) : null;
+		if ( ! $r || ! (int) $r->n ) {
+			return '';
+		}
+		$v     = function ( $c ) {
+			return 'R$ ' . number_format( $c / 100, 2, ',', '.' );
+		};
+		$juros = (int) $r->pagar - (int) $r->entrou;
+		return ( (int) $r->entrou ? 'entrou ' . $v( (int) $r->entrou ) . ', ' : '' ) . 'a pagar ' . $v( (int) $r->pagar ) . ' em ' . (int) $r->n . ( 1 === (int) $r->n ? ' parcela (' : ' parcelas (' )
+			. self::rotulo_mes( $r->de ) . ( $r->ate !== $r->de ? ' a ' . self::rotulo_mes( $r->ate ) : '' ) . ')'
+			. ( (int) $r->entrou && $juros > 0 ? ', juros de ' . $v( $juros ) : '' );
+	}
+
 	private static function aba_lancar( $cid ) {
 		// Vindo da aba Ano ("Lançar aqui"): já chega com tipo, grupo e mês.
 		$g     = wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -990,12 +1055,9 @@ class Carteiraok_Painel {
 		$h = self::caixa_envio( $cid );
 		$h .= '<div class="cok-cartao cok-cartao-form">';
 		$h .= '<h3 class="cok-form-tit">Ou lance à mão</h3>';
-		$h .= self::form_inicio( 'lancar', 'cok-form cok-form-lancar' );
-		$h .= '<div class="cok-tipos">';
-		foreach ( array( 'saida' => 'Saída', 'entrada' => 'Entrada', 'investimento' => 'Investimento' ) as $k => $r ) {
-			$h .= '<label><input type="radio" name="tipo" value="' . $k . '"' . checked( $tipo, $k, false ) . '> <span>' . $r . '</span></label>';
-		}
-		$h .= '</div>';
+		$emp = 'emprestimo' === ( $g['tipo'] ?? '' );
+		$h .= self::form_inicio( 'lancar', 'cok-form cok-form-lancar' . ( $emp ? ' cok-oculto' : '' ) );
+		$h .= self::tipos_do_lancar( $tipo, 'tipo' );
 		$h .= '<label class="cok-valor-grande"><span>Valor</span><span class="cok-valor-linha"><small>R$</small><input type="text" name="valor" inputmode="decimal" required placeholder="0,00" autofocus></span></label>';
 		$h .= '<label>Descrição <input type="text" name="descricao" maxlength="160" placeholder="ex.: Posto Shell, Feira, Pró-labore"></label>';
 		$h .= '<label>Data <input type="date" name="data" value="' . esc_attr( $data ) . '" required></label>';
@@ -1017,7 +1079,7 @@ class Carteiraok_Painel {
 			. self::campo_fim( '' )
 			. '<p class="cok-nota">Vai também para a aba <strong>Fixas</strong>: nos próximos meses aparece sozinho no mesmo dia da data acima. Para mudar ou parar, é lá.</p></div></div>';
 		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"> Vou receber esse valor de volta (gasto da empresa ou de outra pessoa)</label>';
-		$h .= '<p class="cok-lancar-fim"><button class="cok-botao cok-botao-cheio">Lançar</button> <label class="cok-check cok-inline-label"><input type="checkbox" name="outro" value="1" checked> lançar outro em seguida</label></p></form></div>';
+		$h .= '<p class="cok-lancar-fim"><button class="cok-botao cok-botao-cheio">Lançar</button> <label class="cok-check cok-inline-label"><input type="checkbox" name="outro" value="1" checked> lançar outro em seguida</label></p></form>' . self::form_emprestimo( $cid, $emp ) . '</div>';
 		$h .= '<p class="cok-hist-atalho"><a href="' . esc_url( self::url( array( 'aba' => 'historico' ) ) ) . '">Ver os últimos lançamentos ›</a></p>';
 		return $h;
 	}
@@ -2428,7 +2490,20 @@ class Carteiraok_Painel {
 		$volta = isset( $p['volta'] ) && preg_match( '/^\d{4}-\d{2}$/', (string) $p['volta'] ) ? $p['volta'] : null;
 
 		switch ( $faz ) {
+			case 'emprestimo':
+				$r = Carteiraok_Lancamentos::emprestimo( $cid, $p, $uid );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'lancar', $r->get_error_message(), array( 'tipo' => 'emprestimo' ) );
+				}
+				$ok = strtolower( wp_generate_password( 10, false, false ) );
+				set_transient( 'carteiraok_msg_' . $ok, 'Empréstimo lançado: ' . self::frase_emprestimo( $cid, $r ) . '.', 5 * MINUTE_IN_SECONDS );
+				self::voltar( array( 'aba' => 'historico', 'ok' => $ok ) );
+				break;
+
 			case 'lancar':
+				if ( 'emprestimo' === ( $p['tipo'] ?? '' ) ) {
+					self::voltar( array( 'aba' => 'lancar', 'tipo' => 'emprestimo' ) ); // sem JavaScript: abre o formulário próprio
+				}
 				if ( ! empty( $p['frequencia'] ) ) {
 					$r = Carteiraok_Lancamentos::lancar_repetindo( $cid, $p, $uid );
 					if ( is_wp_error( $r ) ) {
@@ -2522,7 +2597,12 @@ class Carteiraok_Painel {
 				break;
 
 			case 'apagar':
-				Carteiraok_Lancamentos::apagar( $cid, (int) ( $p['id'] ?? 0 ), ! empty( $p['todas'] ) );
+				$apagar = ! empty( $p['emprestimo'] ) ? Carteiraok_Lancamentos::um( $cid, (int) ( $p['id'] ?? 0 ) ) : null;
+				if ( $apagar && $apagar->emprestimo_id ) {
+					Carteiraok_Lancamentos::apagar_emprestimo( $cid, (int) $apagar->emprestimo_id );
+				} else {
+					Carteiraok_Lancamentos::apagar( $cid, (int) ( $p['id'] ?? 0 ), ! empty( $p['todas'] ) );
+				}
 				self::voltar( ( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico' ) : self::destino( $p, $volta ) ) + array( 'ok' => 'apagado' ) );
 				break;
 

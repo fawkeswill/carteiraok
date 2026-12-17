@@ -299,6 +299,7 @@ class Carteiraok_DB {
 			parcela TINYINT UNSIGNED NULL,
 			parcelas TINYINT UNSIGNED NULL,
 			compra_id BIGINT UNSIGNED NULL,
+			emprestimo_id BIGINT UNSIGNED NULL,
 			recorrente_id BIGINT UNSIGNED NULL,
 			reembolsavel TINYINT(1) NOT NULL DEFAULT 0,
 			origem VARCHAR(12) NOT NULL DEFAULT 'manual',
@@ -315,6 +316,7 @@ class Carteiraok_DB {
 			KEY carteira_comp (carteira_id,competencia),
 			KEY carteira_meio (carteira_id,meio_id,competencia),
 			KEY compra_id (compra_id),
+			KEY emprestimo_id (emprestimo_id),
 			KEY recorrente_id (recorrente_id)
 		) {$c};" );
 

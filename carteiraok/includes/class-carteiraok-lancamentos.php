@@ -288,6 +288,115 @@ class Carteiraok_Lancamentos {
 		return true;
 	}
 
+	/**
+	 * Empréstimo: o dinheiro que entra na conta + as parcelas a pagar (a diferença são os juros), tudo ou nada.
+	 *
+	 * $d: valor (o que entra), data, meio_entrada (conta, nunca cartão), parcelas, valor_parcela, data_parcela (1ª),
+	 *     meio_id (por onde paga), intervalo_qtd + intervalo_unid, descricao, titular_id, grupo_id (das parcelas),
+	 *     reembolsavel (das parcelas).
+	 * As linhas ficam ligadas por emprestimo_id (= id da entrada) e a entrada não conta no dízimo.
+	 * Devolve o id da entrada ou WP_Error.
+	 */
+	public static function emprestimo( $carteira_id, array $d, $user_id = 0 ) {
+		global $wpdb;
+		$t       = self::t( 'lancamentos' );
+		$entrada = abs( (int) Carteiraok_Util::para_centavos( $d['valor'] ?? '' ) );
+		$parcela = abs( (int) Carteiraok_Util::para_centavos( $d['valor_parcela'] ?? '' ) );
+		$n       = (int) ( $d['parcelas'] ?? 0 );
+		if ( $entrada <= 0 ) {
+			return new WP_Error( 'valor', 'Informe quanto vai entrar do empréstimo.' );
+		}
+		if ( $parcela <= 0 ) {
+			return new WP_Error( 'valor', 'Informe o valor de cada parcela do empréstimo.' );
+		}
+		if ( $n < 1 || $n > 120 ) {
+			return new WP_Error( 'parcelas', 'O número de parcelas vai de 1 a 120.' );
+		}
+		$conta = (int) Carteiraok_Carteira::da_carteira( 'meios', $d['meio_entrada'] ?? 0, $carteira_id );
+		if ( ! $conta || 'cartao' === $wpdb->get_var( $wpdb->prepare( 'SELECT tipo FROM ' . self::t( 'meios' ) . ' WHERE id = %d', $conta ) ) ) {
+			return new WP_Error( 'conta', 'Escolha a conta em que o dinheiro do empréstimo entra.' );
+		}
+		$data = self::data_valida( $d['data'] ?? '' );
+		$data_parcela = self::data_valida( $d['data_parcela'] ?? '' );
+		if ( ! $data || ! $data_parcela ) {
+			return new WP_Error( 'data', 'Informe a data em que o dinheiro entra e a data da 1ª parcela.' );
+		}
+		if ( $data_parcela < $data ) {
+			return new WP_Error( 'data', 'A 1ª parcela está antes da data em que o dinheiro entra. Confira as datas.' );
+		}
+		$hoje  = Carteiraok_Util::agora( 'Y-m-d' );
+		$nome  = trim( (string) ( $d['descricao'] ?? '' ) );
+		$comum = array(
+			'valor_em_centavos' => true,
+			'descricao'         => '' !== $nome ? $nome : 'Empréstimo',
+			'titular_id'        => $d['titular_id'] ?? 0,
+			'origem'            => 'manual',
+		);
+		$wpdb->query( 'START TRANSACTION' );
+		$e = self::gravar( $carteira_id, $comum + array(
+			'tipo'     => 'entrada',
+			'valor'    => $entrada,
+			'data'     => $data,
+			'meio_id'  => $conta,
+			'grupo_id' => self::grupo_do_emprestimo( $carteira_id ),
+			'status'   => $data > $hoje ? 'previsto' : 'confirmado',
+		), $user_id );
+		$s = is_wp_error( $e ) ? $e : self::gravar( $carteira_id, $comum + array(
+			'tipo'             => 'saida',
+			'valor'            => $parcela,
+			'valor_eh_parcela' => true,
+			'parcelas'         => $n,
+			'data'             => $data_parcela,
+			'meio_id'          => $d['meio_id'] ?? 0,
+			'grupo_id'         => $d['grupo_id'] ?? 0,
+			'intervalo_qtd'    => $d['intervalo_qtd'] ?? 1,
+			'intervalo_unid'   => $d['intervalo_unid'] ?? 'mes',
+			'reembolsavel'     => ! empty( $d['reembolsavel'] ),
+			'status'           => $data_parcela > $hoje ? 'previsto' : 'confirmado',
+		), $user_id );
+		if ( is_wp_error( $s ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return $s;
+		}
+		$ids = implode( ',', array_map( 'intval', array_merge( $e, $s ) ) );
+		if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$t} SET emprestimo_id = %d WHERE carteira_id = %d AND id IN ({$ids})", $e[0], $carteira_id ) ) ) { // phpcs:ignore
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'banco', 'Não foi possível gravar agora. Nada foi lançado.' );
+		}
+		$wpdb->query( 'COMMIT' );
+		return (int) $e[0];
+	}
+
+	/** Grupo de entrada do dinheiro do empréstimo (cria na primeira vez), para não se misturar com vendas e salário. */
+	private static function grupo_do_emprestimo( $carteira_id ) {
+		global $wpdb;
+		$t  = self::t( 'grupos' );
+		$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE carteira_id = %d AND tipo = 'entrada' AND ativo = 1 AND nome LIKE %s ORDER BY id LIMIT 1", $carteira_id, 'Empr%stimo%' ) );
+		if ( ! $id ) {
+			$ordem = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX(ordem) FROM {$t} WHERE carteira_id = %d AND tipo = 'entrada' AND pai_id IS NULL", $carteira_id ) );
+			$wpdb->insert( $t, array( 'carteira_id' => (int) $carteira_id, 'nome' => 'Empréstimos recebidos', 'tipo' => 'entrada', 'ordem' => $ordem + 1 ) );
+			$id = (int) $wpdb->insert_id;
+		}
+		return $id;
+	}
+
+	/** Números de um empréstimo: entrou, a pagar (soma das parcelas), quantas parcelas e quanto já foi confirmado. */
+	public static function resumo_emprestimo( $carteira_id, $emprestimo_id ) {
+		global $wpdb;
+		return $wpdb->get_row( $wpdb->prepare(
+			'SELECT COALESCE(SUM(IF(tipo = \'entrada\', valor_centavos, 0)),0) AS entrou, COALESCE(SUM(IF(tipo = \'saida\', valor_centavos, 0)),0) AS pagar,
+				COALESCE(SUM(tipo = \'saida\'),0) AS n, COALESCE(SUM(IF(tipo = \'saida\' AND status = \'confirmado\', valor_centavos, 0)),0) AS pago,
+				MIN(IF(tipo = \'saida\', competencia, NULL)) AS de, MAX(IF(tipo = \'saida\', competencia, NULL)) AS ate
+			 FROM ' . self::t( 'lancamentos' ) . ' WHERE carteira_id = %d AND emprestimo_id = %d', $carteira_id, $emprestimo_id
+		) );
+	}
+
+	/** Apaga o empréstimo inteiro: o que entrou e todas as parcelas. */
+	public static function apagar_emprestimo( $carteira_id, $emprestimo_id ) {
+		global $wpdb;
+		return (int) $emprestimo_id > 0 && (bool) $wpdb->delete( self::t( 'lancamentos' ), array( 'emprestimo_id' => (int) $emprestimo_id, 'carteira_id' => (int) $carteira_id ) );
+	}
+
 	/** As parcelas guardadas de uma compra, em ordem. */
 	public static function da_compra( $carteira_id, $compra_id ) {
 		global $wpdb;
@@ -983,7 +1092,7 @@ class Carteiraok_Lancamentos {
 			}
 			$entradas = array();
 			foreach ( (array) $wpdb->get_results( $wpdb->prepare(
-				'SELECT competencia, SUM(valor_centavos) AS total FROM ' . self::t( 'lancamentos' ) . " WHERE carteira_id = %d AND tipo = 'entrada' AND competencia BETWEEN %s AND %s GROUP BY competencia",
+				'SELECT competencia, SUM(valor_centavos) AS total FROM ' . self::t( 'lancamentos' ) . " WHERE carteira_id = %d AND tipo = 'entrada' AND emprestimo_id IS NULL AND competencia BETWEEN %s AND %s GROUP BY competencia",
 				$carteira_id, $de, $ate
 			) ) as $e ) {
 				$entradas[ $e->competencia ] = (int) $e->total;

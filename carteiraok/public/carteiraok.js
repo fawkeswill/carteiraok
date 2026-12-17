@@ -1737,3 +1737,119 @@ document.addEventListener( 'change', function ( ev ) {
 		ver();
 	} );
 } )();
+
+/* Lançar › Empréstimo: troca de formulário e conta dos juros (o que paga menos o que recebe). */
+( function () {
+	var emp = document.querySelector( '.cok-form-emprestimo' );
+	var comum = document.querySelector( '.cok-form-lancar' );
+	if ( ! emp || ! comum ) {
+		return;
+	}
+	var ultimo = 'saida';
+	function campo( n ) { return emp.querySelector( '[name="' + n + '"]' ); }
+	function marcar( form, nome, valor ) {
+		var r = form.querySelector( 'input[name="' + nome + '"][value="' + valor + '"]' );
+		if ( r ) { r.checked = true; }
+		return r;
+	}
+	// Leva o que já foi digitado (valor, descrição, pessoa) de um formulário para o outro.
+	function levar( de, para ) {
+		[ 'valor', 'descricao', 'titular_id' ].forEach( function ( n ) {
+			var a = de.querySelector( '[name="' + n + '"]' ), b = para.querySelector( '[name="' + n + '"]' );
+			if ( a && b && a.value ) { b.value = a.value; }
+		} );
+	}
+	function abrir( emprestimo ) {
+		emp.classList.toggle( 'cok-oculto', ! emprestimo );
+		comum.classList.toggle( 'cok-oculto', emprestimo );
+	}
+	comum.querySelectorAll( 'input[name="tipo"]' ).forEach( function ( r ) {
+		r.addEventListener( 'change', function () {
+			if ( r.value !== 'emprestimo' ) {
+				ultimo = r.value;
+				return;
+			}
+			levar( comum, emp );
+			marcar( comum, 'tipo', ultimo ).dispatchEvent( new Event( 'change', { bubbles: true } ) );
+			marcar( emp, 'tela', 'emprestimo' ).focus();
+			abrir( true );
+			emp.querySelector( '[name="tela"]:checked' ).focus();
+			conta();
+		} );
+	} );
+	emp.querySelectorAll( 'input[name="tela"]' ).forEach( function ( r ) {
+		r.addEventListener( 'change', function () {
+			if ( r.value === 'emprestimo' ) {
+				return;
+			}
+			levar( emp, comum );
+			var c = marcar( comum, 'tipo', r.value );
+			marcar( emp, 'tela', 'emprestimo' );
+			abrir( false );
+			c.focus();
+			c.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+		} );
+	} );
+
+	// Mesma leitura do servidor: o último separador com 1 ou 2 casas é o dos centavos.
+	function centavos( txt ) {
+		var t = String( txt || '' ).replace( /[^0-9.,]/g, '' );
+		var v = t.lastIndexOf( ',' ), p = t.lastIndexOf( '.' );
+		if ( v > p ) {
+			t = t.replace( /\./g, '' ).replace( ',', '.' );
+		} else if ( p >= 0 ) {
+			t = t.replace( /,/g, '' );
+			if ( t.length - t.lastIndexOf( '.' ) - 1 === 3 || t.split( '.' ).length > 2 ) {
+				t = t.replace( /\./g, '' );
+			}
+		}
+		return Math.round( ( parseFloat( t ) || 0 ) * 100 );
+	}
+	function reais( c ) {
+		return 'R$ ' + ( c / 100 ).toLocaleString( 'pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 } );
+	}
+	// Juros ao mês de n parcelas iguais, a 1ª um mês depois (busca por metade).
+	function taxa( recebe, parcela, n ) {
+		var a = 0, b = 1;
+		for ( var i = 0; i < 60; i++ ) {
+			var m = ( a + b ) / 2;
+			if ( parcela * ( 1 - Math.pow( 1 + m, -n ) ) / m > recebe ) { a = m; } else { b = m; }
+		}
+		return a;
+	}
+	function conta() {
+		var op = campo( 'meio_id' ).options[ campo( 'meio_id' ).selectedIndex ];
+		var cartao = !! op && op.getAttribute( 'data-tipo' ) === 'cartao';
+		emp.querySelector( '.cok-emp-int' ).hidden = cartao;
+		emp.querySelector( '.cok-emp-data' ).textContent = cartao ? 'Data da compra no cartão (define a 1ª fatura)' : 'Data da 1ª parcela';
+		campo( 'data_parcela' ).min = campo( 'data' ).value; // a 1ª parcela nunca antes do dinheiro entrar
+		var box = emp.querySelector( '.cok-emp-conta' );
+		var recebe = centavos( campo( 'valor' ).value ), parcela = centavos( campo( 'valor_parcela' ).value ), n = parseInt( campo( 'parcelas' ).value, 10 ) || 0;
+		box.hidden = ! ( recebe && parcela && n );
+		if ( box.hidden ) {
+			return;
+		}
+		var total = parcela * n, juros = total - recebe;
+		box.classList.toggle( 'cok-emp-atencao', juros < 0 );
+		box.textContent = '';
+		function linha( a, b ) {
+			var l = document.createElement( 'span' ), s = document.createElement( 'strong' );
+			l.textContent = a;
+			s.textContent = b;
+			l.appendChild( s );
+			box.appendChild( l );
+		}
+		linha( 'Total a pagar ', reais( total ) );
+		if ( juros < 0 ) {
+			linha( 'Atenção: as parcelas somam menos do que você recebe. ', 'Confira os valores.' );
+			return;
+		}
+		linha( 'Juros ', reais( juros ) + ' (' + ( juros / recebe * 100 ).toLocaleString( 'pt-BR', { maximumFractionDigits: 1 } ) + '%)' );
+		if ( juros > 0 && ( cartao || ( campo( 'intervalo_unid' ).value === 'mes' && campo( 'intervalo_qtd' ).value === '1' ) ) ) {
+			linha( 'Taxa, cerca de ', ( taxa( recebe, parcela, n ) * 100 ).toLocaleString( 'pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 } ) + '% ao mês' );
+		}
+	}
+	emp.addEventListener( 'input', conta );
+	emp.addEventListener( 'change', conta );
+	conta();
+} )();
