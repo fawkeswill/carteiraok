@@ -97,12 +97,12 @@ class Carteiraok_Painel {
 		return esc_html( Carteiraok_Util::moeda( $centavos ) );
 	}
 
-	/** Valor curto para a grade do ano (sem "R$" e sem centavos). */
+	/** Valor para as grades do Ano e dos Cartões: sem "R$", com centavos (pedido do dono, 17/12/2026). */
 	private static function curto( $centavos ) {
 		if ( ! $centavos ) {
 			return '';
 		}
-		return esc_html( number_format( round( $centavos / 100 ), 0, ',', '.' ) );
+		return esc_html( number_format( $centavos / 100, 2, ',', '.' ) );
 	}
 
 	private static function form_inicio( $faz, $classe = 'cok-form', $com_arquivo = false ) {
@@ -1211,7 +1211,7 @@ class Carteiraok_Painel {
 			$h     = '<div class="cok-navmes"><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano - 1 ) ) ) . '">‹</a><strong>' . (int) $ano . '</strong><a href="' . esc_url( self::url( array( 'aba' => 'ano', 'ano' => $ano + 1 ) ) ) . '">›</a></div>';
 			$h    .= '<p class="cok-nota cok-centro"><a href="' . esc_url( self::url( array( 'aba' => 'ano' ) ) ) . '">Ver mês passado, este e os próximos 11</a></p>';
 		}
-		$h .= '<p class="cok-nota">Saídas: cada cartão numa linha (toque no nome para ver os grupos dele); o que não é cartão aparece pela natureza (grupo). Toque num valor para ver, mudar ou apagar o que está nele. Valores em reais, sem centavos.</p>';
+		$h .= '<p class="cok-nota">Saídas: cada cartão numa linha (toque no nome para ver os grupos dele); o que não é cartão aparece pela natureza (grupo). Toque num valor para ver, mudar ou apagar o que está nele. Valores em reais.</p>';
 		$h .= '<div class="cok-grade-rolagem"><table class="cok-grade"><thead><tr><th></th>';
 		foreach ( $gr['meses'] as $m ) {
 			$h .= '<th' . ( $m === $atual ? ' class="cok-mes-atual"' : '' ) . '>' . esc_html( self::rotulo_mes( $m, (bool) $inicio ) ) . '</th>';
