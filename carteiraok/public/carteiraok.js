@@ -99,6 +99,9 @@
 			parcelado.querySelector( '.cok-parc-mais' ).hidden = ! ( parseInt( num.value, 10 ) > 1 );
 			parcelado.querySelector( '.cok-parc-cartao' ).hidden = ! cartao;
 			parcelado.querySelector( '.cok-parc-outro' ).hidden = cartao;
+			if ( typeof verIntervalo === 'function' ) {
+				verIntervalo();
+			}
 		}
 		if ( parcelado ) {
 			parcelado.querySelector( 'input[name="parcelas"]' ).addEventListener( 'input', verCartao );
@@ -264,6 +267,68 @@
 				fimInfo.setAttribute( 'aria-expanded', fimBalao.hidden ? 'false' : 'true' );
 			} );
 			calcularFim( false );
+		}
+
+		// Parcelas: o "Repete?" dá lugar ao intervalo (dia, semana, mês, ano ou personalizado) e mostra a última parcela.
+		function somarData( s, k, unid ) {
+			var p = s.split( '-' );
+			var y = +p[ 0 ], m = +p[ 1 ] - 1, d = +p[ 2 ];
+			if ( unid === 'dia' || unid === 'semana' ) {
+				return new Date( Date.UTC( y, m, d + ( unid === 'semana' ? 7 * k : k ) ) );
+			}
+			var t = y * 12 + m + ( unid === 'ano' ? 12 * k : k );
+			var yy = Math.floor( t / 12 ), mm = t % 12;
+			return new Date( Date.UTC( yy, mm, Math.min( d, new Date( Date.UTC( yy, mm + 1, 0 ) ).getUTCDate() ) ) );
+		}
+		function fmtData( dt ) {
+			return ( '0' + dt.getUTCDate() ).slice( -2 ) + '/' + ( '0' + ( dt.getUTCMonth() + 1 ) ).slice( -2 ) + '/' + dt.getUTCFullYear();
+		}
+		function verIntervalo() {
+			var box = form.querySelector( '.cok-intervalo' );
+			if ( ! box || ! parcelado ) {
+				return;
+			}
+			var n = parseInt( parcelado.querySelector( 'input[name="parcelas"]' ).value, 10 ) || 1;
+			var op = meios ? meios.options[ meios.selectedIndex ] : null;
+			var cartao = !! ( op && op.getAttribute( 'data-tipo' ) === 'cartao' );
+			var tudo = form.querySelector( '.cok-repete-tudo' );
+			if ( tudo ) {
+				tudo.hidden = n > 1;
+				if ( n > 1 ) {
+					var fr = form.querySelector( 'select[name="frequencia"]' );
+					if ( fr ) {
+						fr.value = '';
+					}
+					var sr = form.querySelector( '.cok-so-repete' );
+					if ( sr ) {
+						sr.hidden = true;
+					}
+				}
+			}
+			box.hidden = n < 2 || cartao;
+			var sel = box.querySelector( 'select[name="intervalo"]' );
+			box.querySelector( '.cok-intervalo-custom' ).hidden = sel.value !== 'custom';
+			var res = box.querySelector( '.cok-ultima-parc' );
+			var data = form.querySelector( 'input[name="data"]' );
+			res.textContent = '';
+			if ( box.hidden || ! data || ! /^\d{4}-\d{2}-\d{2}$/.test( data.value ) ) {
+				return;
+			}
+			var qtd = 1, unid = sel.value;
+			if ( sel.value === 'custom' ) {
+				qtd = Math.max( 1, parseInt( box.querySelector( 'input[name="intervalo_qtd"]' ).value, 10 ) || 1 );
+				unid = box.querySelector( 'select[name="intervalo_unid"]' ).value;
+			}
+			res.textContent = n + ' parcelas: de ' + fmtData( somarData( data.value, 0, 'dia' ) ) + ' a ' + fmtData( somarData( data.value, ( n - 1 ) * qtd, unid ) ) + '.';
+		}
+		if ( form.querySelector( '.cok-intervalo' ) ) {
+			[ 'select[name="intervalo"]', 'input[name="intervalo_qtd"]', 'select[name="intervalo_unid"]', 'input[name="data"]' ].forEach( function ( q ) {
+				var el = form.querySelector( q );
+				if ( el ) {
+					el.addEventListener( 'change', verIntervalo );
+					el.addEventListener( 'input', verIntervalo );
+				}
+			} );
 		}
 
 		// Aviso de data antiga (conta que repete só é criada a partir de 3 meses atrás).

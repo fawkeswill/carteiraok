@@ -712,3 +712,11 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 .cok-fim-res:empty { display: none; }
 .cok-fim-res.cok-erro-txt { color: var(--cok-vermelho); }
 .cok-aviso-antigo { margin: .2rem 0 .5rem; padding: .65rem .85rem; border-radius: 14px; background: #fff4e5; color: var(--cok-ambar); font-size: .86rem; line-height: 1.4; }
+
+/* Intervalo entre parcelas */
+.cok-intervalo[hidden], .cok-repete-tudo[hidden], .cok-intervalo-custom[hidden] { display: none; }
+.cok-intervalo-linha { display: flex; gap: .5rem; margin-top: .25rem; }
+.cok-intervalo-linha input { flex: 0 0 5.5rem; }
+.cok-intervalo-linha select { flex: 1; }
+.cok-ultima-parc { margin: .3rem 0 .6rem; font-size: .85rem; color: var(--cok-verde); }
+.cok-ultima-parc:empty { display: none; }

@@ -31,6 +31,8 @@ class Carteiraok_Lancamentos {
 	 *     titular_id, meio_id, parcelas (1..120), valor_eh_parcela (bool), parcela_inicial (para faturas
 	 *     que chegam no meio do parcelamento, ex.: 3 de 10), so_esta (não cria as próximas parcelas),
 	 *     negativo (estorno: grava saída com valor negativo),
+	 *     intervalo_qtd + intervalo_unid (dia|semana|mes|ano; só fora do cartão: de quanto em quanto tempo
+	 *     vence cada parcela; padrão 1 mês),
 	 *     reembolsavel, origem, status, documento_id.
 	 * Devolve array de ids ou WP_Error.
 	 */
@@ -61,6 +63,12 @@ class Carteiraok_Lancamentos {
 		$parcelas = max( 1, min( 120, (int) ( $d['parcelas'] ?? 1 ) ) );
 		$inicial  = max( 1, min( $parcelas, (int) ( $d['parcela_inicial'] ?? 1 ) ) );
 		$cartao   = $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento && $meio->dia_vencimento;
+		// De quanto em quanto tempo vence cada parcela (fora do cartão; no cartão é sempre uma por fatura/mês).
+		$unid = in_array( $d['intervalo_unid'] ?? '', array( 'dia', 'semana', 'mes', 'ano' ), true ) ? $d['intervalo_unid'] : 'mes';
+		$qtd  = max( 1, min( array( 'dia' => 365, 'semana' => 52, 'mes' => 60, 'ano' => 10 )[ $unid ], (int) ( $d['intervalo_qtd'] ?? 1 ) ) );
+		if ( ! $cartao && $parcelas > 1 && ( $parcelas - 1 ) * $qtd * array( 'dia' => 1, 'semana' => 7, 'mes' => 31, 'ano' => 366 )[ $unid ] > 366 * 50 ) {
+			return new WP_Error( 'intervalo', 'As parcelas passariam de 50 anos. Diminua a quantidade ou o intervalo.' );
+		}
 		if ( $cartao ) {
 			$primeira = ! empty( $d['competencia'] ) ? Carteiraok_Util::mes( $d['competencia'] ) : Carteiraok_Util::mes_fatura( $data, $meio->dia_fechamento, $meio->dia_vencimento );
 		} else {
@@ -86,12 +94,14 @@ class Carteiraok_Lancamentos {
 		for ( $n = $inicial; $n <= $ultima; $n++ ) {
 			// No cartão todas as parcelas guardam a data da compra (a fatura é a competência). Fora do cartão (boleto,
 			// carnê, empréstimo) cada parcela vence um mês depois: a data anda junto para o aviso de vencimento.
-			$data_n = ( $cartao || $parcelas < 2 ) ? $data : self::data_mais_meses( $data, $n - $inicial );
+			$data_n = ( $cartao || $parcelas < 2 ) ? $data : self::data_somar( $data, ( $n - $inicial ) * $qtd, $unid );
+			// Fora do cartão a competência é o mês em que a parcela vence (com intervalo em dias ou semanas, mais de uma cai no mesmo mês).
+			$comp_n = ( ! $cartao && $parcelas > 1 && empty( $d['competencia'] ) ) ? Carteiraok_Util::mes( $data_n ) : Carteiraok_Util::somar_meses( $primeira, $n - $inicial );
 			$linha = array(
 				'carteira_id'    => $carteira_id,
 				'tipo'           => $tipo,
 				'data'           => $data_n,
-				'competencia'    => Carteiraok_Util::somar_meses( $primeira, $n - $inicial ),
+				'competencia'    => $comp_n,
 				'valor_centavos' => $base + ( $n === $inicial ? $sobra : 0 ),
 				'descricao'      => mb_substr( sanitize_text_field( $d['descricao'] ?? '' ), 0, 160 ),
 				'grupo_id'       => $grupo,
@@ -122,6 +132,16 @@ class Carteiraok_Lancamentos {
 			$ids[] = $id;
 		}
 		return $ids;
+	}
+
+	/** A data mais $k dias, semanas, meses ou anos (dia 31 em mês de 30 vira 30). */
+	private static function data_somar( $data, $k, $unid ) {
+		if ( 'dia' === $unid || 'semana' === $unid ) {
+			$dt = DateTime::createFromFormat( '!Y-m-d', $data );
+			$dt->modify( '+' . ( (int) $k * ( 'semana' === $unid ? 7 : 1 ) ) . ' days' );
+			return $dt->format( 'Y-m-d' );
+		}
+		return self::data_mais_meses( $data, 'ano' === $unid ? 12 * (int) $k : (int) $k );
 	}
 
 	/** Mesma data N meses depois (dia 31 em mês de 30 vira 30). */

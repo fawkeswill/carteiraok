@@ -958,11 +958,17 @@ class Carteiraok_Painel {
 		$h .= '<label>Pago com ' . self::select_meios( $cid, 'meio_id' ) . '</label>';
 		$h .= '<div data-so-tipo="saida"><div class="cok-parcelado"><label>Em quantas parcelas? <input type="number" name="parcelas" min="1" max="120" value="1" inputmode="numeric"></label>'
 			. '<div class="cok-parc-mais" hidden><label>O valor acima é <select name="valor_e"><option value="total">o total da compra</option><option value="parcela">o de cada parcela</option></select></label>'
-			. '<p class="cok-nota cok-parc-cartao">No cartão, cada parcela cai numa fatura.</p><p class="cok-nota cok-parc-outro">A data acima é a da 1ª parcela; as outras vencem no mesmo dia dos meses seguintes e você marca como pagas.</p></div></div></div>';
-		$h .= '<label>Repete? ' . self::select_frequencia( '', true ) . '</label>';
+			. '<p class="cok-nota cok-parc-cartao">No cartão, cada parcela cai numa fatura.</p><p class="cok-nota cok-parc-outro">A data acima é a da 1ª parcela; as outras seguem o intervalo escolhido abaixo e você marca cada uma como paga.</p></div></div></div>';
+		// Com parcelas, o "Repete?" dá lugar ao intervalo entre as parcelas (o JS troca um pelo outro).
+		$h .= '<div class="cok-intervalo" hidden><label>De quanto em quanto tempo? <select name="intervalo">'
+			. '<option value="dia">A cada dia</option><option value="semana">Toda semana</option><option value="mes" selected>Todo mês</option><option value="ano">Todo ano</option><option value="custom">Personalizado…</option></select></label>'
+			. '<div class="cok-intervalo-custom" hidden><label>A cada <span class="cok-intervalo-linha"><input type="number" name="intervalo_qtd" min="1" max="365" value="1" inputmode="numeric">'
+			. '<select name="intervalo_unid"><option value="dia">dia(s)</option><option value="semana">semana(s)</option><option value="mes" selected>mês(es)</option><option value="ano">ano(s)</option></select></span></label></div>'
+			. '<p class="cok-ultima-parc" aria-live="polite"></p></div>';
+		$h .= '<div class="cok-repete-tudo"><label>Repete? ' . self::select_frequencia( '', true ) . '</label>';
 		$h .= '<div class="cok-so-repete" hidden>' . self::escolha_automatico( 0 )
 			. self::campo_fim( '' )
-			. '<p class="cok-nota">Vai também para a aba <strong>Fixas</strong>: nos próximos meses aparece sozinho no mesmo dia da data acima. Para mudar ou parar, é lá.</p></div>';
+			. '<p class="cok-nota">Vai também para a aba <strong>Fixas</strong>: nos próximos meses aparece sozinho no mesmo dia da data acima. Para mudar ou parar, é lá.</p></div></div>';
 		$h .= '<label class="cok-check"><input type="checkbox" name="reembolsavel" value="1"> Vou receber esse valor de volta (gasto da empresa ou de outra pessoa)</label>';
 		$h .= '<p class="cok-lancar-fim"><button class="cok-botao cok-botao-cheio">Lançar</button> <label class="cok-check cok-inline-label"><input type="checkbox" name="outro" value="1" checked> lançar outro em seguida</label></p></form></div>';
 		return $h;
@@ -2177,6 +2183,8 @@ class Carteiraok_Painel {
 					'meio_id'      => $p['meio_id'] ?? 0,
 					'parcelas'     => 'saida' === ( $p['tipo'] ?? 'saida' ) ? ( $p['parcelas'] ?? 1 ) : 1,
 					'valor_eh_parcela' => 'parcela' === ( $p['valor_e'] ?? '' ),
+					'intervalo_qtd'  => 'custom' === ( $p['intervalo'] ?? '' ) ? (int) ( $p['intervalo_qtd'] ?? 1 ) : 1,
+					'intervalo_unid' => 'custom' === ( $p['intervalo'] ?? '' ) ? ( $p['intervalo_unid'] ?? 'mes' ) : ( $p['intervalo'] ?? 'mes' ),
 					'reembolsavel' => ! empty( $p['reembolsavel'] ),
 					'origem'       => 'manual',
 				), $uid );
