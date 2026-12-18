@@ -233,7 +233,12 @@ class Carteiraok_Conta {
 				Carteiraok_Log::erro( 'Convite: ' . $ok->get_error_message() );
 			} else {
 				self::usar_convite( $convite, $carteira_convite );
-				Carteiraok_Carteira::criar_titular( $carteira_convite, $nome, 'pessoa' );
+				// Se o dono já cadastrou a pessoa em "De quem é" (mesmo nome ou primeiro nome), usa esse; senão cria.
+				$tit = Carteiraok_Rapido::titular_da_pessoa( $carteira_convite, $uid );
+				if ( ! $tit ) {
+					$tit = Carteiraok_Carteira::criar_titular( $carteira_convite, $nome, 'pessoa' );
+				}
+				Carteiraok_Rapido::ligar_titular( $carteira_convite, $uid, $tit );
 				Carteiraok_Log::info( 'Usuário ' . $uid . ' entrou na carteira ' . $carteira_convite . ' por convite.' );
 			}
 		} else {

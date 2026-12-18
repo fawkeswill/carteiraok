@@ -248,13 +248,48 @@ class Carteiraok_Rapido {
 	}
 
 	public static function titular_da_pessoa( $carteira_id, $user_id ) {
-		$u = get_userdata( $user_id );
-		foreach ( Carteiraok_Carteira::titulares( $carteira_id ) as $t ) {
-			if ( $u && 'pessoa' === $t->tipo && $t->nome === $u->display_name ) {
-				return (int) $t->id;
+		$u     = get_userdata( $user_id );
+		$lista = array_values( array_filter( Carteiraok_Carteira::titulares( $carteira_id ), function ( $t ) {
+			return 'pessoa' === $t->tipo;
+		} ) );
+		if ( ! $u || ! $lista ) {
+			return 0;
+		}
+		// 1º: a ligação gravada (Minha conta › "Nos lançamentos, você é", ou o convite).
+		$ligado = (int) get_user_meta( $user_id, self::META_TITULAR, true );
+		foreach ( $lista as $t ) {
+			if ( (int) $t->id === $ligado ) {
+				return $ligado;
 			}
 		}
-		return 0;
+		// 2º: nome igual ao da conta. 3º: só um com o mesmo primeiro nome ("Pamila" = "Pamila Alana ...").
+		$primeiro = function ( $n ) {
+			$p = preg_split( '/\s+/', trim( strtolower( remove_accents( (string) $n ) ) ) );
+			return (string) $p[0];
+		};
+		$achados = array();
+		foreach ( $lista as $t ) {
+			if ( $t->nome === $u->display_name ) {
+				return (int) $t->id;
+			}
+			if ( '' !== $primeiro( $u->display_name ) && $primeiro( $t->nome ) === $primeiro( $u->display_name ) ) {
+				$achados[] = (int) $t->id;
+			}
+		}
+		return 1 === count( $achados ) ? $achados[0] : 0;
+	}
+
+	const META_TITULAR = 'carteiraok_titular';
+
+	/** Liga a pessoa (usuário) ao nome dela em "De quem é". 0 desfaz. */
+	public static function ligar_titular( $carteira_id, $user_id, $titular_id ) {
+		$titular_id = (int) Carteiraok_Carteira::da_carteira( 'titulares', (int) $titular_id, $carteira_id );
+		if ( $titular_id ) {
+			update_user_meta( $user_id, self::META_TITULAR, $titular_id );
+		} else {
+			delete_user_meta( $user_id, self::META_TITULAR );
+		}
+		return $titular_id;
 	}
 
 	/** "✅ Saída R$ 120,00 · Posto · Combustível · Itaú · fatura de janeiro · Roni" */

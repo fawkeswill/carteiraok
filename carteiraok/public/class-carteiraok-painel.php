@@ -134,13 +134,7 @@ class Carteiraok_Painel {
 		$lista = Carteiraok_Carteira::titulares( $carteira_id );
 		if ( ! $atual ) {
 			// Sem escolha anterior: já vem marcada a pessoa que está lançando.
-			$eu = wp_get_current_user()->display_name;
-			foreach ( $lista as $t ) {
-				if ( 'pessoa' === $t->tipo && $t->nome === $eu ) {
-					$atual = (int) $t->id;
-					break;
-				}
-			}
+			$atual = Carteiraok_Rapido::titular_da_pessoa( $carteira_id, get_current_user_id() );
 		}
 		foreach ( $lista as $t ) {
 			$h .= '<option value="' . (int) $t->id . '"' . ( $t->reembolsa ? ' data-reembolsa="1"' : '' ) . selected( $atual, $t->id, false ) . '>' . esc_html( $t->nome ) . ( 'empresa' === $t->tipo ? ' (empresa)' : '' ) . '</option>';
@@ -2012,6 +2006,14 @@ class Carteiraok_Painel {
 		$h .= '<p><label>E-mail (para entrar)<br><input type="email" name="email" required value="' . esc_attr( $u->user_email ) . '"></label></p>';
 		$h .= '<p><label>WhatsApp com DDD<br><input type="tel" name="whatsapp" inputmode="tel" value="' . esc_attr( $eu ? (string) $eu->whatsapp : '' ) . '"></label></p>';
 		$h .= '<p class="cok-nota">É por este número que o robô do WhatsApp sabe que a mensagem é sua.' . ( $sou_dono ? ' Você é o dono da carteira.' : '' ) . '</p>';
+		$h .= '<p><label>Nos lançamentos, você é<br><select name="titular_eu"><option value="0">(ninguém escolhido)</option>';
+		$eu_tit = Carteiraok_Rapido::titular_da_pessoa( $cid, $uid );
+		foreach ( Carteiraok_Carteira::titulares( $cid ) as $t ) {
+			if ( 'pessoa' === $t->tipo ) {
+				$h .= '<option value="' . (int) $t->id . '"' . selected( $eu_tit, (int) $t->id, false ) . '>' . esc_html( $t->nome ) . '</option>';
+			}
+		}
+		$h .= '</select></label><br><span class="cok-nota">O que você lançar pelo celular, WhatsApp ou Claude já sai com esse nome em "De quem é", e o cartão é procurado primeiro entre os seus.</span></p>';
 		$h .= '<p><button class="cok-botao">Salvar</button></p></form>';
 
 		$h .= '<h3>Trocar a senha</h3>' . self::form_inicio( 'trocar_senha' );
@@ -2180,6 +2182,7 @@ class Carteiraok_Painel {
 			$h .= '<li>Toque em <strong>Adicionar novo campo › Texto</strong>. Na chave escreva <code>chave</code> e no valor cole a sua chave (a que começa com <code>cok_</code>).</li>';
 			$h .= '<li>Toque de novo em <strong>Adicionar novo campo › Texto</strong>. Na chave escreva <code>texto</code>. No valor, escreva <code>Compra R$</code> e, logo depois, toque nas variáveis que aparecem em cima do teclado: <strong>Valor</strong>, depois <strong>Comerciante</strong>, depois <strong>Cartão</strong> (se não aparecerem, toque em <strong>Entrada do Atalho</strong>).</li>';
 			$h .= '<li>Toque em <strong>OK</strong> (canto de cima). Pronto: na próxima compra aproximando o iPhone ou o relógio, ela aparece no Carteiraok como <strong>a confirmar</strong>.</li></ol>';
+			$h .= '<p class="cok-nota"><strong>Cartão certo:</strong> o iPhone não manda o final do cartão, só o nome dele na Carteira. O Carteiraok procura pelo banco entre os <em>seus</em> cartões (veja "Nos lançamentos, você é", lá em cima). Se você tem dois cartões do mesmo banco, faça <strong>uma automação para cada cartão</strong> (no passo 3, marque só aquele cartão) e, no campo <code>texto</code>, escreva no fim <code>final 1234</code> com os 4 últimos números dele.</p>';
 			$h .= '<p class="cok-nota">Opcional: para o iPhone mostrar o que foi anotado, adicione depois a ação <strong>Mostrar Notificação</strong> e escolha <strong>Conteúdo do URL</strong>.</p>';
 			$h .= '<details><summary>Banco que manda SMS de compra ou Pix</summary><ol>';
 			$h .= '<li>Atalhos › Automação › Nova Automação › <strong>Mensagem</strong>. Em <strong>Remetente</strong> escolha o número do banco (ou use "A mensagem contém" com <code>R$</code>). Marque <strong>Executar Imediatamente</strong> › Seguinte › Nova Automação em Branco.</li>';
@@ -2816,6 +2819,9 @@ class Carteiraok_Painel {
 					self::voltar_erro( 'conta', 'Não deu para salvar agora. Tente de novo.' );
 				}
 				Carteiraok_Carteira::definir_whatsapp( $cid, $uid, $fone );
+				if ( isset( $p['titular_eu'] ) ) {
+					Carteiraok_Rapido::ligar_titular( $cid, $uid, (int) $p['titular_eu'] );
+				}
 				self::voltar( array( 'aba' => 'conta', 'ok' => 'salvo' ) );
 				break;
 
