@@ -177,8 +177,8 @@ class Carteiraok_Captura {
 	}
 
 	/**
-	 * Cartão pelo nome do banco no aviso ("... Cartão: Itaú Uniclass Visa"): só cartões daquele banco e, se a pessoa
-	 * tiver algum, só os dela. Escolhe quando sobra um só; senão 0 (fica sem cartão, para escolher no painel).
+	 * Cartão pelo nome do banco no aviso ("... Cartão: Nubank"): só quando a carteira tem um único cartão daquele
+	 * banco. Senão 0 (fica sem cartão, para escolher no painel). $titular_id fica para quando houver mais pistas.
 	 */
 	public static function cartao_pelo_banco( $cid, $texto, $titular_id = 0 ) {
 		$cartoes = array_values( array_filter( Carteiraok_Carteira::meios( $cid ), function ( $m ) {
@@ -201,20 +201,8 @@ class Carteiraok_Captura {
 		$do_banco = array_values( array_filter( $cartoes, function ( $m ) use ( $banco ) {
 			return Carteiraok_Logos::banco( $m ) === $banco;
 		} ) );
-		if ( $titular_id ) {
-			$meus = array_values( array_filter( $do_banco, function ( $m ) use ( $titular_id ) {
-				return (int) $m->titular_id === (int) $titular_id;
-			} ) );
-			if ( $meus ) {
-				// Cartão da pessoa sem banco conhecido pode ser desse banco também: aí não dá para ter certeza.
-				foreach ( $cartoes as $m ) {
-					if ( (int) $m->titular_id === (int) $titular_id && '' === Carteiraok_Logos::banco( $m ) ) {
-						$meus[] = $m;
-					}
-				}
-				$do_banco = $meus;
-			}
-		}
+		// Os dois celulares têm todos os cartões do casal na Carteira: não dá para supor que quem pagou usou
+		// um cartão dele. Só escolhe quando o banco tem um único cartão na carteira.
 		return 1 === count( $do_banco ) ? (int) $do_banco[0]->id : 0;
 	}
 
@@ -289,8 +277,8 @@ class Carteiraok_Captura {
 			$l['meio_id'] = Carteiraok_Rapido::meio_pela_forma( $cid, $l['forma'] ?? '' );
 		}
 		if ( ! $meio_r && 'saida' === $l['tipo'] ) {
-			// Apple Pay não manda o final, só o nome do cartão na Carteira ("Itaú Visa"): acha pelo banco,
-			// entre os cartões de quem pagou. Ganha da IA, que não sabe de quem é o celular.
+			// Apple Pay não manda o final, só o nome do cartão na Carteira ("Nubank"): acha pelo banco quando
+			// só existe um cartão dele. Ganha da IA.
 			$pelo_banco = self::cartao_pelo_banco( $cid, $texto, $l['titular_id'] ? (int) $l['titular_id'] : $eu );
 			if ( $pelo_banco ) {
 				$l['meio_id'] = $pelo_banco;
