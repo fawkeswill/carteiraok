@@ -114,7 +114,37 @@ class Carteiraok_Captura {
 		}
 		set_transient( $conta, $n + 1, DAY_IN_SECONDS );
 		$r = self::processar( $cid, $uid, $texto, (string) ( $p['app_origem'] ?? '' ), (string) ( $p['data_hora'] ?? '' ) );
+		self::anotar_tentativa( $uid, $r, $texto );
 		return self::resposta( $r['situacao'], $r['mensagem'], 200, isset( $r['id'] ) ? array( 'id' => $r['id'] ) : array() );
+	}
+
+	/* ---------------- Últimas tentativas (para a pessoa ver em Minha conta) ---------------- */
+
+	/**
+	 * Guarda as 10 últimas tentativas por 3 dias: hora, resultado e o "formato" do texto, com letras trocadas por "a"
+	 * e números por "9" ("Compra R$ 99,99 Aaaaaa"). Mostra se as variáveis do Atalhos chegaram sem guardar o aviso.
+	 */
+	private static function anotar_tentativa( $uid, $r, $texto ) {
+		$lista   = get_transient( 'carteiraok_captura_diag_' . $uid );
+		$lista   = is_array( $lista ) ? $lista : array();
+		// Palavras do modelo ficam como estão ("Valor", "Comerciante", "Cartão" escritas = variável que não entrou).
+		$partes  = preg_split( '/(\b(?:Compra|Valor|Comerciante|Cart[aã]o|final|Amount|Merchant|Card)\b)/iu', mb_substr( $texto, 0, 120 ), -1, PREG_SPLIT_DELIM_CAPTURE );
+		$formato = '';
+		foreach ( $partes as $i => $pt ) {
+			$formato .= $i % 2 ? $pt : preg_replace( array( '/\p{Lu}/u', '/\p{Ll}/u', '/\d/' ), array( 'A', 'a', '9' ), $pt );
+		}
+		array_unshift( $lista, array(
+			'hora'     => Carteiraok_Util::agora(),
+			'situacao' => (string) $r['situacao'],
+			'mensagem' => mb_substr( (string) $r['mensagem'], 0, 200 ),
+			'formato'  => $formato,
+		) );
+		set_transient( 'carteiraok_captura_diag_' . $uid, array_slice( $lista, 0, 10 ), 3 * DAY_IN_SECONDS );
+	}
+
+	public static function tentativas( $uid ) {
+		$lista = get_transient( 'carteiraok_captura_diag_' . $uid );
+		return is_array( $lista ) ? $lista : array();
 	}
 
 	/* ---------------- Entender o aviso ---------------- */

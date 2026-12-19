@@ -2189,6 +2189,14 @@ class Carteiraok_Painel {
 			$h .= '<li>Faça os passos 4 a 7 acima. No campo <code>texto</code>, em vez de Valor/Comerciante/Cartão, escolha a variável <strong>Mensagem</strong> (o conteúdo do SMS).</li></ol></details>';
 			$h .= '<details><summary>Celular Android</summary><p class="cok-nota">No app MacroDroid: gatilho "Notificação recebida" do app do banco e a ação "Requisição HTTP" (POST, corpo JSON) com os campos <code>chave</code> e <code>texto</code> (o texto da notificação).</p></details>';
 			$h .= '</div>';
+			$tent = Carteiraok_Captura::tentativas( $uid );
+			if ( $tent ) {
+				$h .= '<details' . ( 'gravado' !== $tent[0]['situacao'] ? ' open' : '' ) . '><summary>Últimos avisos que chegaram do seu celular</summary><ul class="cok-nota">';
+				foreach ( $tent as $x ) {
+					$h .= '<li>' . esc_html( mysql2date( 'd/m H:i', $x['hora'] ) ) . ' · ' . esc_html( $x['mensagem'] ) . '<br><code>' . esc_html( $x['formato'] ) . '</code></li>';
+				}
+				$h .= '</ul><p class="cok-nota">A linha cinza mostra o formato do texto que o iPhone mandou (letras viram "a", números viram "9"). Se aparecerem as palavras "Valor", "Comerciante" ou "Cartão" escritas, o Atalhos mandou o nome da variável em vez do conteúdo: apague e escolha a variável azul em cima do teclado.</p></details>';
+			}
 			$h .= '<div class="cok-forms-linha">' . self::form_inicio( 'captura_chave' ) . '<button class="cok-botao cok-claro" data-confirma="A chave atual para de funcionar. Trocar?">Trocar a chave</button></form> ';
 			$h .= self::form_inicio( 'captura_desligar' ) . '<button class="cok-botao cok-claro" data-confirma="Desligar as compras do celular?">Desligar</button></form></div>';
 		} else {
