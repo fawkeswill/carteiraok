@@ -23,7 +23,8 @@ class Carteiraok_Captura {
 	const ROTA      = 'captura';
 	const META      = 'carteiraok_captura_chave';
 	const META_DATA = 'carteiraok_captura_desde';
-	const POR_DIA   = 100; // avisos por pessoa por dia (proteção contra automação em laço)
+	const POR_DIA   = 100;
+	const OPC_CARTOES = 'carteiraok_cartoes_iphone_'; // + carteira: nome do cartão na Carteira do iPhone => cartão cadastrado // avisos por pessoa por dia (proteção contra automação em laço)
 
 	public static function iniciar() {
 		add_action( 'rest_api_init', array( __CLASS__, 'rotas' ) );
@@ -113,7 +114,7 @@ class Carteiraok_Captura {
 			return self::resposta( 'limite', 'Limite de avisos de hoje atingido.', 429 );
 		}
 		set_transient( $conta, $n + 1, DAY_IN_SECONDS );
-		$r = self::processar( $cid, $uid, $texto, (string) ( $p['app_origem'] ?? '' ), (string) ( $p['data_hora'] ?? '' ) );
+		$r = self::processar( $cid, $uid, $texto, (string) ( $p['app_origem'] ?? '' ), (string) ( $p['data_hora'] ?? '' ), (string) ( $p['cartao'] ?? '' ) );
 		self::anotar_tentativa( $uid, $r, $texto );
 		return self::resposta( $r['situacao'], $r['mensagem'], 200, isset( $r['id'] ) ? array( 'id' => $r['id'] ) : array() );
 	}
@@ -206,6 +207,64 @@ class Carteiraok_Captura {
 		return 1 === count( $achados ) ? $achados[0] : 0;
 	}
 
+	/* ---------------- Nome do cartão na Carteira do iPhone ---------------- */
+
+	private static function chave_cartao( $nome ) {
+		return trim( preg_replace( '/[^a-z0-9]+/', ' ', strtolower( remove_accents( (string) $nome ) ) ) );
+	}
+
+	/** Nomes vistos: [ chave => [ nome, meio, visto ] ]. */
+	public static function cartoes_iphone( $cid ) {
+		$l = get_option( self::OPC_CARTOES . (int) $cid, array() );
+		return is_array( $l ) ? $l : array();
+	}
+
+	/** Cartão ligado a esse nome (anota o nome se é novo). 0 = ainda não ligado. */
+	public static function cartao_do_iphone( $cid, $nome ) {
+		$nome  = mb_substr( sanitize_text_field( $nome ), 0, 60 );
+		$chave = self::chave_cartao( $nome );
+		if ( '' === $chave ) {
+			return 0;
+		}
+		$lista = self::cartoes_iphone( $cid );
+		$meio  = isset( $lista[ $chave ] ) ? (int) $lista[ $chave ]['meio'] : 0;
+		if ( $meio && ! Carteiraok_Carteira::da_carteira( 'meios', $meio, $cid ) ) {
+			$meio = 0; // cartão apagado
+		}
+		if ( ! isset( $lista[ $chave ] ) && count( $lista ) >= 40 ) {
+			return 0;
+		}
+		$lista[ $chave ] = array( 'nome' => $nome, 'meio' => $meio, 'visto' => Carteiraok_Util::agora() );
+		update_option( self::OPC_CARTOES . (int) $cid, $lista, false );
+		return $meio ? $meio : self::cartao_pelo_banco( $cid, $nome );
+	}
+
+	/**
+	 * Liga (ou desliga, meio 0) um nome do iPhone a um cartão da carteira. Também põe o cartão nas compras do
+	 * celular ainda sem cartão que vieram com esse nome (guardado em `carteiraok_cap_nome_<id>` por 30 dias).
+	 */
+	public static function ligar_cartao_iphone( $cid, $chave, $meio_id ) {
+		$lista = self::cartoes_iphone( $cid );
+		if ( ! isset( $lista[ $chave ] ) ) {
+			return false;
+		}
+		$meio_id = (int) Carteiraok_Carteira::da_carteira( 'meios', (int) $meio_id, $cid );
+		$lista[ $chave ]['meio'] = $meio_id;
+		update_option( self::OPC_CARTOES . (int) $cid, $lista, false );
+		if ( $meio_id ) {
+			global $wpdb;
+			$t   = Carteiraok_DB::tabela( 'lancamentos' );
+			$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$t} WHERE carteira_id = %d AND origem = 'captura' AND meio_id IS NULL AND ( parcela IS NULL OR parcela <= 1 ) AND criado_em >= %s", $cid, gmdate( 'Y-m-d', strtotime( '-30 days' ) ) ) ); // phpcs:ignore
+			foreach ( $ids as $id ) {
+				if ( get_transient( 'carteiraok_cap_nome_' . (int) $id ) === $chave ) {
+					Carteiraok_Rapido::definir_meio( $cid, (int) $id, $meio_id );
+					delete_transient( 'carteiraok_cap_nome_' . (int) $id );
+				}
+			}
+		}
+		return true;
+	}
+
 	/**
 	 * Cartão pelo nome do banco no aviso ("... Cartão: Nubank"): só quando a carteira tem um único cartão daquele
 	 * banco. Senão 0 (fica sem cartão, para escolher no painel). $titular_id fica para quando houver mais pistas.
@@ -259,7 +318,7 @@ class Carteiraok_Captura {
 	 * Transforma o aviso em lançamento previsto. Devolve [ situacao, mensagem, id? ].
 	 * situacao: gravado | ja_existia | repetido | ignorado | erro.
 	 */
-	public static function processar( $cid, $uid, $texto, $app = '', $data_hora = '' ) {
+	public static function processar( $cid, $uid, $texto, $app = '', $data_hora = '', $cartao_iphone = '' ) {
 		$texto = mb_substr( $texto, 0, 800 );
 		$data  = self::data( $data_hora );
 		$app   = mb_substr( sanitize_text_field( $app ), 0, 40 );
@@ -273,6 +332,10 @@ class Carteiraok_Captura {
 
 		list( $valor_r, $final, $parc_r ) = self::regras( $texto );
 		$meio_r = self::meio_pelo_final( $cid, $final );
+		if ( ! $meio_r && '' !== trim( $cartao_iphone ) ) {
+			// Campo "cartao" do Atalhos (variável Cartão): o nome na Carteira do iPhone, ligado uma vez em Minha conta.
+			$meio_r = self::cartao_do_iphone( $cid, $cartao_iphone );
+		}
 
 		$frase = 'Aviso do banco' . ( $app ? ' (' . $app . ')' : '' ) . ' recebido no celular em ' . $data . ': "' . $texto . '". '
 			. 'É uma compra, pagamento, Pix enviado ou dinheiro recebido que JÁ aconteceu: lance com essa data. '
@@ -350,6 +413,9 @@ class Carteiraok_Captura {
 			return array( 'situacao' => 'erro', 'mensagem' => $ids->get_error_message() );
 		}
 		$id    = (int) $ids[0];
+		if ( ! $l['meio_id'] && '' !== self::chave_cartao( $cartao_iphone ) ) {
+			set_transient( 'carteiraok_cap_nome_' . $id, self::chave_cartao( $cartao_iphone ), 30 * DAY_IN_SECONDS );
+		}
 		$texto = self::descrever( $cid, $id, $l['parcelas'], $l['valor'] );
 		self::avisar_whatsapp( $cid, $uid, $id, $texto );
 		return array( 'situacao' => 'gravado', 'mensagem' => 'Anotado (a confirmar): ' . $texto, 'id' => $id );

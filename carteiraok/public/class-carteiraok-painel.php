@@ -2189,6 +2189,7 @@ class Carteiraok_Painel {
 			$h .= '<li>Faça os passos 4 a 7 acima. No campo <code>texto</code>, em vez de Valor/Comerciante/Cartão, escolha a variável <strong>Mensagem</strong> (o conteúdo do SMS).</li></ol></details>';
 			$h .= '<details><summary>Celular Android</summary><p class="cok-nota">No app MacroDroid: gatilho "Notificação recebida" do app do banco e a ação "Requisição HTTP" (POST, corpo JSON) com os campos <code>chave</code> e <code>texto</code> (o texto da notificação).</p></details>';
 			$h .= '</div>';
+			$h .= self::caixa_cartoes_iphone( Carteiraok_Carteira::da_pessoa( $uid ) );
 			$tent = Carteiraok_Captura::tentativas( $uid );
 			if ( $tent ) {
 				$h .= '<details' . ( 'gravado' !== $tent[0]['situacao'] ? ' open' : '' ) . '><summary>Últimos avisos que chegaram do seu celular</summary><ul class="cok-nota">';
@@ -2203,6 +2204,27 @@ class Carteiraok_Painel {
 			$h .= self::form_inicio( 'captura_chave' ) . '<p><button class="cok-botao">Ligar no meu celular</button></p></form>';
 		}
 		return $h;
+	}
+
+	/** Nomes de cartão que o iPhone mandou (campo "cartao" do Atalhos) e a qual cartão cadastrado cada um vai. */
+	private static function caixa_cartoes_iphone( $cid ) {
+		$lista = $cid ? Carteiraok_Captura::cartoes_iphone( $cid ) : array();
+		$h     = '<div class="cok-passos" id="cartoes-iphone"><p><strong>Cartão certo, com uma automação só:</strong> na ação <strong>Obter Conteúdo do URL</strong>, toque em <strong>Adicionar novo campo › Texto</strong>. Na chave escreva <code>cartao</code> e no valor escolha a variável azul <strong>Cartão</strong>. Depois da primeira compra com cada cartão, o nome dele aparece aqui: escolha uma vez qual é, e as próximas compras entram nele.</p>';
+		if ( ! $lista ) {
+			return $h . '<p class="cok-nota">Nenhum nome de cartão chegou ainda.</p></div>';
+		}
+		$cartoes = array_filter( Carteiraok_Carteira::meios( $cid ), function ( $m ) {
+			return 'cartao' === $m->tipo;
+		} );
+		$h .= self::form_inicio( 'captura_cartoes', 'cok-form' ) . '<table class="cok-tabela"><tr><th>No iPhone</th><th>É o cartão</th></tr>';
+		foreach ( $lista as $chave => $c ) {
+			$h .= '<tr><td>' . esc_html( $c['nome'] ) . '</td><td><select name="cartao_iphone[' . esc_attr( $chave ) . ']"><option value="0">Ainda não sei</option>';
+			foreach ( $cartoes as $m ) {
+				$h .= '<option value="' . (int) $m->id . '"' . selected( (int) $c['meio'], (int) $m->id, false ) . '>' . esc_html( self::nome_meio( $m ) ) . '</option>';
+			}
+			$h .= '</select></td></tr>';
+		}
+		return $h . '</table><p class="cok-nota">Ao salvar, as compras do celular dos últimos 30 dias que estavam sem cartão e vieram com esse nome também vão para o cartão escolhido.</p><p><button class="cok-botao">Salvar</button></p></form></div>';
 	}
 
 	/** Card de um banco, cartão ou dinheiro no Cadastros. Devolve o HTML; $saldo sai com o saldo (ou null). */
@@ -2855,6 +2877,13 @@ class Carteiraok_Painel {
 					set_transient( 'carteiraok_captura_nova_' . $uid, Carteiraok_Captura::nova_chave( $uid ), 10 * MINUTE_IN_SECONDS );
 				}
 				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'chave' ) ) . '#celular' );
+				exit;
+
+			case 'captura_cartoes':
+				foreach ( (array) ( $p['cartao_iphone'] ?? array() ) as $chave => $meio ) {
+					Carteiraok_Captura::ligar_cartao_iphone( $cid, sanitize_text_field( (string) $chave ), (int) $meio );
+				}
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'salvo' ) ) . '#cartoes-iphone' );
 				exit;
 
 			case 'lugar_salvar':
