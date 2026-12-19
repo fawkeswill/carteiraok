@@ -346,7 +346,8 @@ class Carteiraok_Captura {
 		if ( ! is_wp_error( $ia ) ) {
 			// Texto do modelo do Atalhos ("Compra R$ ..." da automação Transação) com valor: é compra com certeza,
 			// mesmo quando o iPhone não manda a loja (caso real da Pamila, 19/12: "Compra R$R$ 3,02").
-			$modelo = $valor_r && preg_match( '/^\s*Compra\b/iu', $texto );
+			// O campo "cartao" só vem da automação Transação (pagamento por aproximação): também é compra com certeza.
+			$modelo = $valor_r && ( preg_match( '/^\s*Compra\b/iu', $texto ) || '' !== self::chave_cartao( $cartao_iphone ) );
 			if ( ( ! $ia['entendi'] || 'lancar' !== $ia['intencao'] || ! $ia['lancamentos'] ) && $modelo ) {
 				$l = null; // cai nas regras, logo abaixo
 			} elseif ( ! $ia['entendi'] || 'lancar' !== $ia['intencao'] || ! $ia['lancamentos'] ) {
@@ -424,7 +425,7 @@ class Carteiraok_Captura {
 	/** Nome da loja pelas regras: o que vem depois de " em " / " no " / "Estabelecimento:" (sem a IA). */
 	private static function loja( $texto ) {
 		// Modelo do Atalhos: "Compra R$ 45,90 Posto Shell Itaú Visa" → o que vem depois do valor.
-		if ( preg_match( '/^\s*Compra\s*(?:(?:R\$|BRL)\s*)*[\d.,]+\s*(.*)$/isu', $texto, $m ) ) {
+		if ( preg_match( '/^\s*(?:Compra\s*)?(?:(?:R\$|BRL)\s*)+[\d.,]+\s*(.*)$/isu', $texto, $m ) || preg_match( '/^\s*Compra\s*[\d.,]+\s*(.*)$/isu', $texto, $m ) ) {
 			$resto = trim( preg_replace( '/\s*final\s*\d{4}\s*$/iu', '', $m[1] ) );
 			return '' !== $resto ? mb_substr( $resto, 0, 60 ) : 'Compra pelo celular';
 		}
