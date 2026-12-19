@@ -831,6 +831,37 @@ class Carteiraok_WhatsApp {
 			self::enviar_texto( $de, Carteiraok_Captura::botao( $cid, $acao, (int) $arg ) );
 			return;
 		}
+		if ( 'capcart' === $acao ) {
+			$l = Carteiraok_Lancamentos::um( $cid, (int) $arg );
+			if ( ! $l ) {
+				self::enviar_texto( $de, 'Esse lançamento não existe mais. Veja no painel: ' . Carteiraok_Painel::url() );
+				return;
+			}
+			$opcoes = array();
+			foreach ( Carteiraok_Captura::opcoes_cartao( $cid, $uid, (int) $l->meio_id ) as $mid => $o ) {
+				$opcoes[ 'capm:' . (int) $l->id . ':' . $mid ] = $o;
+			}
+			if ( ! $opcoes ) {
+				self::enviar_texto( $de, 'Não há outro cartão cadastrado. Edite no painel: ' . Carteiraok_Painel::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) );
+				return;
+			}
+			self::enviar_lista( $de, 'Em qual cartão foi ' . $l->descricao . ' (' . Carteiraok_Util::moeda( abs( (int) $l->valor_centavos ) ) . ')?', 'Escolher cartão', $opcoes );
+			return;
+		}
+		if ( 'capm' === $acao ) {
+			list( $lid, $meio ) = array_pad( explode( ':', $arg, 2 ), 2, '0' );
+			$r = Carteiraok_Captura::trocar_cartao( $cid, $uid, (int) $lid, (int) $meio );
+			if ( is_wp_error( $r ) ) {
+				self::enviar_texto( $de, $r->get_error_message() );
+				return;
+			}
+			if ( Carteiraok_Leitura::faixa_cartao( $cid, array( (int) $lid ) ) ) {
+				self::enviar_botoes( $de, $r, self::botoes_mes( self::guardar_mes( $cid, array( 'ids' => array( (int) $lid ) ) ) ) );
+				return;
+			}
+			self::enviar_texto( $de, $r );
+			return;
+		}
 		if ( 'mes' === $acao ) {
 			list( $n, $k ) = array_pad( explode( ':', $arg, 2 ), 2, '' );
 			self::mudar_mes( $de, $cid, max( -2, min( 2, (int) $n ) ), $k );

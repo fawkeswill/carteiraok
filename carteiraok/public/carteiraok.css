@@ -773,3 +773,6 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 .cok-subabas a.ativa { color: #fff; background: var(--cok-tinta); }
 .cok-js-abas .cok-parte[hidden] { display: none; }
 .cok-parte > h3:first-child { margin-top: .2rem; }
+/* Cartões do iPhone: uma coluna por pessoa (0.51.0) */
+.cok-tabela-rola { overflow-x: auto; }
+.cok-tabela-rola select { max-width: 11rem; }

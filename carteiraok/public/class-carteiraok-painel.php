@@ -2234,13 +2234,28 @@ class Carteiraok_Painel {
 			}
 			return $o;
 		};
-		$h .= self::form_inicio( 'captura_cartoes', 'cok-form' ) . '<table class="cok-tabela"><tr><th>Nome no iPhone</th><th>É o cartão</th><th>Tirar</th></tr>';
-		foreach ( $lista as $chave => $c ) {
-			$h .= '<tr><td>' . esc_html( $c['nome'] ) . '</td><td><select name="cartao_iphone[' . esc_attr( $chave ) . ']">' . $opcoes( $c['meio'] ) . '</select></td>'
-				. '<td><input type="checkbox" name="cartao_tirar[' . esc_attr( $chave ) . ']" value="1" aria-label="Tirar ' . esc_attr( $c['nome'] ) . '"></td></tr>';
+		// Uma coluna por pessoa: o mesmo nome pode ser um cartão em cada celular (dois "Itaú Personnalité MC Black").
+		$pessoas = array();
+		foreach ( $cid ? Carteiraok_Carteira::membros( $cid ) : array() as $mb ) {
+			$u = get_userdata( (int) $mb->user_id );
+			if ( $u ) {
+				$pessoas[ (int) $mb->user_id ] = strtok( $u->display_name, ' ' );
+			}
 		}
-		$h .= '<tr><td><input type="text" name="novo_nome" maxlength="60" placeholder="Incluir: ex. Nubank Mastercard Gold" style="width:100%"></td><td><select name="novo_meio">' . $opcoes( 0 ) . '</select></td><td></td></tr>';
-		return $h . '</table><p class="cok-nota">O nome pode ter diferença de espaço, maiúscula e acento ("NubankMastercard Gold" = "Nubank Mastercard Gold"). Ao salvar, as compras do celular dos últimos 30 dias que estavam sem cartão e vieram com esse nome também vão para o cartão escolhido.</p><p><button class="cok-botao">Salvar</button></p></form></div>';
+		$h .= self::form_inicio( 'captura_cartoes', 'cok-form' ) . '<div class="cok-tabela-rola"><table class="cok-tabela"><tr><th>Nome no iPhone</th>';
+		foreach ( $pessoas as $n ) {
+			$h .= '<th>No celular de ' . esc_html( $n ) . '</th>';
+		}
+		$h .= '<th>Tirar</th></tr>';
+		foreach ( $lista as $chave => $c ) {
+			$h .= '<tr><td>' . esc_html( $c['nome'] ) . '</td>';
+			foreach ( $pessoas as $puid => $n ) {
+				$h .= '<td><select name="cartao_iphone[' . esc_attr( $chave ) . '][' . $puid . ']" aria-label="' . esc_attr( $c['nome'] . ' no celular de ' . $n ) . '">' . $opcoes( Carteiraok_Captura::meio_do_nome( $c, $puid ) ) . '</select></td>';
+			}
+			$h .= '<td><input type="checkbox" name="cartao_tirar[' . esc_attr( $chave ) . ']" value="1" aria-label="Tirar ' . esc_attr( $c['nome'] ) . '"></td></tr>';
+		}
+		$h .= '<tr><td><input type="text" name="novo_nome" maxlength="60" placeholder="Incluir: ex. Nubank Mastercard Gold" style="width:100%"></td><td colspan="' . max( 1, count( $pessoas ) ) . '"><select name="novo_meio">' . $opcoes( 0 ) . '</select> <span class="cok-nota">(nos dois celulares; ajuste depois se for diferente)</span></td><td></td></tr></table></div>';
+		return $h . '<p class="cok-nota">Quando os dois celulares mostram o mesmo nome para cartões diferentes, escolha um cartão em cada coluna. O nome pode ter diferença de espaço, maiúscula e acento ("NubankMastercard Gold" = "Nubank Mastercard Gold"). Ao salvar, as compras do celular dos últimos 30 dias que estavam sem cartão e vieram com esse nome também vão para o cartão escolhido.</p><p><button class="cok-botao">Salvar</button></p></form></div>';
 	}
 
 
@@ -2899,8 +2914,21 @@ class Carteiraok_Painel {
 				exit;
 
 			case 'captura_cartoes':
-				foreach ( (array) ( $p['cartao_iphone'] ?? array() ) as $chave => $meio ) {
-					Carteiraok_Captura::ligar_cartao_iphone( $cid, sanitize_text_field( (string) $chave ), (int) $meio );
+				$membros_ids = array_map( function ( $mb ) {
+					return (int) $mb->user_id;
+				}, Carteiraok_Carteira::membros( $cid ) );
+				foreach ( (array) ( $p['cartao_iphone'] ?? array() ) as $chave => $por ) {
+					$chave = sanitize_text_field( (string) $chave );
+					$por   = is_array( $por ) ? array_map( 'intval', $por ) : array( 0 => (int) $por );
+					if ( 1 === count( array_unique( $por ) ) ) {
+						Carteiraok_Captura::ligar_cartao_iphone( $cid, $chave, (int) reset( $por ) ); // igual para todos
+						continue;
+					}
+					foreach ( $por as $puid => $meio ) {
+						if ( in_array( (int) $puid, $membros_ids, true ) ) {
+							Carteiraok_Captura::ligar_cartao_iphone( $cid, $chave, (int) $meio, (int) $puid );
+						}
+					}
 				}
 				foreach ( array_keys( (array) ( $p['cartao_tirar'] ?? array() ) ) as $chave ) {
 					Carteiraok_Captura::tirar_cartao_iphone( $cid, sanitize_text_field( (string) $chave ) );

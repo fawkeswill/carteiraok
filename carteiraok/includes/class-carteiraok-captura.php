@@ -220,22 +220,33 @@ class Carteiraok_Captura {
 		return is_array( $l ) ? $l : array();
 	}
 
+	/**
+	 * Cartão ligado ao nome para essa pessoa: `por[uid]` (cada celular pode ter o seu, como dois "Itaú
+	 * Personnalité MC Black", um de cada) > `meio` (o mesmo para todos). 0 = não ligado.
+	 */
+	public static function meio_do_nome( array $item, $uid ) {
+		if ( $uid && ! empty( $item['por'][ (int) $uid ] ) ) {
+			return (int) $item['por'][ (int) $uid ];
+		}
+		return (int) ( $item['meio'] ?? 0 );
+	}
+
 	/** Cartão ligado a esse nome (anota o nome se é novo). 0 = ainda não ligado. */
-	public static function cartao_do_iphone( $cid, $nome ) {
+	public static function cartao_do_iphone( $cid, $nome, $uid = 0 ) {
 		$nome  = mb_substr( sanitize_text_field( $nome ), 0, 60 );
 		$chave = self::chave_cartao( $nome );
 		if ( '' === $chave || preg_match( '/R\$|\d+[.,]\d{2}\b/u', $nome ) ) {
 			return 0; // vazio, ou veio o valor (a variável inteira "Entrada do Atalho" em vez de "Cartão")
 		}
 		$lista = self::cartoes_iphone( $cid );
-		$meio  = isset( $lista[ $chave ] ) ? (int) $lista[ $chave ]['meio'] : 0;
+		$meio  = isset( $lista[ $chave ] ) ? self::meio_do_nome( $lista[ $chave ], $uid ) : 0;
 		if ( $meio && ! Carteiraok_Carteira::da_carteira( 'meios', $meio, $cid ) ) {
 			$meio = 0; // cartão apagado
 		}
 		if ( ! isset( $lista[ $chave ] ) && count( $lista ) >= 40 ) {
 			return 0;
 		}
-		$lista[ $chave ] = array( 'nome' => $nome, 'meio' => $meio, 'visto' => Carteiraok_Util::agora() );
+		$lista[ $chave ] = array_merge( $lista[ $chave ] ?? array( 'meio' => 0 ), array( 'nome' => $nome, 'visto' => Carteiraok_Util::agora() ) );
 		update_option( self::OPC_CARTOES . (int) $cid, $lista, false );
 		return $meio ? $meio : self::cartao_pelo_banco( $cid, $nome );
 	}
@@ -265,18 +276,25 @@ class Carteiraok_Captura {
 	 * Liga (ou desliga, meio 0) um nome do iPhone a um cartão da carteira. Também põe o cartão nas compras do
 	 * celular ainda sem cartão que vieram com esse nome (guardado em `carteiraok_cap_nome_<id>` por 30 dias).
 	 */
-	public static function ligar_cartao_iphone( $cid, $chave, $meio_id ) {
+	public static function ligar_cartao_iphone( $cid, $chave, $meio_id, $uid = 0 ) {
 		$lista = self::cartoes_iphone( $cid );
 		if ( ! isset( $lista[ $chave ] ) ) {
 			return false;
 		}
 		$meio_id = (int) Carteiraok_Carteira::da_carteira( 'meios', (int) $meio_id, $cid );
-		$lista[ $chave ]['meio'] = $meio_id;
+		if ( $uid ) {
+			// Só no celular dessa pessoa.
+			$lista[ $chave ]['por']          = (array) ( $lista[ $chave ]['por'] ?? array() );
+			$lista[ $chave ]['por'][ $uid ] = $meio_id;
+		} else {
+			$lista[ $chave ]['meio'] = $meio_id;
+			unset( $lista[ $chave ]['por'] );
+		}
 		update_option( self::OPC_CARTOES . (int) $cid, $lista, false );
 		if ( $meio_id ) {
 			global $wpdb;
 			$t   = Carteiraok_DB::tabela( 'lancamentos' );
-			$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$t} WHERE carteira_id = %d AND origem = 'captura' AND meio_id IS NULL AND ( parcela IS NULL OR parcela <= 1 ) AND criado_em >= %s", $cid, gmdate( 'Y-m-d', strtotime( '-30 days' ) ) ) ); // phpcs:ignore
+			$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$t} WHERE carteira_id = %d AND origem = 'captura' AND meio_id IS NULL AND ( parcela IS NULL OR parcela <= 1 ) AND criado_em >= %s AND ( %d = 0 OR lancado_por = %d )", $cid, gmdate( 'Y-m-d', strtotime( '-30 days' ) ), (int) $uid, (int) $uid ) ); // phpcs:ignore
 			foreach ( $ids as $id ) {
 				if ( get_transient( 'carteiraok_cap_nome_' . (int) $id ) === $chave ) {
 					Carteiraok_Rapido::definir_meio( $cid, (int) $id, $meio_id );
@@ -361,7 +379,7 @@ class Carteiraok_Captura {
 		$meio_r = self::meio_pelo_final( $cid, $final );
 		if ( ! $meio_r && '' !== trim( $cartao_iphone ) ) {
 			// Campo "cartao" do Atalhos (variável Cartão): o nome na Carteira do iPhone, ligado uma vez em Minha conta.
-			$meio_r = self::cartao_do_iphone( $cid, $cartao_iphone );
+			$meio_r = self::cartao_do_iphone( $cid, $cartao_iphone, $uid );
 		}
 
 		$frase = 'Aviso do banco' . ( $app ? ' (' . $app . ')' : '' ) . ' recebido no celular em ' . $data . ': "' . $texto . '". '
@@ -441,7 +459,8 @@ class Carteiraok_Captura {
 			return array( 'situacao' => 'erro', 'mensagem' => $ids->get_error_message() );
 		}
 		$id    = (int) $ids[0];
-		if ( ! $l['meio_id'] && '' !== self::chave_cartao( $cartao_iphone ) ) {
+		if ( '' !== self::chave_cartao( $cartao_iphone ) ) {
+			// Guarda o nome do cartão desta compra: se ficou sem cartão, ou a pessoa trocar pelo WhatsApp, o sistema aprende.
 			set_transient( 'carteiraok_cap_nome_' . $id, self::chave_cartao( $cartao_iphone ), 30 * DAY_IN_SECONDS );
 		}
 		$texto = self::descrever( $cid, $id, $l['parcelas'], $l['valor'] );
@@ -503,8 +522,10 @@ class Carteiraok_Captura {
 			if ( strtotime( Carteiraok_Util::agora() ) - strtotime( $m->wa_ultima ) > 23 * HOUR_IN_SECONDS ) {
 				return; // fora da janela: fica previsto no painel e a fatura confirma depois
 			}
-			$r = Carteiraok_WhatsApp::enviar_botoes( Carteiraok_WhatsApp::destino( $m ), "📲 *Anotei pelo celular* (a confirmar):\n" . $texto, array(
+			$editar = Carteiraok_Painel::url( array( 'aba' => 'editar', 'id' => (int) $id ) );
+			$r = Carteiraok_WhatsApp::enviar_botoes( Carteiraok_WhatsApp::destino( $m ), "📲 *Anotei pelo celular* (a confirmar):\n" . $texto . "\n\nEditar: " . $editar, array(
 				'capok:' . (int) $id => 'Confirmar',
+				'capcart:' . (int) $id => 'Trocar cartão',
 				'capno:' . (int) $id => 'Não é meu',
 			) );
 			if ( is_wp_error( $r ) ) {
@@ -512,6 +533,47 @@ class Carteiraok_Captura {
 			}
 			return;
 		}
+	}
+
+	/** Cartões para a lista "Trocar cartão": os de quem comprou primeiro, até 10. [ meio_id => [título, descrição] ] */
+	public static function opcoes_cartao( $cid, $uid, $atual ) {
+		$eu      = Carteiraok_Rapido::titular_da_pessoa( $cid, $uid );
+		$cartoes = array_filter( Carteiraok_Carteira::meios( $cid ), function ( $m ) use ( $atual ) {
+			return 'cartao' === $m->tipo && (int) $m->id !== (int) $atual;
+		} );
+		usort( $cartoes, function ( $a, $b ) use ( $eu ) {
+			return ( (int) $b->titular_id === $eu ) <=> ( (int) $a->titular_id === $eu );
+		} );
+		$op = array();
+		foreach ( array_slice( $cartoes, 0, 10 ) as $m ) {
+			$op[ (int) $m->id ] = array( $m->apelido . ( $m->final4 ? ' •' . $m->final4 : '' ), (int) $m->titular_id === $eu ? 'seu' : '' );
+		}
+		return $op;
+	}
+
+	/**
+	 * Troca o cartão de uma compra do celular (botão do WhatsApp) e aprende: se a compra veio com o nome do
+	 * cartão do iPhone, esse nome passa a ser esse cartão NO CELULAR DE QUEM COMPROU (o outro não muda).
+	 */
+	public static function trocar_cartao( $cid, $uid, $id, $meio_id ) {
+		$r = Carteiraok_Rapido::definir_meio( $cid, (int) $id, (int) $meio_id );
+		if ( is_wp_error( $r ) ) {
+			return $r;
+		}
+		$l = Carteiraok_Lancamentos::um( $cid, (int) $id );
+		if ( $l && 'previsto' === $l->status && 'captura' === $l->origem ) {
+			Carteiraok_Lancamentos::confirmar( $cid, (int) $id ); // escolher o cartão já confirma a compra
+			$r = '✅ Confirmado: ' . preg_replace( '/^\s*✅\s*/u', '', $r );
+		}
+		$chave = get_transient( 'carteiraok_cap_nome_' . (int) $id );
+		if ( $chave && $l && 'captura' === $l->origem ) {
+			$dono = (int) $l->lancado_por ? (int) $l->lancado_por : (int) $uid;
+			if ( self::ligar_cartao_iphone( $cid, $chave, (int) $meio_id, $dono ) ) {
+				$lista = self::cartoes_iphone( $cid );
+				$r    .= "\n\n📌 Aprendi: no seu celular, \"" . ( $lista[ $chave ]['nome'] ?? '' ) . '" é este cartão.';
+			}
+		}
+		return $r;
 	}
 
 	/** Botões do WhatsApp. Devolve o texto da resposta. */
