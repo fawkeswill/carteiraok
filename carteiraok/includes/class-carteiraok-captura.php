@@ -210,7 +210,8 @@ class Carteiraok_Captura {
 	/* ---------------- Nome do cartão na Carteira do iPhone ---------------- */
 
 	private static function chave_cartao( $nome ) {
-		return trim( preg_replace( '/[^a-z0-9]+/', ' ', strtolower( remove_accents( (string) $nome ) ) ) );
+		// Sem espaços: "NubankMastercard Gold" e "Nubank Mastercard Gold" são o mesmo cartão.
+		return preg_replace( '/[^a-z0-9]+/', '', strtolower( remove_accents( (string) $nome ) ) );
 	}
 
 	/** Nomes vistos: [ chave => [ nome, meio, visto ] ]. */
