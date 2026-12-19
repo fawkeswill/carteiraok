@@ -3,6 +3,7 @@
 Controle financeiro do dono de pequeno negócio: o bolso dele e o caixa das empresas, sem misturar.
 
 ## Versões
+- **0.49.0 (19/12/2026)** – **Minha conta em abas.** A página ficou comprida (dados, senha, celular, avisos, Claude, localização, excluir) e agora tem abas em pílula no topo: **Meus dados** (nome, e-mail, WhatsApp, "você é", senha), **Celular** (compras do celular, cartões do iPhone, últimos avisos), **Avisos** (aviso do dia e resumo da semana), **Claude e lugares** (conector, localização, lugares indicados) e **Baixar ou excluir**. O endereço guarda a aba (`#parte-celular`), e depois de salvar volta para a mesma aba. Sem JavaScript aparece tudo, como antes.
 - **0.48.3 (19/12/2026)** – Nome do cartão do iPhone comparado sem espaços nem acentos ("NubankMastercard Gold" = "Nubank Mastercard Gold"). Os 4 cartões da Pamila foram ligados na lista de Minha conta a pedido do dono (Bradesco Credito Signature → •3226, Itaú Personnalité MC Black → •9365, Itau Uniclass VS Signature → •0740, NubankMastercard Gold → •3913).
 - **0.48.2 (19/12/2026)** – Aviso com valor e com o campo `cartao` (só vem da automação de pagamento por aproximação) é compra com certeza, mesmo sem a palavra "Compra" e sem a loja: entra como "Compra pelo celular" a confirmar. Caso real: o celular da Pamila mandou só "R$ 3,00" + "Itaú Personnalité MC Black" e foi descartado.
 - **0.48.1 (19/12/2026)** – Campo `cartao` que chega com o valor (a variável inteira "Entrada do Atalho" em vez de "Cartão") é ignorado, para não encher a lista de nomes de cartão com valores.

@@ -1853,3 +1853,40 @@ document.addEventListener( 'change', function ( ev ) {
 	emp.addEventListener( 'change', conta );
 	conta();
 } )();
+
+/* Minha conta em abas (0.49.0). O endereço guarda a parte (#parte-celular); um link para algo de dentro
+   (#celular, #cartoes-iphone, #localizacao, #claude...) abre a parte que o contém. */
+( function () {
+	var nav = document.querySelector( '.cok-subabas' );
+	if ( ! nav ) {
+		return;
+	}
+	var partes = Array.prototype.slice.call( document.querySelectorAll( '.cok-parte' ) );
+	var links  = Array.prototype.slice.call( nav.querySelectorAll( 'a[data-parte]' ) );
+	document.documentElement.classList.add( 'cok-js-abas' );
+	function mostrar( p ) {
+		partes.forEach( function ( s ) { s.hidden = s.getAttribute( 'data-parte' ) !== p; } );
+		links.forEach( function ( a ) {
+			var at = a.getAttribute( 'data-parte' ) === p;
+			a.classList.toggle( 'ativa', at );
+			if ( at && a.scrollIntoView ) { a.scrollIntoView( { block: 'nearest', inline: 'center' } ); }
+		} );
+	}
+	function daHash() {
+		var id = decodeURIComponent( ( location.hash || '' ).slice( 1 ) );
+		var el = id ? document.getElementById( id ) : null;
+		var sec = el ? ( el.classList.contains( 'cok-parte' ) ? el : el.closest( '.cok-parte' ) ) : null;
+		mostrar( sec ? sec.getAttribute( 'data-parte' ) : partes[0].getAttribute( 'data-parte' ) );
+		if ( el && sec && el !== sec ) { setTimeout( function () { el.scrollIntoView( { block: 'start' } ); }, 0 ); }
+		else { window.scrollTo( 0, 0 ); }
+	}
+	links.forEach( function ( a ) {
+		a.addEventListener( 'click', function ( e ) {
+			e.preventDefault();
+			mostrar( a.getAttribute( 'data-parte' ) );
+			if ( history.replaceState ) { history.replaceState( null, '', '#parte-' + a.getAttribute( 'data-parte' ) ); }
+		} );
+	} );
+	window.addEventListener( 'hashchange', daHash );
+	daHash();
+} )();

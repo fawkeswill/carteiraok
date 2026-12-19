@@ -765,3 +765,11 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 .cok-emp-conta span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem .8rem; }
 .cok-emp-conta strong { color: var(--cok-tinta); }
 .cok-emp-atencao strong { color: var(--cok-vermelho); }
+
+/* Minha conta em abas (0.49.0): sem JS tudo aparece; com JS, uma parte por vez. */
+.cok-subabas { display: flex; gap: .35rem; overflow-x: auto; margin: 0 0 1.2rem; padding: .1rem 0 .3rem; scrollbar-width: none; position: sticky; top: 0; z-index: 3; background: #f4f6fa; }
+.cok-subabas::-webkit-scrollbar { display: none; }
+.cok-subabas a { flex: 0 0 auto; white-space: nowrap; padding: .45rem .95rem; text-decoration: none; color: var(--cok-suave); background: #fff; border-radius: 999px; font-weight: 500; font-size: .92rem; }
+.cok-subabas a.ativa { color: #fff; background: var(--cok-tinta); }
+.cok-js-abas .cok-parte[hidden] { display: none; }
+.cok-parte > h3:first-child { margin-top: .2rem; }

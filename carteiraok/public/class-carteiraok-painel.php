@@ -2001,7 +2001,17 @@ class Carteiraok_Painel {
 			}
 		}
 		$sou_dono = $eu && 'dono' === $eu->papel;
-		$h  = '<h3>Seus dados</h3>' . self::form_inicio( 'salvar_conta' );
+		// Abas internas: sem JS aparece tudo, uma seção embaixo da outra; com JS, uma por vez (link #parte-...).
+		$partes = array( 'dados' => 'Meus dados', 'celular' => 'Celular', 'avisos' => 'Avisos', 'claude' => 'Claude e lugares', 'privacidade' => 'Baixar ou excluir' );
+		if ( ! $eu ) {
+			unset( $partes['avisos'] );
+		}
+		$h = '<nav class="cok-subabas" aria-label="Partes de Minha conta">';
+		foreach ( $partes as $k => $n ) {
+			$h .= '<a href="#parte-' . $k . '" data-parte="' . $k . '">' . esc_html( $n ) . '</a>';
+		}
+		$h .= '</nav><section class="cok-parte" id="parte-dados" data-parte="dados">';
+		$h .= '<h3>Seus dados</h3>' . self::form_inicio( 'salvar_conta' );
 		$h .= '<p><label>Nome<br><input type="text" name="nome" required value="' . esc_attr( $u->display_name ) . '"></label></p>';
 		$h .= '<p><label>E-mail (para entrar)<br><input type="email" name="email" required value="' . esc_attr( $u->user_email ) . '"></label></p>';
 		$h .= '<p><label>WhatsApp com DDD<br><input type="tel" name="whatsapp" inputmode="tel" value="' . esc_attr( $eu ? (string) $eu->whatsapp : '' ) . '"></label></p>';
@@ -2020,9 +2030,11 @@ class Carteiraok_Painel {
 		$h .= '<p><label>Senha atual<br><input type="password" name="atual" required autocomplete="current-password"></label></p>';
 		$h .= '<p><label>Nova senha (8 ou mais caracteres)<br><input type="password" name="nova" required minlength="8" autocomplete="new-password"></label></p>';
 		$h .= '<p><label>Repita a nova senha<br><input type="password" name="nova2" required minlength="8" autocomplete="new-password"></label></p>';
-		$h .= '<p><button class="cok-botao">Trocar a senha</button></p></form>';
+		$h .= '<p><button class="cok-botao">Trocar a senha</button></p></form></section>';
 
+		$h .= '<section class="cok-parte" id="parte-celular" data-parte="celular">' . self::caixa_captura( $uid ) . '</section>';
 		if ( $eu ) {
+			$h  .= '<section class="cok-parte" id="parte-avisos" data-parte="avisos">';
 			$pf  = Carteiraok_Avisos::prefs( $eu );
 			$h  .= '<h3>Aviso do dia</h3><p class="cok-nota">Todo dia, só quando há algo: contas que vencem hoje, amanhã e daqui a 3 dias, fatura que fecha ou vence, e no dia 1º como o mês fechou. Pelo WhatsApp, mandar "bom dia" ao robô traz a mesma agenda na hora.</p>';
 			$h  .= self::form_inicio( 'salvar_avisos' ) . '<p><label><input type="checkbox" name="avisos" value="1"' . checked( $pf['ligado'], true, false ) . '> Quero receber o aviso do dia</label></p><p><label>Por onde <select name="avisos_canal">';
@@ -2035,19 +2047,18 @@ class Carteiraok_Painel {
 			}
 			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' );
 			$h .= '<p><label><input type="checkbox" name="semana" value="1"' . checked( Carteiraok_Avisos::quer_semana( $uid ), true, false ) . '> Quero o resumo da semana no domingo às 18h</label><br><span class="cok-nota">Quanto gastou, comparação com a semana anterior, onde mais gastou e o que vence na semana seguinte. Vai pelo WhatsApp se você falou com o robô nas últimas 23 horas; senão, por e-mail.</span></p>';
-			$h .= '<p><button class="cok-botao">Salvar</button></p></form>';
+			$h .= '<p><button class="cok-botao">Salvar</button></p></form></section>';
 		}
-		$h .= self::caixa_claude( $uid );
-		$h .= self::caixa_localizacao( $uid, Carteiraok_Carteira::da_pessoa( $uid ) );
-		$h .= self::caixa_captura( $uid );
-		$h .= '<h3>Baixar ou excluir</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
+		$h .= '<section class="cok-parte" id="parte-claude" data-parte="claude">' . self::caixa_claude( $uid );
+		$h .= self::caixa_localizacao( $uid, Carteiraok_Carteira::da_pessoa( $uid ) ) . '</section>';
+		$h .= '<section class="cok-parte" id="parte-privacidade" data-parte="privacidade"><h3>Baixar ou excluir</h3><p><a class="cok-botao cok-claro" href="' . esc_url( Carteiraok_Privacidade::url_baixar() ) . '">Baixar meus lançamentos (planilha)</a></p>';
 		$h .= '<details class="cok-perigo"><summary>Excluir minha conta</summary>';
 		$h .= '<p class="cok-nota">' . ( $sou_dono
 			? 'Você é o dono: a carteira inteira será apagada (lançamentos, cartões, grupos, fixas) e também a conta de quem participa dela. Não dá para desfazer. Baixe a planilha antes.'
 			: 'Você sai da carteira e sua conta é apagada. Os lançamentos continuam com o dono da carteira.' ) . '</p>';
 		$h .= self::form_inicio( 'excluir_conta' ) . '<p><label>Sua senha<br><input type="password" name="senha" required autocomplete="current-password"></label></p>';
 		$h .= '<p><label>Digite EXCLUIR para confirmar<br><input type="text" name="confirma" required autocomplete="off"></label></p>';
-		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details>';
+		$h .= '<p><button class="cok-botao cok-vermelho" data-confirma="Excluir a conta de vez?">Excluir minha conta</button></p></form></details></section>';
 		return $h;
 	}
 
@@ -2816,7 +2827,8 @@ class Carteiraok_Painel {
 					'avisos_hora'  => max( 5, min( 12, (int) ( $p['avisos_hora'] ?? 8 ) ) ),
 				), array( 'carteira_id' => $cid, 'user_id' => $uid ) );
 				update_user_meta( $uid, Carteiraok_Avisos::META_SEMANA, ! empty( $p['semana'] ) ? '1' : '0' );
-				self::voltar( array( 'aba' => 'conta', 'ok' => 'salvo' ) );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'salvo' ) ) . '#parte-avisos' );
+				exit;
 				break;
 
 			case 'salvar_conta':
@@ -2869,7 +2881,8 @@ class Carteiraok_Painel {
 				}
 				wp_set_password( $nova, $uid );
 				wp_set_auth_cookie( $uid, true, is_ssl() );
-				self::voltar( array( 'aba' => 'conta', 'ok' => 'senha' ) );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'senha' ) ) . '#parte-dados' );
+				exit;
 				break;
 
 			case 'captura_chave':
