@@ -310,8 +310,13 @@ class Carteiraok_Captura {
 			"SELECT id FROM {$t} WHERE carteira_id = %d AND tipo = %s AND data BETWEEN %s AND %s
 			   AND ( valor_centavos = %d OR ( parcela = 1 AND ABS( valor_centavos - %d ) <= 2 ) )
 			   AND ( meio_id IS NULL OR %d = 0 OR meio_id = %d )
+			   AND NOT ( origem = 'captura' AND criado_em < %s )
 			 ORDER BY ABS( DATEDIFF( data, %s ) ), id LIMIT 1",
-			$cid, $tipo, $de, $ate, (int) $valor, $par, (int) $meio_id, (int) $meio_id, $data
+			$cid, $tipo, $de, $ate, (int) $valor, $par, (int) $meio_id, (int) $meio_id,
+			// Outra compra do celular só é a mesma se chegou há até 10 min (Apple Pay + SMS do mesmo pagamento);
+			// dois cafés de R$ 5 no mesmo cartão em horas diferentes são duas compras.
+			wp_date( 'Y-m-d H:i:s', time() - 10 * MINUTE_IN_SECONDS, Carteiraok_Util::fuso() ),
+			$data
 		) );
 	}
 
@@ -477,10 +482,13 @@ class Carteiraok_Captura {
 			if ( strtotime( Carteiraok_Util::agora() ) - strtotime( $m->wa_ultima ) > 23 * HOUR_IN_SECONDS ) {
 				return; // fora da janela: fica previsto no painel e a fatura confirma depois
 			}
-			Carteiraok_WhatsApp::enviar_botoes( $m->whatsapp, "📲 *Anotei pelo celular* (a confirmar):\n" . $texto, array(
+			$r = Carteiraok_WhatsApp::enviar_botoes( Carteiraok_WhatsApp::destino( $m ), "📲 *Anotei pelo celular* (a confirmar):\n" . $texto, array(
 				'capok:' . (int) $id => 'Confirmar',
 				'capno:' . (int) $id => 'Não é meu',
 			) );
+			if ( is_wp_error( $r ) ) {
+				Carteiraok_Log::erro( 'Captura: WhatsApp não enviado ao usuário ' . (int) $uid . ': ' . $r->get_error_message() );
+			}
 			return;
 		}
 	}

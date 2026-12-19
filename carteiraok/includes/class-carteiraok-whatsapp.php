@@ -71,6 +71,21 @@ class Carteiraok_WhatsApp {
 		return new WP_Error( 'wa_api', mb_substr( sanitize_text_field( $msg ), 0, 200 ) );
 	}
 
+	const META_ID = 'carteiraok_wa_id';
+
+	/**
+	 * Para onde mandar a um membro: o número de onde ele escreveu por último (o que a Meta conhece); senão o
+	 * cadastrado, com 55 na frente quando veio só com DDD (10 ou 11 dígitos).
+	 */
+	public static function destino( $membro ) {
+		$id = (string) get_user_meta( (int) $membro->user_id, self::META_ID, true );
+		if ( '' !== $id ) {
+			return $id;
+		}
+		$d = preg_replace( '/\D/', '', (string) $membro->whatsapp );
+		return ( 10 === strlen( $d ) || 11 === strlen( $d ) ) ? '55' . $d : $d;
+	}
+
 	public static function enviar_texto( $para, $texto ) {
 		$r = self::chamar( 'POST', rawurlencode( Carteiraok_Util::config( 'whatsapp_phone_id' ) ) . '/messages', array(
 			'messaging_product' => 'whatsapp',
@@ -272,6 +287,8 @@ class Carteiraok_WhatsApp {
 		// Guarda quando a pessoa falou por último: nas 24 h seguintes o aviso do dia sai de graça.
 		global $wpdb;
 		$wpdb->update( Carteiraok_DB::tabela( 'membros' ), array( 'wa_ultima' => Carteiraok_Util::agora() ), array( 'id' => (int) $membro->id ) );
+		// O número exato que a Meta usa para essa pessoa (com 55, e às vezes sem o 9): é para ele que mandamos depois.
+		update_user_meta( $uid, self::META_ID, preg_replace( '/\D/', '', (string) $de ) );
 
 		if ( 'interactive' === $tipo || 'button' === $tipo ) {
 			$id = (string) ( $m['interactive']['button_reply']['id'] ?? ( $m['interactive']['list_reply']['id'] ?? ( $m['button']['payload'] ?? '' ) ) );

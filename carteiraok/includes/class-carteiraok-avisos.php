@@ -282,12 +282,12 @@ class Carteiraok_Avisos {
 		if ( 'whatsapp' === $p['canal'] && $m->whatsapp && Carteiraok_WhatsApp::ligado() ) {
 			$janela = ! empty( $m->wa_ultima ) && strtotime( $m->wa_ultima ) > strtotime( Carteiraok_Util::agora() ) - 23 * HOUR_IN_SECONDS;
 			if ( $janela ) {
-				$r = self::enviar_agenda_whatsapp( $m->whatsapp, $cid, $nome );
+				$r = self::enviar_agenda_whatsapp( Carteiraok_WhatsApp::destino( $m ), $cid, $nome );
 				if ( ! is_wp_error( $r ) ) {
 					return 'whatsapp';
 				}
 			} else {
-				$r = Carteiraok_WhatsApp::enviar_modelo( $m->whatsapp, (string) Carteiraok_Util::config( 'whatsapp_modelo_agenda' ), array( $nome, self::curto( $a ) ), 'agenda' );
+				$r = Carteiraok_WhatsApp::enviar_modelo( Carteiraok_WhatsApp::destino( $m ), (string) Carteiraok_Util::config( 'whatsapp_modelo_agenda' ), array( $nome, self::curto( $a ) ), 'agenda' );
 				if ( ! is_wp_error( $r ) ) {
 					return 'whatsapp_modelo';
 				}
@@ -492,7 +492,7 @@ class Carteiraok_Avisos {
 		$janela = $m->whatsapp && ! empty( $m->wa_ultima ) && Carteiraok_WhatsApp::ligado()
 			&& strtotime( $m->wa_ultima ) > strtotime( Carteiraok_Util::agora() ) - 23 * HOUR_IN_SECONDS;
 		if ( $janela ) {
-			$r = Carteiraok_WhatsApp::enviar_texto( $m->whatsapp, $texto );
+			$r = Carteiraok_WhatsApp::enviar_texto( Carteiraok_WhatsApp::destino( $m ), $texto );
 			if ( ! is_wp_error( $r ) ) {
 				return 'whatsapp';
 			}

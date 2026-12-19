@@ -187,7 +187,7 @@ class Carteiraok_Pendencias {
 		}
 		foreach ( Carteiraok_Carteira::membros( $cid ) as $m ) {
 			if ( (int) $m->user_id === (int) $uid && $m->whatsapp && $m->wa_ultima && strtotime( Carteiraok_Util::agora() ) - strtotime( $m->wa_ultima ) <= 23 * HOUR_IN_SECONDS ) {
-				return $m->whatsapp;
+				return Carteiraok_WhatsApp::destino( $m );
 			}
 		}
 		return '';
