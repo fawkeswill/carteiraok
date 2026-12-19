@@ -223,8 +223,8 @@ class Carteiraok_Captura {
 	public static function cartao_do_iphone( $cid, $nome ) {
 		$nome  = mb_substr( sanitize_text_field( $nome ), 0, 60 );
 		$chave = self::chave_cartao( $nome );
-		if ( '' === $chave ) {
-			return 0;
+		if ( '' === $chave || preg_match( '/R\$|\d+[.,]\d{2}\b/u', $nome ) ) {
+			return 0; // vazio, ou veio o valor (a variável inteira "Entrada do Atalho" em vez de "Cartão")
 		}
 		$lista = self::cartoes_iphone( $cid );
 		$meio  = isset( $lista[ $chave ] ) ? (int) $lista[ $chave ]['meio'] : 0;
