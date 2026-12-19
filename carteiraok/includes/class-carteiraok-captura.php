@@ -240,6 +240,27 @@ class Carteiraok_Captura {
 		return $meio ? $meio : self::cartao_pelo_banco( $cid, $nome );
 	}
 
+	/** Inclui à mão um nome de cartão do iPhone (ou muda o cartão dele, se já existe). */
+	public static function incluir_cartao_iphone( $cid, $nome, $meio_id ) {
+		$nome  = mb_substr( sanitize_text_field( $nome ), 0, 60 );
+		$chave = self::chave_cartao( $nome );
+		$lista = self::cartoes_iphone( $cid );
+		if ( '' === $chave || ( ! isset( $lista[ $chave ] ) && count( $lista ) >= 40 ) ) {
+			return false;
+		}
+		if ( ! isset( $lista[ $chave ] ) ) {
+			$lista[ $chave ] = array( 'nome' => $nome, 'meio' => 0, 'visto' => '' );
+			update_option( self::OPC_CARTOES . (int) $cid, $lista, false );
+		}
+		return self::ligar_cartao_iphone( $cid, $chave, $meio_id );
+	}
+
+	public static function tirar_cartao_iphone( $cid, $chave ) {
+		$lista = self::cartoes_iphone( $cid );
+		unset( $lista[ $chave ] );
+		update_option( self::OPC_CARTOES . (int) $cid, $lista, false );
+	}
+
 	/**
 	 * Liga (ou desliga, meio 0) um nome do iPhone a um cartão da carteira. Também põe o cartão nas compras do
 	 * celular ainda sem cartão que vieram com esse nome (guardado em `carteiraok_cap_nome_<id>` por 30 dias).
