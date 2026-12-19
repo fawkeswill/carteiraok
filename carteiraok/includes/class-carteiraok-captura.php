@@ -281,7 +281,12 @@ class Carteiraok_Captura {
 		$ia = Carteiraok_Rapido::interpretar( $cid, $uid, $frase );
 		$l  = null;
 		if ( ! is_wp_error( $ia ) ) {
-			if ( ! $ia['entendi'] || 'lancar' !== $ia['intencao'] || ! $ia['lancamentos'] ) {
+			// Texto do modelo do Atalhos ("Compra R$ ..." da automação Transação) com valor: é compra com certeza,
+			// mesmo quando o iPhone não manda a loja (caso real da Pamila, 19/12: "Compra R$R$ 3,02").
+			$modelo = $valor_r && preg_match( '/^\s*Compra\b/iu', $texto );
+			if ( ( ! $ia['entendi'] || 'lancar' !== $ia['intencao'] || ! $ia['lancamentos'] ) && $modelo ) {
+				$l = null; // cai nas regras, logo abaixo
+			} elseif ( ! $ia['entendi'] || 'lancar' !== $ia['intencao'] || ! $ia['lancamentos'] ) {
 				// A IA leu e disse que não é dinheiro mexendo (propaganda de limite, código, fatura fechada): ignora,
 				// mesmo com "R$" no texto. As regras sozinhas só valem quando a IA não respondeu.
 				return array( 'situacao' => 'ignorado', 'mensagem' => 'Não é uma compra nem um Pix: nada foi lançado.' );
@@ -352,6 +357,11 @@ class Carteiraok_Captura {
 
 	/** Nome da loja pelas regras: o que vem depois de " em " / " no " / "Estabelecimento:" (sem a IA). */
 	private static function loja( $texto ) {
+		// Modelo do Atalhos: "Compra R$ 45,90 Posto Shell Itaú Visa" → o que vem depois do valor.
+		if ( preg_match( '/^\s*Compra\s*(?:(?:R\$|BRL)\s*)*[\d.,]+\s*(.*)$/isu', $texto, $m ) ) {
+			$resto = trim( preg_replace( '/\s*final\s*\d{4}\s*$/iu', '', $m[1] ) );
+			return '' !== $resto ? mb_substr( $resto, 0, 60 ) : 'Compra pelo celular';
+		}
 		if ( preg_match( '/(?:estabelecimento|local|loja)\s*:\s*([^\n,;]{2,40})/iu', $texto, $m )
 			|| preg_match( '/\b(?:em|no|na|para)\s+([A-Z0-9][^\n,;]{1,39}?)(?:\s+(?:no|com|cart[aã]o|final|em\s+\d|dia)\b|[,;.\n]|$)/u', $texto, $m ) ) {
 			return mb_substr( trim( $m[1] ), 0, 60 );
