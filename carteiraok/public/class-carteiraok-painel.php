@@ -936,6 +936,17 @@ class Carteiraok_Painel {
 			$h .= '<label class="cok-check"><input type="checkbox" name="todas" value="1" checked> Aplicar descrição, grupo e "de quem é" a todas as parcelas desta compra</label>';
 		}
 		$h .= '<p><button class="cok-botao">Salvar</button> <a class="cok-botao cok-claro" href="' . esc_url( self::url( $do_historico ? array( 'aba' => 'historico' ) : array( 'aba' => 'mes', 'mes' => $volta ) ) ) . '">Cancelar</a></p></form>';
+		if ( ! $l->compra_id && 'saida' === $l->tipo && (int) $l->valor_centavos > 0 && ! $l->emprestimo_id && ! $l->recorrente_id ) {
+			// Compra à vista que na verdade foi parcelada (o Apple Pay não manda as parcelas).
+			$op = '';
+			for ( $n = 2; $n <= 24; $n++ ) {
+				$op .= '<option value="' . $n . '"' . selected( 3, $n, false ) . '>' . $n . 'x de ' . esc_html( Carteiraok_Util::moeda( intdiv( (int) $l->valor_centavos, $n ) ) ) . '</option>';
+			}
+			$h .= '<details class="cok-parcelar"><summary>Foi parcelado? Parcelar esta compra</summary>' . self::form_inicio( 'parcelar', 'cok-form' )
+				. '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">' . ( $do_historico ? '<input type="hidden" name="volta_historico" value="1">' : '' )
+				. '<label>Em quantas vezes <select name="parcelas">' . $op . '</select></label>'
+				. '<p class="cok-nota">O total de ' . esc_html( Carteiraok_Util::moeda( (int) $l->valor_centavos ) ) . ' vira parcelas iguais' . ( $l->meio_id ? ', uma em cada fatura a partir desta' : '' ) . '.</p><button class="cok-botao">Parcelar</button></form></details>';
+		}
 		$h .= '<details class="cok-perigo"><summary>Apagar este lançamento</summary>' . self::form_inicio( 'apagar', 'cok-form' )
 			. '<input type="hidden" name="id" value="' . (int) $l->id . '"><input type="hidden" name="volta" value="' . esc_attr( $volta ) . '">' . ( $do_historico ? '<input type="hidden" name="volta_historico" value="1">' : '' )
 			. ( $l->compra_id ? '<label class="cok-check"><input type="checkbox" name="todas" value="1" checked> Apagar todas as parcelas da compra</label>' : '' )
@@ -2658,6 +2669,16 @@ class Carteiraok_Painel {
 				if ( 'diante' === ( $p['alcance'] ?? '' ) ) {
 					Carteiraok_Lancamentos::em_diante( $cid, (int) ( $p['id'] ?? 0 ) );
 				}
+				self::voltar( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico', 'ok' => $ok ) : array( 'aba' => 'mes', 'mes' => $volta, 'ok' => $ok ) );
+				break;
+
+			case 'parcelar':
+				$r = Carteiraok_Captura::parcelar( $cid, (int) ( $p['id'] ?? 0 ), (int) ( $p['parcelas'] ?? 0 ) );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'editar', $r->get_error_message(), array( 'id' => (int) ( $p['id'] ?? 0 ) ) + ( ! empty( $p['volta_historico'] ) ? array( 'de' => 'historico' ) : array() ) );
+				}
+				$ok = strtolower( wp_generate_password( 10, false, false ) );
+				set_transient( 'carteiraok_msg_' . $ok, str_replace( '✅ ', '', $r[1] ), 5 * MINUTE_IN_SECONDS );
 				self::voltar( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico', 'ok' => $ok ) : array( 'aba' => 'mes', 'mes' => $volta, 'ok' => $ok ) );
 				break;
 

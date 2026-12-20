@@ -530,10 +530,10 @@ class Carteiraok_Captura {
 				$botoes = array(
 					'capg:' . (int) $id    => 'Mudar categoria',
 					'capcart:' . (int) $id => 'Trocar cartão',
-					'capno:' . (int) $id   => 'Apagar',
+					'capmais:' . (int) $id => 'Mais opções',
 				);
 			}
-			$r = Carteiraok_WhatsApp::enviar_botoes( Carteiraok_WhatsApp::destino( $m ), "📲 *Lancei pelo celular:*\n" . $texto . "\n\nEstá certo? Se não, ajuste aqui embaixo ou edite: " . $editar, $botoes );
+			$r = Carteiraok_WhatsApp::enviar_botoes( Carteiraok_WhatsApp::destino( $m ), "📲 *Lancei pelo celular:*\n" . $texto . "\n\nEstá certo? Se foi parcelado, responda 3x (ou 2x, 4x…). Para outros ajustes, use os botões ou edite: " . $editar, $botoes );
 			if ( is_wp_error( $r ) ) {
 				Carteiraok_Log::erro( 'Captura: WhatsApp não enviado ao usuário ' . (int) $uid . ': ' . $r->get_error_message() );
 			}
@@ -625,6 +625,86 @@ class Carteiraok_Captura {
 		}
 		Carteiraok_Categorias::aprender( $cid, $l->descricao, $g );
 		return '✅ ' . self::descrever( $cid, (int) $id ) . "\n\n📌 Da próxima vez em " . $l->descricao . ' eu já coloco nessa categoria.';
+	}
+
+	/**
+	 * Parcela uma compra gravada à vista (0.53.0). O Apple Pay não manda as parcelas: elas são escolhidas na
+	 * maquininha, depois de aproximar. Troca o lançamento por N parcelas (no cartão, uma por fatura, a partir da
+	 * mesma fatura), mantendo data, descrição, grupo, de quem é, cartão, origem, quem lançou e a hora do registro.
+	 * Devolve [ ids, texto ] ou WP_Error.
+	 */
+	public static function parcelar( $cid, $id, $n ) {
+		global $wpdb;
+		$n = (int) $n;
+		$l = Carteiraok_Lancamentos::um( $cid, (int) $id );
+		if ( ! $l ) {
+			return new WP_Error( 'parcelar', 'Esse lançamento não existe mais.' );
+		}
+		if ( $n < 2 || $n > 24 ) {
+			return new WP_Error( 'parcelar', 'Escolha de 2 a 24 parcelas.' );
+		}
+		if ( $l->compra_id ) {
+			return new WP_Error( 'parcelar', 'Essa compra já está em ' . (int) $l->parcelas . 'x. Para mudar o número de parcelas, use Editar no painel: ' . Carteiraok_Painel::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) ) );
+		}
+		if ( 'saida' !== $l->tipo || (int) $l->valor_centavos <= 0 || $l->emprestimo_id || $l->recorrente_id ) {
+			return new WP_Error( 'parcelar', 'Só dá para parcelar uma compra (saída) comum.' );
+		}
+		$meio   = $l->meio_id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Carteiraok_DB::tabela( 'meios' ) . ' WHERE id = %d AND carteira_id = %d', (int) $l->meio_id, (int) $cid ) ) : null;
+		$cartao = $meio && 'cartao' === $meio->tipo && $meio->dia_fechamento && $meio->dia_vencimento;
+		$t      = Carteiraok_DB::tabela( 'lancamentos' );
+
+		$wpdb->query( 'START TRANSACTION' );
+		$wpdb->delete( $t, array( 'id' => (int) $l->id, 'carteira_id' => (int) $cid ) );
+		$ids = Carteiraok_Lancamentos::gravar( $cid, array(
+			'tipo'              => 'saida',
+			'data'              => $l->data,
+			'valor'             => (int) $l->valor_centavos,
+			'valor_em_centavos' => true,
+			'descricao'         => $l->descricao,
+			'grupo_id'          => $l->grupo_id,
+			'titular_id'        => $l->titular_id,
+			'meio_id'           => $l->meio_id,
+			'parcelas'          => $n,
+			'reembolsavel'      => (int) $l->reembolsavel,
+			'origem'            => $l->origem,
+			'status'            => $l->status,
+			// No cartão a 1ª parcela fica na fatura em que a compra estava (a pessoa pode ter mudado de fatura).
+			'competencia'       => $cartao ? substr( (string) $l->competencia, 0, 7 ) : '',
+			'documento_id'      => $l->documento_id,
+		), (int) $l->lancado_por );
+		if ( is_wp_error( $ids ) || ! $ids ) {
+			$wpdb->query( 'ROLLBACK' );
+			return is_wp_error( $ids ) ? $ids : new WP_Error( 'parcelar', 'Não foi possível parcelar agora.' );
+		}
+		// A 1ª parcela continua com a hora em que a compra foi registrada (o Histórico ordena por ela).
+		$wpdb->update( $t, array( 'criado_em' => $l->criado_em ), array( 'id' => (int) $ids[0], 'carteira_id' => (int) $cid ) );
+		$wpdb->query( 'COMMIT' );
+
+		$nome = get_transient( 'carteiraok_cap_nome_' . (int) $l->id );
+		if ( $nome ) {
+			set_transient( 'carteiraok_cap_nome_' . (int) $ids[0], $nome, 30 * DAY_IN_SECONDS );
+			delete_transient( 'carteiraok_cap_nome_' . (int) $l->id );
+		}
+		$ultima = Carteiraok_Lancamentos::um( $cid, (int) end( $ids ) );
+		$meses  = array( 1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro' );
+		$parc   = Carteiraok_Lancamentos::um( $cid, (int) ( $ids[1] ?? $ids[0] ) );
+		$txt    = '✅ Parcelado: ' . self::descrever( $cid, (int) $ids[0], $n, (int) $l->valor_centavos )
+			. "
+" . $n . ' parcelas de ' . Carteiraok_Util::moeda( (int) $parc->valor_centavos )
+			. ( $cartao && $ultima ? ', até a fatura de ' . $meses[ (int) substr( $ultima->competencia, 5, 2 ) ] : '' ) . '.';
+		return array( $ids, $txt );
+	}
+
+	/** Última compra do celular dessa pessoa, nas últimas 24 h, ainda à vista (para a resposta "3x" no WhatsApp). */
+	public static function ultima_a_vista( $cid, $uid ) {
+		global $wpdb;
+		$t = Carteiraok_DB::tabela( 'lancamentos' );
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$t} WHERE carteira_id = %d AND lancado_por = %d AND origem = 'captura' AND tipo = 'saida' AND compra_id IS NULL AND valor_centavos > 0 AND criado_em >= %s ORDER BY criado_em DESC, id DESC LIMIT 1",
+			(int) $cid,
+			(int) $uid,
+			wp_date( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS, Carteiraok_Util::fuso() )
+		) );
 	}
 
 	/** Botões do WhatsApp. Devolve o texto da resposta. */

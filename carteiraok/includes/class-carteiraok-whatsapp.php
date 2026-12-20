@@ -327,6 +327,15 @@ class Carteiraok_WhatsApp {
 				self::agenda( $de, $cid, $uid );
 				return;
 			}
+			// "3x" / "em 3x" / "3 vezes": parcela a última compra do celular (o Apple Pay não manda as parcelas).
+			if ( preg_match( '/^(?:foi\s+)?(?:em\s+)?(\d{1,2})\s*(?:x|vezes)\W*$/u', $norm, $mp ) ) {
+				$ult = Carteiraok_Captura::ultima_a_vista( $cid, $uid );
+				if ( $ult ) {
+					$r = Carteiraok_Captura::parcelar( $cid, $ult, (int) $mp[1] );
+					self::enviar_texto( $de, is_wp_error( $r ) ? $r->get_error_message() : $r[1] );
+					return;
+				}
+			}
 			// Resposta a "gastou no posto X?": lança com o nome do lugar e fecha a pendência.
 			$pend = Carteiraok_Pendencias::texto_aguardado( $de, $cid, $uid, $norm );
 			if ( true === $pend ) {
@@ -847,8 +856,28 @@ class Carteiraok_WhatsApp {
 			self::enviar_lista( $de, 'O que você quer ajustar?', 'Opções', array(
 				'capg:' . (int) $arg    => array( 'Mudar categoria', 'grupo de conta' ),
 				'capcart:' . (int) $arg => array( 'Trocar cartão', '' ),
+				'capp:' . (int) $arg    => array( 'Parcelar', 'foi em 2x, 3x…' ),
 				'capno:' . (int) $arg   => array( 'Apagar', 'não é meu / não aconteceu' ),
 			) );
+			return;
+		}
+		if ( 'capp' === $acao ) {
+			$l = Carteiraok_Lancamentos::um( $cid, (int) $arg );
+			if ( ! $l ) {
+				self::enviar_texto( $de, 'Esse lançamento não existe mais. Veja no painel: ' . Carteiraok_Painel::url() );
+				return;
+			}
+			$opcoes = array();
+			foreach ( array( 2, 3, 4, 5, 6, 7, 8, 10, 12 ) as $n ) {
+				$opcoes[ 'cappn:' . (int) $l->id . ':' . $n ] = array( $n . 'x', Carteiraok_Util::moeda( intdiv( (int) $l->valor_centavos, $n ) ) . ' por mês' );
+			}
+			self::enviar_lista( $de, 'Em quantas vezes foi ' . $l->descricao . ' (' . Carteiraok_Util::moeda( abs( (int) $l->valor_centavos ) ) . ")?\n\nOutro número? Responda, por exemplo, 9x.", 'Escolher', $opcoes );
+			return;
+		}
+		if ( 'cappn' === $acao ) {
+			list( $lid, $n ) = array_pad( explode( ':', $arg, 2 ), 2, '0' );
+			$r = Carteiraok_Captura::parcelar( $cid, (int) $lid, (int) $n );
+			self::enviar_texto( $de, is_wp_error( $r ) ? $r->get_error_message() : $r[1] );
 			return;
 		}
 		if ( 'capg' === $acao ) {
