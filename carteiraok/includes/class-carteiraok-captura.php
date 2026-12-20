@@ -4,7 +4,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Captura do celular: o aviso de compra/Pix vira um lançamento PREVISTO (a confirmar), sem digitar nada.
+ * Captura do celular: o aviso de compra/Pix vira um lançamento CONFIRMADO (0.52.0), com ajustes pelo WhatsApp.
  *
  * Rota: POST /wp-json/carteiraok/v1/captura, corpo JSON { chave, texto, app_origem?, data_hora? }.
  * No iPhone quem chama é o app Atalhos: automação "Transação" (pagamento pela Carteira/Apple Pay) ou "Mensagem"
@@ -453,7 +453,7 @@ class Carteiraok_Captura {
 			'parcelas'          => $l['parcelas'],
 			'reembolsavel'      => ! empty( $l['reembolsavel'] ) || ( 'saida' === $l['tipo'] && Carteiraok_Carteira::reembolsa( $cid, $titular ) ),
 			'origem'            => 'captura',
-			'status'            => 'previsto',
+			'status'            => 'confirmado', // 0.52.0: entra direto; a mensagem do WhatsApp deixa ajustar (a fatura reconhece pelo valor e data)
 		), $uid );
 		if ( is_wp_error( $ids ) ) {
 			return array( 'situacao' => 'erro', 'mensagem' => $ids->get_error_message() );
@@ -465,7 +465,7 @@ class Carteiraok_Captura {
 		}
 		$texto = self::descrever( $cid, $id, $l['parcelas'], $l['valor'] );
 		self::avisar_whatsapp( $cid, $uid, $id, $texto );
-		return array( 'situacao' => 'gravado', 'mensagem' => 'Anotado (a confirmar): ' . $texto, 'id' => $id );
+		return array( 'situacao' => 'gravado', 'mensagem' => 'Lançado: ' . $texto, 'id' => $id );
 	}
 
 	/** Nome da loja pelas regras: o que vem depois de " em " / " no " / "Estabelecimento:" (sem a IA). */
@@ -523,11 +523,17 @@ class Carteiraok_Captura {
 				return; // fora da janela: fica previsto no painel e a fatura confirma depois
 			}
 			$editar = Carteiraok_Painel::url( array( 'aba' => 'editar', 'id' => (int) $id ) );
-			$r = Carteiraok_WhatsApp::enviar_botoes( Carteiraok_WhatsApp::destino( $m ), "📲 *Anotei pelo celular* (a confirmar):\n" . $texto . "\n\nEditar: " . $editar, array(
-				'capok:' . (int) $id => 'Confirmar',
-				'capcart:' . (int) $id => 'Trocar cartão',
-				'capno:' . (int) $id => 'Não é meu',
-			) );
+			$botoes = Carteiraok_WhatsApp::botoes_fatura( $cid, array( (int) $id ) );
+			if ( $botoes ) {
+				$botoes[ 'capmais:' . (int) $id ] = 'Mais opções';
+			} else {
+				$botoes = array(
+					'capg:' . (int) $id    => 'Mudar categoria',
+					'capcart:' . (int) $id => 'Trocar cartão',
+					'capno:' . (int) $id   => 'Apagar',
+				);
+			}
+			$r = Carteiraok_WhatsApp::enviar_botoes( Carteiraok_WhatsApp::destino( $m ), "📲 *Lancei pelo celular:*\n" . $texto . "\n\nEstá certo? Se não, ajuste aqui embaixo ou edite: " . $editar, $botoes );
 			if ( is_wp_error( $r ) ) {
 				Carteiraok_Log::erro( 'Captura: WhatsApp não enviado ao usuário ' . (int) $uid . ': ' . $r->get_error_message() );
 			}
@@ -563,7 +569,6 @@ class Carteiraok_Captura {
 		$l = Carteiraok_Lancamentos::um( $cid, (int) $id );
 		if ( $l && 'previsto' === $l->status && 'captura' === $l->origem ) {
 			Carteiraok_Lancamentos::confirmar( $cid, (int) $id ); // escolher o cartão já confirma a compra
-			$r = '✅ Confirmado: ' . preg_replace( '/^\s*✅\s*/u', '', $r );
 		}
 		$chave = get_transient( 'carteiraok_cap_nome_' . (int) $id );
 		if ( $chave && $l && 'captura' === $l->origem ) {
@@ -574,6 +579,52 @@ class Carteiraok_Captura {
 			}
 		}
 		return $r;
+	}
+
+	/**
+	 * Categorias para a lista "Mudar categoria" (≤10): as mais usadas nos últimos 120 dias no mesmo tipo,
+	 * depois as outras. [ grupo_id => [título, descrição] ]
+	 */
+	public static function opcoes_grupo( $cid, $tipo, $atual ) {
+		global $wpdb;
+		$t     = Carteiraok_DB::tabela( 'lancamentos' );
+		$usos  = $wpdb->get_col( $wpdb->prepare( "SELECT grupo_id FROM {$t} WHERE carteira_id = %d AND tipo = %s AND grupo_id IS NOT NULL AND data >= %s GROUP BY grupo_id ORDER BY COUNT(*) DESC LIMIT 30", $cid, $tipo, gmdate( 'Y-m-d', strtotime( '-120 days' ) ) ) ); // phpcs:ignore
+		$todos = array();
+		foreach ( Carteiraok_Carteira::grupos( $cid, $tipo ) as $pai ) {
+			$todos[ (int) $pai->id ] = array( $pai->nome, '' );
+			foreach ( (array) ( $pai->filhos ?? array() ) as $f ) {
+				$todos[ (int) $f->id ] = array( $f->nome, $pai->nome );
+			}
+		}
+		$ordem = array_unique( array_merge( array_map( 'intval', $usos ), array_keys( $todos ) ) );
+		$op    = array();
+		foreach ( $ordem as $g ) {
+			if ( isset( $todos[ $g ] ) && $g !== (int) $atual ) {
+				$op[ $g ] = $todos[ $g ];
+			}
+			if ( count( $op ) >= 10 ) {
+				break;
+			}
+		}
+		return $op;
+	}
+
+	/** Muda a categoria da compra (todas as parcelas) e aprende a loja. */
+	public static function mudar_grupo( $cid, $id, $grupo_id ) {
+		global $wpdb;
+		$l = Carteiraok_Lancamentos::um( $cid, (int) $id );
+		$g = (int) Carteiraok_Carteira::da_carteira( 'grupos', (int) $grupo_id, $cid );
+		if ( ! $l || ! $g ) {
+			return new WP_Error( 'grupo', 'Não achei esse lançamento ou essa categoria.' );
+		}
+		$t = Carteiraok_DB::tabela( 'lancamentos' );
+		if ( $l->compra_id ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE {$t} SET grupo_id = %d, atualizado_em = %s WHERE carteira_id = %d AND compra_id = %d", $g, Carteiraok_Util::agora(), $cid, (int) $l->compra_id ) ); // phpcs:ignore
+		} else {
+			$wpdb->update( $t, array( 'grupo_id' => $g, 'atualizado_em' => Carteiraok_Util::agora() ), array( 'id' => (int) $l->id, 'carteira_id' => (int) $cid ) );
+		}
+		Carteiraok_Categorias::aprender( $cid, $l->descricao, $g );
+		return '✅ ' . self::descrever( $cid, (int) $id ) . "\n\n📌 Da próxima vez em " . $l->descricao . ' eu já coloco nessa categoria.';
 	}
 
 	/** Botões do WhatsApp. Devolve o texto da resposta. */

@@ -779,6 +779,18 @@ class Carteiraok_WhatsApp {
 	}
 
 	/** Botões depois de gravar no cartão: Desfazer (se houver) + mês anterior / seguinte. */
+	/** Botões ◀ Fatura anterior / Fatura seguinte ▶ para lançamentos no cartão; vazio se não é cartão. */
+	public static function botoes_fatura( $cid, array $ids ) {
+		if ( ! Carteiraok_Leitura::faixa_cartao( $cid, $ids ) ) {
+			return array();
+		}
+		$k = self::guardar_mes( $cid, array( 'ids' => $ids ) );
+		return array(
+			'mes:-1:' . $k => '◀ Fatura anterior',
+			'mes:1:' . $k  => 'Fatura seguinte ▶',
+		);
+	}
+
 	private static function botoes_mes( $chave, $desfazer = '' ) {
 		$b = array();
 		if ( $desfazer ) {
@@ -829,6 +841,38 @@ class Carteiraok_WhatsApp {
 		}
 		if ( 'capok' === $acao || 'capno' === $acao ) {
 			self::enviar_texto( $de, Carteiraok_Captura::botao( $cid, $acao, (int) $arg ) );
+			return;
+		}
+		if ( 'capmais' === $acao ) {
+			self::enviar_lista( $de, 'O que você quer ajustar?', 'Opções', array(
+				'capg:' . (int) $arg    => array( 'Mudar categoria', 'grupo de conta' ),
+				'capcart:' . (int) $arg => array( 'Trocar cartão', '' ),
+				'capno:' . (int) $arg   => array( 'Apagar', 'não é meu / não aconteceu' ),
+			) );
+			return;
+		}
+		if ( 'capg' === $acao ) {
+			$l = Carteiraok_Lancamentos::um( $cid, (int) $arg );
+			if ( ! $l ) {
+				self::enviar_texto( $de, 'Esse lançamento não existe mais. Veja no painel: ' . Carteiraok_Painel::url() );
+				return;
+			}
+			$opcoes = array();
+			foreach ( Carteiraok_Captura::opcoes_grupo( $cid, $l->tipo, (int) $l->grupo_id ) as $g => $o ) {
+				$opcoes[ 'capgs:' . (int) $l->id . ':' . $g ] = $o;
+			}
+			$editar = Carteiraok_Painel::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) );
+			if ( ! $opcoes ) {
+				self::enviar_texto( $de, 'Escolha a categoria no painel: ' . $editar );
+				return;
+			}
+			self::enviar_lista( $de, 'Qual a categoria de ' . $l->descricao . ' (' . Carteiraok_Util::moeda( abs( (int) $l->valor_centavos ) ) . ")?\n\nNão está na lista? Edite: " . $editar, 'Escolher', $opcoes );
+			return;
+		}
+		if ( 'capgs' === $acao ) {
+			list( $lid, $g ) = array_pad( explode( ':', $arg, 2 ), 2, '0' );
+			$r = Carteiraok_Captura::mudar_grupo( $cid, (int) $lid, (int) $g );
+			self::enviar_texto( $de, is_wp_error( $r ) ? $r->get_error_message() : $r );
 			return;
 		}
 		if ( 'capcart' === $acao ) {
