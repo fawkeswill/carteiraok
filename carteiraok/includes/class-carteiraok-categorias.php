@@ -150,13 +150,16 @@ class Carteiraok_Categorias {
 		return $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t() . " WHERE carteira_id = %d AND tipo = 'loja' ORDER BY atualizado_em DESC LIMIT 300", $cid ) );
 	}
 
-	/** A pessoa escolheu esta categoria para esta descrição: vale da próxima vez, em qualquer caminho. */
+	/** Descrições vagas demais para virar regra ("Compra" não diz nada sobre a loja). */
+	const GENERICAS = array( 'compra', 'pagamento', 'gasto', 'despesa', 'saida', 'entrada', 'pix', 'transferencia', 'debito', 'credito', 'cartao', 'conta' );
+
+	/** A pessoa escolheu esta categoria para esta descrição: vale da próxima vez, em qualquer caminho. true se guardou. */
 	public static function aprender( $cid, $descricao, $grupo_id ) {
 		global $wpdb;
 		$k = self::chave( $descricao );
 		$g = Carteiraok_Carteira::da_carteira( 'grupos', $grupo_id, $cid );
-		if ( '' === $k || ! $g ) {
-			return;
+		if ( '' === $k || ! $g || in_array( $k, self::GENERICAS, true ) ) {
+			return false;
 		}
 		$id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t() . " WHERE carteira_id = %d AND tipo = 'loja' AND chave = %s", $cid, $k ) );
 		$d  = array( 'grupo_id' => $g, 'nome' => mb_substr( sanitize_text_field( (string) $descricao ), 0, 120 ), 'atualizado_em' => Carteiraok_Util::agora() );
@@ -165,6 +168,113 @@ class Carteiraok_Categorias {
 		} else {
 			$wpdb->insert( self::t(), $d + array( 'carteira_id' => (int) $cid, 'tipo' => 'loja', 'chave' => mb_substr( $k, 0, 80 ) ) );
 		}
+		return true;
+	}
+
+	/* ---------------- Notas: o que a pessoa ensinou ao robô (0.54.0) ---------------- */
+
+	public static function notas( $cid ) {
+		global $wpdb;
+		return $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t() . " WHERE carteira_id = %d AND tipo = 'nota' ORDER BY atualizado_em DESC LIMIT 60", $cid ) );
+	}
+
+	/**
+	 * Guarda uma regra: quando aparecer $quando, a categoria / conta / pessoa são estas. Ids que não são da carteira
+	 * viram 0. Sem nenhum dos três (e sem explicação) não guarda. Devolve o id da nota ou 0.
+	 */
+	public static function salvar_nota( $cid, $quando, $explicacao, $grupo_id = 0, $meio_id = 0, $titular_id = 0 ) {
+		global $wpdb;
+		$quando = mb_substr( sanitize_text_field( (string) $quando ), 0, 60 );
+		$k      = self::norm( $quando );
+		if ( '' === $k || in_array( self::chave( $quando ), self::GENERICAS, true ) ) {
+			return 0;
+		}
+		$g = (int) Carteiraok_Carteira::da_carteira( 'grupos', (int) $grupo_id, $cid );
+		$m = (int) Carteiraok_Carteira::da_carteira( 'meios', (int) $meio_id, $cid );
+		$t = (int) Carteiraok_Carteira::da_carteira( 'titulares', (int) $titular_id, $cid );
+		if ( ! $g && ! $m && ! $t ) {
+			return 0;
+		}
+		$d  = array(
+			'nome'          => mb_substr( sanitize_text_field( (string) $explicacao ) ?: $quando, 0, 120 ),
+			'palavras'      => mb_substr( $k, 0, 255 ),
+			'grupo_id'      => $g ?: null,
+			'meio_id'       => $m ?: null,
+			'titular_id'    => $t ?: null,
+			'atualizado_em' => Carteiraok_Util::agora(),
+		);
+		$id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t() . " WHERE carteira_id = %d AND tipo = 'nota' AND chave = %s", $cid, mb_substr( $k, 0, 80 ) ) );
+		if ( $id ) {
+			$wpdb->update( self::t(), $d, array( 'id' => $id ) );
+			return $id;
+		}
+		if ( count( self::notas( $cid ) ) >= 60 ) {
+			return 0; // chega: o resto o robô aprende pelas lojas
+		}
+		$wpdb->insert( self::t(), $d + array( 'carteira_id' => (int) $cid, 'tipo' => 'nota', 'chave' => mb_substr( $k, 0, 80 ) ) );
+		return (int) $wpdb->insert_id;
+	}
+
+	public static function apagar_nota( $cid, $id ) {
+		global $wpdb;
+		$wpdb->delete( self::t(), array( 'id' => (int) $id, 'carteira_id' => (int) $cid, 'tipo' => 'nota' ) );
+	}
+
+	/** A nota que vale para esta descrição (ou para o texto da mensagem), ou null. A mais específica (palavra mais longa) ganha. */
+	public static function nota_para( $cid, $descricao, $texto = '' ) {
+		$alvo  = ' ' . self::norm( $descricao );
+		$alvo2 = ' ' . self::norm( $texto );
+		$best  = null;
+		foreach ( self::notas( $cid ) as $n ) {
+			$p = ' ' . $n->palavras;
+			if ( ( false !== strpos( $alvo, $p ) || false !== strpos( $alvo2, $p ) ) && ( ! $best || strlen( $n->palavras ) > strlen( $best->palavras ) ) ) {
+				$best = $n;
+			}
+		}
+		return $best;
+	}
+
+	/** "Anthropic → Assinaturas · Latam 3226 · Pamila" */
+	public static function descrever_nota( $cid, $n ) {
+		$p = array();
+		if ( $n->grupo_id ) {
+			foreach ( Carteiraok_Lancamentos::TIPOS as $tipo ) {
+				foreach ( Carteiraok_Carteira::grupos( $cid, $tipo ) as $g ) {
+					if ( (int) $g->id === (int) $n->grupo_id ) {
+						$p[] = $g->nome;
+					}
+					foreach ( $g->filhos as $f ) {
+						if ( (int) $f->id === (int) $n->grupo_id ) {
+							$p[] = $g->nome . ' › ' . $f->nome;
+						}
+					}
+				}
+			}
+		}
+		if ( $n->meio_id ) {
+			foreach ( Carteiraok_Carteira::meios( $cid, false ) as $m ) {
+				if ( (int) $m->id === (int) $n->meio_id ) {
+					$p[] = $m->apelido . ( $m->final4 ? ' ' . $m->final4 : '' );
+				}
+			}
+		}
+		if ( $n->titular_id ) {
+			foreach ( Carteiraok_Carteira::titulares( $cid ) as $t ) {
+				if ( (int) $t->id === (int) $n->titular_id ) {
+					$p[] = $t->nome;
+				}
+			}
+		}
+		return ucfirst( $n->palavras ) . ' → ' . ( $p ? implode( ' · ', $p ) : '?' );
+	}
+
+	/** Texto para a instrução da IA: as últimas regras, já com os números (ids) da lista. */
+	public static function notas_para_ia( $cid ) {
+		$l = array();
+		foreach ( array_slice( self::notas( $cid ), 0, 40 ) as $n ) {
+			$l[] = '"' . $n->palavras . '"' . ( $n->grupo_id ? ' grupo_id=' . (int) $n->grupo_id : '' ) . ( $n->meio_id ? ' meio_id=' . (int) $n->meio_id : '' ) . ( $n->titular_id ? ' titular_id=' . (int) $n->titular_id : '' ) . ( $n->nome ? ' (' . $n->nome . ')' : '' );
+		}
+		return implode( "\n", $l );
 	}
 
 	public static function mudar_loja( $cid, $id, $grupo_id ) {
@@ -194,9 +304,9 @@ class Carteiraok_Categorias {
 	/* ---------------- Sugestão ---------------- */
 
 	/**
-	 * Categoria para uma descrição, sem IA: loja corrigida > histórico > tipo de lugar. 0 = não sabe (fica a IA).
+	 * Categoria para uma descrição, sem IA: nota ensinada > loja corrigida > histórico > tipo de lugar. 0 = não sabe (fica a IA).
 	 * O grupo sugerido tem que ser do mesmo tipo do lançamento (nada de grupo de entrada num gasto).
-	 * $de: devolve por referência de onde veio (loja|historico|lugar).
+	 * $de: devolve por referência de onde veio (nota|loja|historico|lugar).
 	 */
 	public static function sugerir( $cid, $descricao, $tipo = 'saida', &$de = null ) {
 		$de    = '';
@@ -205,6 +315,11 @@ class Carteiraok_Categorias {
 		$ok    = function ( $g ) use ( $tipos, $tipo ) {
 			return $g && isset( $tipos[ $g ] ) && $tipos[ $g ] === $tipo;
 		};
+		$nota = self::nota_para( $cid, $descricao );
+		if ( $nota && $ok( (int) $nota->grupo_id ) ) {
+			$de = 'nota';
+			return (int) $nota->grupo_id;
+		}
 		if ( '' !== $k ) {
 			$c = self::correcoes( $cid );
 			if ( isset( $c[ $k ] ) && $ok( $c[ $k ] ) ) {

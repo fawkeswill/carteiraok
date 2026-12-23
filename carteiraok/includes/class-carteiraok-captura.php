@@ -623,8 +623,8 @@ class Carteiraok_Captura {
 		} else {
 			$wpdb->update( $t, array( 'grupo_id' => $g, 'atualizado_em' => Carteiraok_Util::agora() ), array( 'id' => (int) $l->id, 'carteira_id' => (int) $cid ) );
 		}
-		Carteiraok_Categorias::aprender( $cid, $l->descricao, $g );
-		return '✅ ' . self::descrever( $cid, (int) $id ) . "\n\n📌 Da próxima vez em " . $l->descricao . ' eu já coloco nessa categoria.';
+		$guardou = Carteiraok_Categorias::aprender( $cid, $l->descricao, $g );
+		return '✅ ' . self::descrever( $cid, (int) $id ) . ( $guardou ? "\n\n📌 Da próxima vez em " . $l->descricao . ' eu já coloco nessa categoria.' : '' );
 	}
 
 	/**

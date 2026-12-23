@@ -285,6 +285,57 @@ class Carteiraok_Carteira {
 	}
 
 	/** Grupos em árvore: [ grupo (com ->filhos) ]. */
+	/**
+	 * Edita um grupo ou subgrupo (0.55.0): nome e, para subgrupo, o grupo a que pertence (mesmo tipo).
+	 * Os lançamentos continuam ligados pelo id, então nada se perde. true ou WP_Error.
+	 */
+	public static function editar_grupo( $carteira_id, $id, $nome, $novo_pai = null ) {
+		global $wpdb;
+		$t    = Carteiraok_DB::tabela( 'grupos' );
+		$nome = mb_substr( sanitize_text_field( (string) $nome ), 0, 80 );
+		$g    = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE id = %d AND carteira_id = %d", (int) $id, (int) $carteira_id ) ); // phpcs:ignore
+		if ( ! $g ) {
+			return new WP_Error( 'grupo', 'Não achei esse grupo.' );
+		}
+		if ( '' === $nome ) {
+			return new WP_Error( 'grupo', 'Dê um nome ao grupo.' );
+		}
+		$d = array( 'nome' => $nome );
+		if ( $g->pai_id && null !== $novo_pai && (int) $novo_pai !== (int) $g->pai_id ) {
+			$pai = $wpdb->get_row( $wpdb->prepare( "SELECT id, tipo FROM {$t} WHERE id = %d AND carteira_id = %d AND pai_id IS NULL AND ativo = 1", (int) $novo_pai, (int) $carteira_id ) ); // phpcs:ignore
+			if ( ! $pai || $pai->tipo !== $g->tipo ) {
+				return new WP_Error( 'grupo', 'Esse subgrupo só pode ir para um grupo do mesmo tipo.' );
+			}
+			$d['pai_id'] = (int) $pai->id;
+			$d['ordem']  = 999;
+		}
+		$wpdb->update( $t, $d, array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
+		return true;
+	}
+
+	/** Sobe ou desce um grupo/subgrupo entre os irmãos (mesmo tipo e mesmo pai); renumera a fila inteira. */
+	public static function mover_grupo( $carteira_id, $id, $direcao ) {
+		global $wpdb;
+		$t = Carteiraok_DB::tabela( 'grupos' );
+		$g = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE id = %d AND carteira_id = %d", (int) $id, (int) $carteira_id ) ); // phpcs:ignore
+		if ( ! $g ) {
+			return;
+		}
+		$onde  = $g->pai_id ? $wpdb->prepare( 'pai_id = %d', (int) $g->pai_id ) : 'pai_id IS NULL';
+		$fila  = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$t} WHERE carteira_id = %d AND tipo = %s AND ativo = 1 AND {$onde} ORDER BY ordem, id", (int) $carteira_id, $g->tipo ) ) ); // phpcs:ignore
+		$pos   = array_search( (int) $id, $fila, true );
+		$outro = false === $pos ? false : $pos + ( 'sobe' === $direcao ? -1 : 1 );
+		if ( false === $pos || $outro < 0 || $outro >= count( $fila ) ) {
+			return;
+		}
+		$tmp           = $fila[ $pos ];
+		$fila[ $pos ]  = $fila[ $outro ];
+		$fila[ $outro ] = $tmp;
+		foreach ( $fila as $i => $gid ) {
+			$wpdb->update( $t, array( 'ordem' => $i ), array( 'id' => $gid, 'carteira_id' => (int) $carteira_id ) );
+		}
+	}
+
 	public static function grupos( $carteira_id, $tipo = null, $so_ativos = true ) {
 		global $wpdb;
 		$sql  = 'SELECT * FROM ' . Carteiraok_DB::tabela( 'grupos' ) . ' WHERE carteira_id = %d' . ( $so_ativos ? ' AND ativo = 1' : '' );

@@ -226,6 +226,7 @@ class Carteiraok_DB {
 		) {$c};" );
 
 		// Categoria pelo lugar (DB 15): tipo "lugar" (palavras → categoria, editável) e "loja" (correção aprendida).
+		// DB 18: tipo "nota" = o que a pessoa ensinou ao robô (quando → categoria, cartão/conta e de quem é).
 		$t = self::tabela( 'categorias_lugar' );
 		dbDelta( "CREATE TABLE {$t} (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -235,6 +236,8 @@ class Carteiraok_DB {
 			nome VARCHAR(120) NOT NULL DEFAULT '',
 			palavras VARCHAR(255) NULL,
 			grupo_id BIGINT UNSIGNED NULL,
+			meio_id BIGINT UNSIGNED NULL,
+			titular_id BIGINT UNSIGNED NULL,
 			atualizado_em DATETIME NOT NULL,
 			PRIMARY KEY  (id),
 			KEY carteira_tipo (carteira_id,tipo,chave)

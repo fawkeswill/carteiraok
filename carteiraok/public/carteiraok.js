@@ -1890,3 +1890,19 @@ document.addEventListener( 'change', function ( ev ) {
 	window.addEventListener( 'hashchange', daHash );
 	daHash();
 } )();
+
+/* Conferência da fatura: o cartão, o mês e o ajuste escolhidos em cima valem também para o botão Gravar,
+   mesmo sem tocar em Atualizar (antes a fatura era gravada sem cartão). */
+( function () {
+	var gravar = document.querySelector( 'form.cok-conferir' );
+	var topo   = document.querySelector( 'form.cok-form-linha input[name="aba"][value="conferir"]' );
+	topo = topo ? topo.form : null;
+	if ( ! gravar || ! topo ) { return; }
+	[ 'meio', 'comp', 'ajuste' ].forEach( function ( nome ) {
+		var de = topo.elements[ nome ], para = gravar.elements[ nome ];
+		if ( ! de || ! para ) { return; }
+		var copiar = function () { para.value = de.value; };
+		de.addEventListener( 'change', copiar );
+		de.addEventListener( 'input', copiar );
+	} );
+} )();

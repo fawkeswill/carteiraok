@@ -221,6 +221,80 @@ class Carteiraok_Lancamentos {
 		return (bool) $wpdb->delete( self::t( 'lancamentos' ), array( 'id' => (int) $id, 'carteira_id' => (int) $carteira_id ) );
 	}
 
+	/**
+	 * Apaga de uma vez tudo o que uma fatura (ou extrato) lançou: recebe os ids mostrados no lote do Histórico.
+	 * Só apaga o que é da carteira e veio de arquivo (origem fatura ou extrato), com todas as parcelas das compras.
+	 * Lançamento manual, do celular ou do WhatsApp que a conferência apenas ligou ao documento nunca é apagado.
+	 * Devolve quantas linhas foram apagadas.
+	 */
+	public static function apagar_lote_arquivo( $carteira_id, array $ids ) {
+		global $wpdb;
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $ids || count( $ids ) > 2000 ) {
+			return 0;
+		}
+		$t   = self::t( 'lancamentos' );
+		$in  = implode( ',', $ids );
+		$sel = $wpdb->get_results( $wpdb->prepare( "SELECT id, compra_id FROM {$t} WHERE carteira_id = %d AND origem IN ( 'fatura', 'extrato' ) AND id IN ( {$in} )", $carteira_id ) ); // phpcs:ignore
+		if ( ! $sel ) {
+			return 0;
+		}
+		$compras = array();
+		$soltos  = array();
+		foreach ( $sel as $l ) {
+			if ( $l->compra_id ) {
+				$compras[] = (int) $l->compra_id;
+			} else {
+				$soltos[] = (int) $l->id;
+			}
+		}
+		$wpdb->query( 'START TRANSACTION' );
+		$n = 0;
+		if ( $compras ) {
+			$c  = implode( ',', array_unique( $compras ) );
+			$n += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$t} WHERE carteira_id = %d AND origem IN ( 'fatura', 'extrato' ) AND compra_id IN ( {$c} )", $carteira_id ) ); // phpcs:ignore
+		}
+		if ( $soltos ) {
+			$n += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$t} WHERE carteira_id = %d AND origem IN ( 'fatura', 'extrato' ) AND id IN ( " . implode( ',', $soltos ) . ' )', $carteira_id ) ); // phpcs:ignore
+		}
+		$wpdb->query( 'COMMIT' );
+		return $n;
+	}
+
+	/**
+	 * Troca o cartão ou a conta de tudo o que um envio de fatura/extrato lançou (ids do lote do Histórico), com todas
+	 * as parcelas das compras. Mantém a fatura (competência) de cada linha: só muda o meio. Devolve quantas linhas mudou.
+	 */
+	public static function trocar_meio_lote( $carteira_id, array $ids, $meio_id ) {
+		global $wpdb;
+		$meio_id = (int) Carteiraok_Carteira::da_carteira( 'meios', $meio_id, $carteira_id );
+		$ids     = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $meio_id || ! $ids || count( $ids ) > 2000 ) {
+			return 0;
+		}
+		$t   = self::t( 'lancamentos' );
+		$in  = implode( ',', $ids );
+		$sel = $wpdb->get_results( $wpdb->prepare( "SELECT id, compra_id FROM {$t} WHERE carteira_id = %d AND origem IN ( 'fatura', 'extrato' ) AND id IN ( {$in} )", $carteira_id ) ); // phpcs:ignore
+		$compras = array();
+		$soltos  = array();
+		foreach ( (array) $sel as $l ) {
+			if ( $l->compra_id ) {
+				$compras[] = (int) $l->compra_id;
+			} else {
+				$soltos[] = (int) $l->id;
+			}
+		}
+		$n   = 0;
+		$agora = Carteiraok_Util::agora();
+		if ( $compras ) {
+			$n += (int) $wpdb->query( $wpdb->prepare( "UPDATE {$t} SET meio_id = %d, atualizado_em = %s WHERE carteira_id = %d AND origem IN ( 'fatura', 'extrato' ) AND compra_id IN ( " . implode( ',', array_unique( $compras ) ) . ' )', $meio_id, $agora, $carteira_id ) ); // phpcs:ignore
+		}
+		if ( $soltos ) {
+			$n += (int) $wpdb->query( $wpdb->prepare( "UPDATE {$t} SET meio_id = %d, atualizado_em = %s WHERE carteira_id = %d AND origem IN ( 'fatura', 'extrato' ) AND id IN ( " . implode( ',', $soltos ) . ' )', $meio_id, $agora, $carteira_id ) ); // phpcs:ignore
+		}
+		return $n;
+	}
+
 	public static function um( $carteira_id, $id ) {
 		global $wpdb;
 		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'lancamentos' ) . ' WHERE id = %d AND carteira_id = %d', $id, $carteira_id ) );

@@ -1168,6 +1168,24 @@ class Carteiraok_Painel {
 		foreach ( array_reverse( $lote->registros ) as $r ) {
 			$h .= self::hist_registro( $r, false );
 		}
+		if ( in_array( $lote->origem, array( 'fatura', 'extrato' ), true ) ) {
+			$ids = array();
+			foreach ( $lote->registros as $r ) {
+				foreach ( $r->linhas as $l ) {
+					$ids[] = (int) $l->id;
+				}
+			}
+			$linhas = count( $ids );
+			$h .= '<details class="cok-parcelar"><summary>Trocar o cartão de todos os itens</summary>' . self::form_inicio( 'meio_lote', 'cok-form' )
+				. '<input type="hidden" name="ids" value="' . esc_attr( implode( ',', $ids ) ) . '">'
+				. '<label>Cartão ou conta ' . self::select_meios( self::$cid_tela, 'meio_id', $meio ? (int) $meio->id : 0 ) . '</label>'
+				. '<p class="cok-nota">Muda só o cartão (ou a conta) dos ' . $linhas . ' lançamentos deste envio, com todas as parcelas. A fatura de cada um continua a mesma.</p>'
+				. '<button class="cok-botao">Trocar de todos</button></form></details>';
+			$h .= '<details class="cok-perigo"><summary>Apagar tudo desta ' . ( 'fatura' === $lote->origem ? 'fatura' : 'leitura do extrato' ) . '</summary>' . self::form_inicio( 'apagar_lote', 'cok-form' )
+				. '<input type="hidden" name="ids" value="' . esc_attr( implode( ',', $ids ) ) . '">'
+				. '<p class="cok-nota">Apaga os ' . (int) $n . ' itens deste envio (' . $linhas . ' lançamentos, contando as parcelas). Compras lançadas à mão, pelo celular ou pelo WhatsApp não são apagadas. Não dá para desfazer; depois você pode mandar o mesmo arquivo de novo.</p>'
+				. '<button class="cok-botao cok-vermelho">Sim, apagar tudo</button></form></details>';
+		}
 		return $h . '</div></details>';
 	}
 
@@ -1911,16 +1929,17 @@ class Carteiraok_Painel {
 		$h .= '</ul>' . self::form_inicio( 'salvar_titular', 'cok-form cok-form-linha' );
 		$h .= '<input type="text" name="nome" required maxlength="80" data-so="nome" placeholder="Nome (ex.: Fawkes, Pamila)"><select name="tipo"><option value="pessoa">Pessoa</option><option value="empresa">Empresa</option></select><label class="cok-check-mini"><input type="checkbox" name="reembolsa" value="1"> recebo de volta</label><button class="cok-botao">Adicionar</button></form>';
 
-		$h .= '<h3>Grupos e subgrupos</h3><p class="cok-nota">Já vêm prontos. Crie os seus ou esconda os que não usa.</p>';
+		$h .= '<h3 id="grupos">Grupos e subgrupos</h3><p class="cok-nota">Já vêm prontos. Mude o nome, a ordem (setas) ou o grupo de um subgrupo; crie os seus ou esconda os que não usa. Os lançamentos antigos acompanham o novo nome.</p>';
 		$nomes_tipo = array( 'entrada' => 'Entradas', 'saida' => 'Saídas', 'investimento' => 'Investimentos' );
 		foreach ( $nomes_tipo as $tipo => $rot ) {
+			$grupos_tipo = Carteiraok_Carteira::grupos( $cid, $tipo );
 			$h .= '<details class="cok-det"><summary>' . esc_html( $rot ) . '</summary><ul class="cok-itens">';
-			foreach ( Carteiraok_Carteira::grupos( $cid, $tipo ) as $g ) {
-				$h .= '<li class="cok-grupo-item"><strong>' . esc_html( $g->nome ) . '</strong>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="grupos"><input type="hidden" name="id" value="' . (int) $g->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este grupo e seus subgrupos?">Esconder</button></form>';
+			foreach ( $grupos_tipo as $g ) {
+				$h .= '<li class="cok-grupo-item">' . self::linha_grupo( $g, $grupos_tipo, false );
 				if ( $g->filhos ) {
 					$h .= '<ul>';
 					foreach ( $g->filhos as $f ) {
-						$h .= '<li><span>' . esc_html( $f->nome ) . '</span>' . self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="grupos"><input type="hidden" name="id" value="' . (int) $f->id . '"><button class="cok-mini cok-perigo" data-confirma="Esconder este subgrupo?">Esconder</button></form></li>';
+						$h .= '<li>' . self::linha_grupo( $f, $grupos_tipo, true ) . '</li>';
 					}
 					$h .= '</ul>';
 				}
@@ -1929,6 +1948,25 @@ class Carteiraok_Painel {
 			$h .= '</ul>' . self::form_inicio( 'salvar_grupo', 'cok-form cok-form-linha' ) . '<input type="hidden" name="tipo" value="' . esc_attr( $tipo ) . '"><input type="text" name="nome" required maxlength="80" placeholder="Novo grupo de ' . esc_attr( mb_strtolower( $rot ) ) . '"><button class="cok-mini">Criar grupo</button></form></details>';
 		}
 		return $h . self::caixa_lugares( $cid );
+	}
+
+	/** Uma linha de grupo/subgrupo: nome editável, setas de ordem, (subgrupo) grupo a que pertence, Esconder. */
+	private static function linha_grupo( $g, array $grupos_tipo, $filho ) {
+		$h  = self::form_inicio( 'grupo_editar', 'cok-form cok-form-linha' ) . '<input type="hidden" name="id" value="' . (int) $g->id . '">';
+		$h .= '<input type="text" name="nome" value="' . esc_attr( $g->nome ) . '" required maxlength="80" aria-label="Nome"' . ( $filho ? '' : ' style="font-weight:600"' ) . '>';
+		if ( $filho ) {
+			$h .= '<select name="pai_id" aria-label="Grupo">';
+			foreach ( $grupos_tipo as $p ) {
+				$h .= '<option value="' . (int) $p->id . '"' . selected( (int) $g->pai_id, (int) $p->id, false ) . '>' . esc_html( $p->nome ) . '</option>';
+			}
+			$h .= '</select>';
+		}
+		$h .= '<button class="cok-mini">Salvar</button></form>';
+		foreach ( array( 'sobe' => '↑', 'desce' => '↓' ) as $dir => $seta ) {
+			$h .= self::form_inicio( 'grupo_mover', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $g->id . '"><input type="hidden" name="dir" value="' . esc_attr( $dir ) . '"><button class="cok-mini" aria-label="' . ( 'sobe' === $dir ? 'Subir' : 'Descer' ) . '">' . $seta . '</button></form>';
+		}
+		$h .= self::form_inicio( 'desativar', 'cok-inline' ) . '<input type="hidden" name="o_que" value="grupos"><input type="hidden" name="id" value="' . (int) $g->id . '"><button class="cok-mini cok-perigo" data-confirma="' . ( $filho ? 'Esconder este subgrupo?' : 'Esconder este grupo e seus subgrupos?' ) . '">Esconder</button></form>';
+		return $h;
 	}
 
 	/** Só categorias de saída (para Lugares e categorias). */
@@ -1961,6 +1999,19 @@ class Carteiraok_Painel {
 			$h .= self::form_inicio( 'lugar_apagar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $l->id . '"><button class="cok-mini cok-perigo" data-confirma="Apagar este tipo de lugar?">Apagar</button></form></li>';
 		}
 		$h .= '</ul>' . self::form_inicio( 'lugar_salvar', 'cok-form cok-form-linha' ) . '<input type="text" name="nome" required maxlength="120" placeholder="Novo tipo (ex.: Academia)" style="max-width:12em"><input type="text" name="palavras" required maxlength="255" placeholder="palavras: academia, smartfit">' . self::select_saidas( $cid, 'grupo_id' ) . '<button class="cok-mini">Adicionar</button></form></details>';
+		$notas = Carteiraok_Categorias::notas( $cid );
+		$h    .= '<details class="cok-det"><summary>O que o robô aprendeu com você (' . count( $notas ) . ')</summary>';
+		if ( ! $notas ) {
+			$h .= '<p class="cok-nota">Nada ainda. Quando o robô perguntar e você explicar, ou você escrever no WhatsApp, por exemplo, "aprenda: Anthropic é assinatura, cartão 3226", a regra aparece aqui e você pode esquecê-la.</p>';
+		} else {
+			$h .= '<ul class="cok-itens">';
+			foreach ( $notas as $n ) {
+				$h .= '<li><span>' . esc_html( Carteiraok_Categorias::descrever_nota( $cid, $n ) ) . ( $n->nome && $n->nome !== $n->palavras ? ' <span class="cok-nota">(' . esc_html( $n->nome ) . ')</span>' : '' ) . '</span>';
+				$h .= self::form_inicio( 'lugar_apagar', 'cok-inline' ) . '<input type="hidden" name="id" value="' . (int) $n->id . '"><button class="cok-mini cok-perigo" data-confirma="Esquecer esta regra?">Esquecer</button></form></li>';
+			}
+			$h .= '</ul>';
+		}
+		$h    .= '</details>';
 		$lojas = Carteiraok_Categorias::lojas( $cid );
 		$h    .= '<details class="cok-det"><summary>Lojas que você corrigiu (' . count( $lojas ) . ')</summary>';
 		if ( ! $lojas ) {
@@ -2058,6 +2109,11 @@ class Carteiraok_Painel {
 			}
 			$h .= '</select></label></p>' . ( 'whatsapp' === $pf['canal'] && ! $eu->whatsapp ? '<p class="cok-nota">Sem WhatsApp cadastrado, o aviso vai por e-mail.</p>' : '' );
 			$h .= '<p><label><input type="checkbox" name="semana" value="1"' . checked( Carteiraok_Avisos::quer_semana( $uid ), true, false ) . '> Quero o resumo da semana no domingo às 18h</label><br><span class="cok-nota">Quanto gastou, comparação com a semana anterior, onde mais gastou e o que vence na semana seguinte. Vai pelo WhatsApp se você falou com o robô nas últimas 23 horas; senão, por e-mail.</span></p>';
+			$h .= '<h3>Perguntas do robô</h3><p class="cok-nota">Quando o robô do WhatsApp não tem certeza (compra sem categoria, data esquisita, mensagem que ele não entendeu), ele pergunta e aprende com a sua resposta. Se achar que está perguntando demais, diminua aqui. Corrigir pelo painel ou ensinar com "aprenda: ..." continua funcionando em qualquer opção.</p><p><select name="robo_perguntas">';
+			foreach ( Carteiraok_Robo::NIVEIS as $k => $n ) {
+				$h .= '<option value="' . esc_attr( $k ) . '"' . selected( Carteiraok_Robo::nivel( $uid ), $k, false ) . '>' . esc_html( $n ) . '</option>';
+			}
+			$h .= '</select></p>';
 			$h .= '<p><button class="cok-botao">Salvar</button></p></form></section>';
 		}
 		$h .= '<section class="cok-parte" id="parte-claude" data-parte="claude">' . self::caixa_claude( $uid );
@@ -2632,6 +2688,10 @@ class Carteiraok_Painel {
 				exit;
 
 			case 'gravar_leitura':
+				$doc_g = Carteiraok_Leitura::documento( $cid, (int) ( $p['doc'] ?? 0 ) );
+				if ( $doc_g && is_array( $doc_g->dados ) && empty( $p['meio'] ) && in_array( $doc_g->dados['tipo_documento'], array( 'fatura_cartao', 'extrato_bancario' ), true ) && ! Carteiraok_Leitura::dividido( $doc_g->dados ) && empty( $doc_g->dados['meios_item'] ) ) {
+					self::voltar_erro( 'conferir', 'Escolha o cartão ou banco em "Pago com" antes de gravar: sem isso as compras ficam sem conta.', array( 'doc' => (int) ( $p['doc'] ?? 0 ) ) );
+				}
 				$r = Carteiraok_Leitura::gravar( $cid, $uid, (int) ( $p['doc'] ?? 0 ), (int) ( $p['meio'] ?? 0 ), (string) ( $p['comp'] ?? '' ), isset( $p['l'] ) && is_array( $p['l'] ) ? $p['l'] : array(), isset( $p['ajuste'] ) ? (int) $p['ajuste'] : null );
 				if ( is_wp_error( $r ) ) {
 					self::voltar_erro( 'lancar', $r->get_error_message() );
@@ -2680,6 +2740,21 @@ class Carteiraok_Painel {
 				$ok = strtolower( wp_generate_password( 10, false, false ) );
 				set_transient( 'carteiraok_msg_' . $ok, str_replace( '✅ ', '', $r[1] ), 5 * MINUTE_IN_SECONDS );
 				self::voltar( ! empty( $p['volta_historico'] ) ? array( 'aba' => 'historico', 'ok' => $ok ) : array( 'aba' => 'mes', 'mes' => $volta, 'ok' => $ok ) );
+				break;
+
+			case 'meio_lote':
+				$meio = (int) ( $p['meio_id'] ?? 0 );
+				$n    = $meio ? Carteiraok_Lancamentos::trocar_meio_lote( $cid, array_map( 'intval', explode( ',', (string) ( $p['ids'] ?? '' ) ) ), $meio ) : 0;
+				$ok   = strtolower( wp_generate_password( 10, false, false ) );
+				set_transient( 'carteiraok_msg_' . $ok, $n ? 'Cartão trocado em ' . $n . ' lançamentos.' : 'Escolha um cartão ou conta para trocar.', 5 * MINUTE_IN_SECONDS );
+				self::voltar( array( 'aba' => 'historico', 'ok' => $ok ) );
+				break;
+
+			case 'apagar_lote':
+				$n  = Carteiraok_Lancamentos::apagar_lote_arquivo( $cid, array_map( 'intval', explode( ',', (string) ( $p['ids'] ?? '' ) ) ) );
+				$ok = strtolower( wp_generate_password( 10, false, false ) );
+				set_transient( 'carteiraok_msg_' . $ok, $n ? $n . ' lançamentos apagados.' : 'Nada para apagar: já tinham sido apagados.', 5 * MINUTE_IN_SECONDS );
+				self::voltar( array( 'aba' => 'historico', 'ok' => $ok ) );
 				break;
 
 			case 'apagar':
@@ -2869,6 +2944,7 @@ class Carteiraok_Painel {
 					'avisos_hora'  => max( 5, min( 12, (int) ( $p['avisos_hora'] ?? 8 ) ) ),
 				), array( 'carteira_id' => $cid, 'user_id' => $uid ) );
 				update_user_meta( $uid, Carteiraok_Avisos::META_SEMANA, ! empty( $p['semana'] ) ? '1' : '0' );
+				Carteiraok_Robo::definir( $uid, (string) ( $p['robo_perguntas'] ?? 'tudo' ) );
 				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'salvo' ) ) . '#parte-avisos' );
 				exit;
 				break;
@@ -3059,6 +3135,19 @@ class Carteiraok_Painel {
 				) );
 				self::voltar( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) );
 				break;
+
+			case 'grupo_editar':
+				$r = Carteiraok_Carteira::editar_grupo( $cid, (int) ( $p['id'] ?? 0 ), $p['nome'] ?? '', isset( $p['pai_id'] ) ? (int) $p['pai_id'] : null );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'cadastros', $r->get_error_message() );
+				}
+				wp_safe_redirect( self::url( array( 'aba' => 'cadastros', 'ok' => 'salvo' ) ) . '#grupos' );
+				exit;
+
+			case 'grupo_mover':
+				Carteiraok_Carteira::mover_grupo( $cid, (int) ( $p['id'] ?? 0 ), 'sobe' === ( $p['dir'] ?? '' ) ? 'sobe' : 'desce' );
+				wp_safe_redirect( self::url( array( 'aba' => 'cadastros' ) ) . '#grupos' );
+				exit;
 
 			case 'desativar':
 				$tabela = in_array( $p['o_que'] ?? '', array( 'meios', 'titulares', 'grupos' ), true ) ? $p['o_que'] : '';

@@ -305,7 +305,7 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, 'Não consegui ouvir o áudio. Tente de novo ou escreva, por exemplo: posto 120 no itaú.' );
 				return;
 			}
-			self::frase( $de, $cid, $uid, '', $midia );
+			self::frase( $de, $cid, $uid, '', $midia, null, self::duvida_pendente( $uid ) );
 			return;
 		}
 		if ( 'text' === $tipo ) {
@@ -346,10 +346,31 @@ class Carteiraok_WhatsApp {
 				Carteiraok_Pendencias::depois_da_frase( $cid, $uid, $pend );
 				return;
 			}
-			self::frase( $de, $cid, $uid, $texto, null, self::e_quitacao( $norm ) );
+			self::frase( $de, $cid, $uid, $texto, null, self::e_quitacao( $norm ), self::duvida_pendente( $uid ) );
+			return;
+		}
+		// Tipo que não abro (encaminhada com anexo estranho, figurinha, contato...): pede uma explicação em vez de só recusar.
+		if ( Carteiraok_Robo::pergunta_ok( $uid, 'duvida' ) ) {
+			self::guardar_duvida( $uid, '(mensagem do tipo "' . $tipo . '" que não consegui abrir)', 'Me explica em uma frase o que era?' );
+			self::enviar_texto( $de, "Não consegui abrir esse tipo de mensagem. 🤔\n\nMe explica em uma frase o que era? Por exemplo: \"compra de 110 no cartão 3226 hoje, assinatura do Claude\". Eu lanço e guardo a explicação para as próximas vezes.\n\n(Dá para mandar texto, áudio, foto ou PDF.)" );
 			return;
 		}
 		self::enviar_texto( $de, 'Por aqui eu entendo texto, áudio, foto e PDF. Mande "ajuda" para ver exemplos.' );
+	}
+
+	/** Guarda a dúvida por 30 min: a próxima mensagem da pessoa é a resposta e é lida junto com ela. */
+	private static function guardar_duvida( $uid, $texto, $pergunta ) {
+		set_transient( 'carteiraok_wa_duvida_' . (int) $uid, array( 'texto' => mb_substr( (string) $texto, 0, 600 ), 'pergunta' => mb_substr( (string) $pergunta, 0, 300 ) ), 30 * MINUTE_IN_SECONDS );
+	}
+
+	/** Texto "Eu disse: ... / Perguntei: ..." se a pessoa estava respondendo a uma dúvida; apaga o recado. */
+	private static function duvida_pendente( $uid ) {
+		$d = get_transient( 'carteiraok_wa_duvida_' . (int) $uid );
+		if ( ! is_array( $d ) ) {
+			return '';
+		}
+		delete_transient( 'carteiraok_wa_duvida_' . (int) $uid );
+		return 'A pessoa tinha mandado: ' . $d['texto'] . ' | Perguntamos: ' . $d['pergunta'];
 	}
 
 	private static function agenda( $de, $cid, $uid ) {
@@ -370,12 +391,15 @@ class Carteiraok_WhatsApp {
 	}
 
 	/** Texto ou áudio → lança na hora → botão Desfazer. */
-	private static function frase( $de, $cid, $uid, $texto, $audio = null, $quitar = null ) {
-		$r = Carteiraok_Rapido::interpretar( $cid, $uid, $texto, $audio );
+	private static function frase( $de, $cid, $uid, $texto, $audio = null, $quitar = null, $antes = '' ) {
+		$r = Carteiraok_Rapido::interpretar( $cid, $uid, $texto, $audio, $antes );
 		if ( is_wp_error( $r ) ) {
 			self::enviar_texto( $de, $r->get_error_message() );
 			return;
 		}
+		// Só guarda regra nova se a pessoa respondeu a uma dúvida nossa ou pediu ("aprenda...").
+		$fala         = remove_accents( mb_strtolower( trim( (string) $texto ) ?: (string) $r['transcricao'] ) );
+		$r['ensina']  = '' !== $antes || (bool) preg_match( '/^\W*(aprenda|lembre|anote|guarde)\b/', $fala );
 		if ( 'resumo' === $r['intencao'] ) {
 			self::enviar_texto( $de, Carteiraok_Rapido::resumo_texto( $cid ) );
 			return;
@@ -384,17 +408,47 @@ class Carteiraok_WhatsApp {
 			self::transferencia( $de, $cid, $uid, $r['transferencia'], $r['transcricao'] );
 			return;
 		}
+		if ( 'ensinar' === $r['intencao'] && ! $r['lancamentos'] ) {
+			if ( ! self::aprendeu( $de, $cid, $r['aprendizados'] ) ) {
+				self::enviar_texto( $de, 'Não entendi o que guardar. Diga assim: "Anthropic é assinatura, cartão 3226".' );
+			}
+			return;
+		}
 		if ( 'ajuda' === $r['intencao'] || ( ! $r['lancamentos'] && 'outro' === $r['intencao'] && ! $r['pergunta'] ) ) {
 			self::enviar_texto( $de, self::ajuda( $uid ) );
 			return;
 		}
 		if ( ! $r['entendi'] || ! $r['lancamentos'] ) {
-			self::enviar_texto( $de, $r['pergunta'] ? $r['pergunta'] : 'Não entendi o valor. Tente assim: posto 120 no itaú.' );
+			if ( $r['pergunta'] ) {
+				self::guardar_duvida( $uid, $texto ? $texto : $r['transcricao'], $r['pergunta'] );
+				self::enviar_texto( $de, $r['pergunta'] );
+			} elseif ( Carteiraok_Robo::pergunta_ok( $uid, 'duvida' ) ) {
+				self::guardar_duvida( $uid, $texto ? $texto : $r['transcricao'], 'Não entendi o que lançar.' );
+				self::enviar_texto( $de, 'Não entendi essa. 🤔 Me explica em uma frase? Ex.: "posto 120 no itaú". Eu lanço e guardo a explicação para as próximas vezes.' );
+			} else {
+				self::enviar_texto( $de, 'Não entendi o valor. Tente assim: posto 120 no itaú.' );
+			}
 			return;
 		}
 		if ( null === $quitar ) {
 			$quitar = self::e_quitacao( remove_accents( mb_strtolower( $r['transcricao'] ) ) );
 		}
+		// Data esquisita (compra no futuro, ou muito antiga): confirma antes de gravar.
+		if ( ! $quitar && Carteiraok_Robo::pergunta_ok( $uid, 'data' ) ) {
+			$estranhas = Carteiraok_Rapido::datas_estranhas( $r['lancamentos'] );
+			if ( $estranhas ) {
+				$k = strtolower( wp_generate_password( 8, false, false ) );
+				set_transient( 'carteiraok_data_' . $k, array( 'cid' => $cid, 'uid' => $uid, 'r' => $r, 'estranhas' => $estranhas ), 2 * HOUR_IN_SECONDS );
+				$d0 = strtotime( $r['lancamentos'][ $estranhas[0] ]['data'] );
+				self::enviar_botoes( $de, '📅 A data ficou *' . date_i18n( 'd/m/Y', $d0 ) . '* (' . ( $d0 > time() ? 'no futuro' : 'bem antiga' ) . '). Compra costuma ser de hoje ou de dias atrás, então confirmo antes de gravar: é isso mesmo?', array( 'datok:' . $k => 'Sim, gravar', 'dathoje:' . $k => 'Usar hoje', 'datno:' . $k => 'Cancelar' ) );
+				return;
+			}
+		}
+		self::processar( $de, $cid, $uid, $r, $quitar );
+	}
+
+	/** Grava o que foi entendido (depois de checagens) e responde com Desfazer. */
+	private static function processar( $de, $cid, $uid, array $r, $quitar ) {
 		// "Paguei ..." / "recebi ...": o que já estava previsto é marcado como pago; o resto é lançado como novo.
 		$novos    = $r['lancamentos'];
 		$quitados = array();
@@ -469,6 +523,54 @@ class Carteiraok_WhatsApp {
 		foreach ( $faltam as $f ) {
 			self::perguntar_meio_lancado( $de, $cid, (int) $f[0], $f[1] );
 		}
+		if ( ! empty( $r['ensina'] ) && $r['aprendizados'] ) {
+			self::aprendeu( $de, $cid, $r['aprendizados'] );
+		}
+		// Ficou sem categoria: pergunta (no máximo 2 por mensagem) e aprende a resposta.
+		if ( $ids && Carteiraok_Robo::pergunta_ok( $uid, 'grupo' ) ) {
+			$n = 0;
+			foreach ( $ids as $lid ) {
+				$l = Carteiraok_Lancamentos::um( $cid, (int) $lid );
+				if ( $l && ! (int) $l->grupo_id && (int) $l->parcela <= 1 ) {
+					self::perguntar_grupo( $de, $cid, $l );
+					if ( ++$n >= 2 ) {
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	/** Guarda as regras que a pessoa ensinou e avisa o que aprendeu, com botão Esquecer. true se guardou alguma. */
+	private static function aprendeu( $de, $cid, array $aprendizados ) {
+		$algum = false;
+		foreach ( $aprendizados as $a ) {
+			$id = Carteiraok_Categorias::salvar_nota( $cid, $a['quando'], $a['explicacao'], $a['grupo_id'], $a['meio_id'], $a['titular_id'] );
+			if ( ! $id ) {
+				continue;
+			}
+			$algum = true;
+			global $wpdb;
+			$n = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Carteiraok_DB::tabela( 'categorias_lugar' ) . " WHERE id = %d AND carteira_id = %d AND tipo = 'nota'", $id, $cid ) ); // phpcs:ignore
+			if ( $n ) {
+				self::enviar_botoes( $de, '📌 Aprendi: ' . Carteiraok_Categorias::descrever_nota( $cid, $n ) . "\n\nDa próxima vez eu já faço assim. Errei?", array( 'esq:' . (int) $id => 'Esquecer' ) );
+			}
+		}
+		return $algum;
+	}
+
+	/** Lançamento ficou sem categoria: lista com as mais usadas; a resposta ensina a loja. */
+	private static function perguntar_grupo( $de, $cid, $l ) {
+		$opcoes = array();
+		foreach ( Carteiraok_Captura::opcoes_grupo( $cid, $l->tipo, (int) $l->grupo_id ) as $g => $o ) {
+			$opcoes[ 'capgs:' . (int) $l->id . ':' . $g ] = $o;
+		}
+		$editar = Carteiraok_Painel::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) );
+		if ( ! $opcoes ) {
+			self::enviar_texto( $de, 'Escolha a categoria no painel: ' . $editar );
+			return;
+		}
+		self::enviar_lista( $de, '🗂️ Ficou sem categoria: ' . $l->descricao . ' (' . Carteiraok_Util::moeda( abs( (int) $l->valor_centavos ) ) . ").\n\nEm qual coloco? Eu guardo a resposta para a próxima vez.\n\nNão está na lista? Edite: " . $editar, 'Escolher', $opcoes );
 	}
 
 	/** Lançado sem saber qual conta/cartão (só a forma): pergunta, e a resposta põe o meio e acerta a fatura. */
@@ -886,16 +988,33 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, 'Esse lançamento não existe mais. Veja no painel: ' . Carteiraok_Painel::url() );
 				return;
 			}
-			$opcoes = array();
-			foreach ( Carteiraok_Captura::opcoes_grupo( $cid, $l->tipo, (int) $l->grupo_id ) as $g => $o ) {
-				$opcoes[ 'capgs:' . (int) $l->id . ':' . $g ] = $o;
-			}
-			$editar = Carteiraok_Painel::url( array( 'aba' => 'editar', 'id' => (int) $l->id ) );
-			if ( ! $opcoes ) {
-				self::enviar_texto( $de, 'Escolha a categoria no painel: ' . $editar );
+			self::perguntar_grupo( $de, $cid, $l );
+			return;
+		}
+		if ( 'datok' === $acao || 'dathoje' === $acao || 'datno' === $acao ) {
+			$chave = 'carteiraok_data_' . preg_replace( '/[^a-z0-9]/', '', $arg );
+			$p     = get_transient( $chave );
+			if ( ! is_array( $p ) || (int) $p['cid'] !== $cid || (int) $p['uid'] !== $uid ) {
+				self::enviar_texto( $de, 'Essa pergunta já foi respondida ou expirou. Mande a compra de novo, com a data.' );
 				return;
 			}
-			self::enviar_lista( $de, 'Qual a categoria de ' . $l->descricao . ' (' . Carteiraok_Util::moeda( abs( (int) $l->valor_centavos ) ) . ")?\n\nNão está na lista? Edite: " . $editar, 'Escolher', $opcoes );
+			delete_transient( $chave );
+			if ( 'datno' === $acao ) {
+				self::enviar_texto( $de, 'Combinado, não lancei nada.' );
+				return;
+			}
+			$r = $p['r'];
+			if ( 'dathoje' === $acao ) {
+				foreach ( $p['estranhas'] as $k ) {
+					$r['lancamentos'][ $k ]['data'] = Carteiraok_Util::agora( 'Y-m-d' );
+				}
+			}
+			self::processar( $de, $cid, $uid, $r, false );
+			return;
+		}
+		if ( 'esq' === $acao ) {
+			Carteiraok_Categorias::apagar_nota( $cid, (int) $arg );
+			self::enviar_texto( $de, '🧽 Esqueci essa regra.' );
 			return;
 		}
 		if ( 'capgs' === $acao ) {
