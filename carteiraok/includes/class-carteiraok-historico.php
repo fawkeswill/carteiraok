@@ -24,7 +24,7 @@ class Carteiraok_Historico {
 		'extrato'  => array( 'Extrato do banco', array( 'extrato' ) ),
 		'fixa'     => array( 'Conta fixa', array( 'fixa' ) ),
 		'captura'  => array( 'Aviso do celular', array( 'captura' ) ),
-		'claude'   => array( 'Claude', array( 'claude' ) ),
+		'claude'   => array( 'Assistente de IA', array( 'claude' ) ),
 	);
 
 	private static function t( $nome ) {
@@ -169,7 +169,7 @@ class Carteiraok_Historico {
 	public static function por_onde( $origem, $l = null ) {
 		$nomes = array(
 			'manual' => 'Painel', 'whatsapp' => 'WhatsApp', 'email' => 'E-mail', 'fatura' => 'Fatura do cartão', 'extrato' => 'Extrato do banco',
-			'fixa' => 'Conta fixa', 'importacao' => 'Importação', 'captura' => 'Aviso do celular', 'claude' => 'Claude (conector)',
+			'fixa' => 'Conta fixa', 'importacao' => 'Importação', 'captura' => 'Aviso do celular', 'claude' => 'Assistente de IA',
 		);
 		$nome = $nomes[ $origem ] ?? 'não registrado';
 		// Só vale o arquivo que já existia quando o lançamento entrou: a fatura que chega depois também marca o documento.

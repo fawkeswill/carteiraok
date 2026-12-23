@@ -778,3 +778,61 @@ html.cok-oculto .cok-val { filter: blur(7px); user-select: none; }
 .cok-tabela-rola select { max-width: 11rem; }
 details.cok-parcelar { margin-top: 1rem; border: 1px solid var(--cok-linha); border-radius: 8px; padding: .6rem .9rem; }
 details.cok-parcelar summary { cursor: pointer; font-weight: 600; }
+
+/* Assistentes de IA: o que cada um pode fazer (0.58.0) */
+.cok-form label.cok-funcao, .cok-funcao { display: flex; gap: .6rem; align-items: flex-start; color: var(--cok-tinta); cursor: pointer; }
+.cok-funcao input { width: 1.1rem; height: 1.1rem; margin-top: .2rem; flex: none; }
+.cok-funcao small { display: block; color: var(--cok-suave); font-size: .82rem; line-height: 1.35; }
+.cok-det > .cok-form { margin-top: .9rem; }
+.cok-passos details { padding: .5rem 0; border-top: 1px solid var(--cok-linha); }
+.cok-passos summary { cursor: pointer; font-weight: 600; }
+
+/* Orçamento (0.58.0) */
+.cok-orc { padding: .85rem 1rem; border-bottom: 1px solid #f0f2f6; }
+.cok-orc:last-child { border-bottom: 0; }
+.cok-orc-topo, .cok-orc-sub { display: flex; justify-content: space-between; gap: .8rem; align-items: baseline; }
+.cok-orc-topo > strong { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.cok-orc-topo > span { white-space: nowrap; font-weight: 600; }
+.cok-orc-topo small { font-weight: 400; color: var(--cok-suave); }
+.cok-orc-sub { font-size: .8rem; color: var(--cok-suave); }
+.cok-orc-trilho { display: flex; height: 8px; border-radius: 99px; background: #eef0f5; overflow: hidden; margin: .45rem 0 .35rem; }
+.cok-orc-trilho i, .cok-orc-trilho b { display: block; height: 100%; background: var(--cok-orc-cor); }
+.cok-orc-trilho b { opacity: .3; }
+.cok-orc-verd { --cok-orc-cor: var(--cok-verde); }
+.cok-orc-amar { --cok-orc-cor: #e08a00; }
+.cok-orc-verm { --cok-orc-cor: var(--cok-vermelho); }
+.cok-orc-neg { color: var(--cok-vermelho); }
+.cok-orc-grupo { border-top: 1px solid var(--cok-linha); padding: .6rem 0; }
+.cok-orc-grupo summary { font-weight: 500; font-size: .82rem; color: var(--cok-azul); padding: .3rem 0; }
+.cok-orc-grupo details .cok-orc-campo { padding: .3rem 0 .3rem .9rem; }
+.cok-form label.cok-orc-campo { display: grid; grid-template-columns: 1fr 8.5rem; gap: .8rem; align-items: center; color: var(--cok-tinta); font-size: .95rem; }
+.cok-orc-campo small { display: block; color: var(--cok-suave); font-size: .78rem; }
+.cok-orc-campo input { text-align: right; }
+
+/* Ajuda, primeiros passos e guia (0.58.0) */
+.cok-pp { list-style: none; margin: .4rem 0; padding: 0; }
+.cok-pp li { display: flex; gap: .75rem; padding: .6rem 0; }
+.cok-pp li > div { display: grid; gap: .25rem; justify-items: start; }
+.cok-pp small, .cok-pp-cartao summary small { color: var(--cok-suave); font-weight: 400; line-height: 1.4; }
+.cok-pp-bola { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #cfd5e1; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; color: #fff; }
+.cok-pp-ok .cok-pp-bola { background: var(--cok-verde); border-color: var(--cok-verde); }
+.cok-pp-ok strong { color: var(--cok-suave); font-weight: 500; }
+.cok-pp a.cok-mini { text-decoration: none; color: var(--cok-azul); background: var(--cok-azul-claro); padding: .4rem .8rem; font-weight: 600; }
+.cok-pp-cartao { margin-bottom: 1rem; }
+.cok-aj-lista { padding-left: 1.1rem; margin: .6rem 0; }
+.cok-aj-lista li { margin: .35rem 0; }
+.cok-aj-frases { margin: .2rem 0; }
+.cok-aj-frases dt { font-weight: 600; margin-top: .6rem; }
+.cok-aj-frases dd { margin: 0; color: var(--cok-suave); font-size: .92rem; }
+.cok-guia { text-align: center; padding-top: 1.4rem; }
+.cok-guia-ic { font-size: 2.6rem; line-height: 1; }
+.cok-guia h2 { font-size: 1.3rem; margin: .8rem 0 .4rem; }
+.cok-guia section { min-height: 13rem; }
+.cok-guia section p { color: var(--cok-suave); margin: 0 auto; max-width: 25rem; }
+.cok-guia-pontos { display: flex; justify-content: center; gap: .4rem; margin: .8rem 0; }
+.cok-guia-pontos i { width: 7px; height: 7px; border-radius: 50%; background: #d5dae5; }
+.cok-guia-pontos i.ativa { background: var(--cok-azul); }
+.cok-guia-botoes { display: flex; gap: .6rem; justify-content: center; }
+.cok-guia-botoes > * { flex: 1; text-align: center; }
+.cok-guia-botoes [hidden] { display: none; }
+@media (max-width: 719px) { .cok-folha { max-height: 88vh; overflow-y: auto; } .cok-folha a { padding: .8rem .3rem; } }

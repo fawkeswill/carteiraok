@@ -1906,3 +1906,34 @@ document.addEventListener( 'change', function ( ev ) {
 		de.addEventListener( 'input', copiar );
 	} );
 } )();
+
+/* Orçamento: preenche os limites vazios dos grupos (não os subgrupos) com a média, para a pessoa ajustar e salvar. */
+( function () {
+	var b = document.querySelector( '[data-orc-media]' );
+	if ( ! b ) { return; }
+	b.addEventListener( 'click', function () {
+		b.closest( 'form' ).querySelectorAll( '.cok-orc-grupo > .cok-orc-campo input[data-media]' ).forEach( function ( i ) {
+			if ( ! i.value.trim() ) { i.value = i.getAttribute( 'data-media' ); }
+		} );
+	} );
+} )();
+
+/* Guia do primeiro acesso. */
+( function () {
+	var d = document.querySelector( 'dialog.cok-guia' );
+	if ( ! d || ! d.showModal ) { return; }
+	var telas = d.querySelectorAll( '[data-guia]' ), pontos = d.querySelectorAll( '.cok-guia-pontos i' );
+	var segue = d.querySelector( '[data-guia-segue]' ), fim = d.querySelector( '[data-guia-fim]' ), pular = d.querySelector( '[data-guia-pular]' ), n = 0;
+	function mostrar() {
+		var ultima = n === telas.length - 1;
+		telas.forEach( function ( t, i ) { t.hidden = i !== n; } );
+		pontos.forEach( function ( p, i ) { p.classList.toggle( 'ativa', i === n ); } );
+		segue.hidden = ultima;
+		fim.hidden = ! ultima;
+		pular.textContent = ultima ? 'Depois' : 'Pular';
+	}
+	segue.addEventListener( 'click', function () { n++; mostrar(); } );
+	pular.addEventListener( 'click', function () { d.close(); } );
+	mostrar();
+	d.showModal();
+} )();

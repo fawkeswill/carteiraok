@@ -305,7 +305,7 @@ class Carteiraok_Conta {
 				<form class="cok-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 					<input type="hidden" name="action" value="carteiraok_entrar">
 					<?php wp_nonce_field( 'carteiraok_entrar' ); ?>
-					<?php $ped = preg_replace( '/[^a-z0-9]/', '', (string) ( $g['pedido'] ?? ( $d['pedido'] ?? '' ) ) ); if ( $ped ) : ?><input type="hidden" name="pedido" value="<?php echo esc_attr( $ped ); ?>"><p class="cok-nota">Entre para ligar o Claude à sua Carteira OK.</p><?php endif; ?>
+					<?php $ped = preg_replace( '/[^a-z0-9]/', '', (string) ( $g['pedido'] ?? ( $d['pedido'] ?? '' ) ) ); if ( $ped ) : ?><input type="hidden" name="pedido" value="<?php echo esc_attr( $ped ); ?>"><p class="cok-nota">Entre para ligar o assistente à sua Carteira OK.</p><?php endif; ?>
 					<label>E-mail <input type="email" name="email" value="<?php echo $v( 'email' ); // phpcs:ignore ?>" required autocomplete="username"></label>
 					<label>Senha <input type="password" name="senha" required autocomplete="current-password"></label>
 					<label class="cok-check"><input type="checkbox" name="lembrar" value="1" checked> Manter conectado neste aparelho</label>

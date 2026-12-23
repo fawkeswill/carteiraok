@@ -402,7 +402,7 @@ class Carteiraok_Avisos {
 		}
 		if ( $uid && class_exists( 'Carteiraok_Pendencias' ) ) {
 			foreach ( Carteiraok_Pendencias::abertas( $cid, $uid ) as $p ) {
-				$s['pendencias'][] = (string) $p->nome;
+				$s['pendencias'][] = (string) $p->estabelecimento;
 			}
 		}
 		return $s;

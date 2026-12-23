@@ -124,15 +124,15 @@ class Carteiraok_Admin {
 					<tr><th>Webhook</th><td><code><?php echo esc_html( Carteiraok_WhatsApp::url_webhook() ); ?></code><br>Código de verificação: <code><?php echo esc_html( Carteiraok_WhatsApp::codigo_verificacao() ); ?></code><br><span class="description">Campo a assinar: <code>messages</code>.</span></td></tr>
 					<tr><th></th><td><label><input type="checkbox" name="testar_whatsapp" value="1"> testar a conexão ao salvar</label></td></tr>
 				</table>
-				<h2>Conector do Claude</h2>
+				<h2>Conector dos assistentes de IA</h2>
 				<table class="form-table">
-					<tr><th>Conector ligado</th><td><label><input type="checkbox" name="mcp_ligado" value="1" <?php checked( (int) $c['mcp_ligado'], 1 ); ?>> deixar cada pessoa ligar o Claude à própria carteira</label>
-						<p class="description">Endereço para o claude.ai: <code><?php echo esc_html( Carteiraok_MCP::url() ); ?></code>. Desligado, o endereço e o login recusam tudo; as conexões ficam guardadas.</p></td></tr>
+					<tr><th>Conector ligado</th><td><label><input type="checkbox" name="mcp_ligado" value="1" <?php checked( (int) $c['mcp_ligado'], 1 ); ?>> deixar cada pessoa ligar um assistente (Claude, ChatGPT, Muse...) à própria carteira</label>
+						<p class="description">Endereço do conector: <code><?php echo esc_html( Carteiraok_MCP::url() ); ?></code>. Desligado, o endereço e o login recusam tudo; as conexões ficam guardadas.</p></td></tr>
 				</table>
 				<h2>Localização</h2>
 				<table class="form-table">
 					<tr><th>Módulo permitido</th><td><label><input type="checkbox" name="local_permitido" value="1" <?php checked( (int) $c['local_permitido'], 1 ); ?>> deixar cada pessoa ligar a localização (OwnTracks) em Minha conta</label>
-						<p class="description">Cada pessoa liga a sua (vem desligada). Endereço do OwnTracks: <code><?php echo esc_html( Carteiraok_Localizacao::url() ); ?></code>. Desligado aqui, o endereço não grava nada e as ferramentas de localização somem do Claude; o histórico fica guardado.</p></td></tr>
+						<p class="description">Cada pessoa liga a sua (vem desligada). Endereço do OwnTracks: <code><?php echo esc_html( Carteiraok_Localizacao::url() ); ?></code>. Desligado aqui, o endereço não grava nada e as ferramentas de localização somem dos assistentes; o histórico fica guardado.</p></td></tr>
 				</table>
 				<h2>Compras do celular</h2>
 				<table class="form-table">

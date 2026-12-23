@@ -1,4 +1,6 @@
-# Conector do Claude – Carteira OK
+# Conector dos assistentes de IA – Carteira OK
+
+Desde a 0.58.0 (22/12/2026) serve para qualquer assistente com MCP, não só o Claude.
 
 Entrega do PROJETO-MCP-CarteiraOK.md (versão 0.31.0 do plugin). Caminho B, aprovado pelo dono em 12/12/2026: o próprio plugin fala o protocolo MCP, e cada pessoa liga o Claude à **própria** carteira pelo login do Carteiraok (OAuth). Não há usuário à parte, senha de aplicativo ou plugin extra.
 
@@ -13,7 +15,7 @@ Entrega do PROJETO-MCP-CarteiraOK.md (versão 0.31.0 do plugin). Caminho B, apro
 3. **Adicionar** › **Conectar**. Abre a tela do Carteiraok: entre com o e-mail e a senha de sempre e toque em **Permitir**.
 4. Pronto. Em uma conversa, peça por exemplo: "quanto gastei com combustível este mês?", "lança 85 de almoço hoje no cartão itaú", "qual meu saldo?", "me mostra os 10 últimos lançamentos".
 
-O passo a passo também está no painel, em **Minha conta › Claude**, com a lista de conexões ativas e o botão **Desligar** (corta o acesso na hora).
+O passo a passo também está no painel, em **Minha conta › Assistentes de IA**, com a lista de conexões ativas e o botão **Desligar** (corta o acesso na hora).
 
 ## Ferramentas
 
@@ -27,7 +29,24 @@ O passo a passo também está no painel, em **Minha conta › Claude**, com a li
 | `lancar_receita` | grava entrada |
 | `editar_lancamento` | corrige lançamento dos últimos 30 dias (só os campos enviados; pode marcar previsto como pago) |
 
-Fora desta versão: apagar lançamentos e mexer em configurações.
+| `contas_a_vencer`, `resumo_semanal` | agenda e resumo da semana |
+| `criar_pendencia`, `listar_pendencias`, `concluir_pendencia` | lugares indicados |
+| `onde_estou`, `historico_localizacao`, `distancia_ate` | só com a Localização ligada |
+| `consultar_orcamento`, `definir_orcamento` | limites por categoria |
+| `parcelar_compra` | divide compra à vista dos últimos 30 dias |
+| `marcar_fatura_paga`, `registrar_transferencia` | só anotam; não movimentam dinheiro |
+| `desfazer_lancamento` | apaga só o que assistente lançou para a mesma pessoa em 24 h |
+
+## O que a pessoa escolhe
+
+Cada conexão tem grupos de funções (`Carteiraok_MCP::FUNCOES`): Consultar, Lançar, Corrigir, Orçamento e Anotar lugares vêm marcados; Localização, Fatura/transferência e Desfazer vêm desmarcados. "Desligar todos" corta o acesso sem apagar as conexões. Conexões antigas seguem com o que tinham.
+
+## Outros assistentes
+
+- Pelo login: Claude, ChatGPT, Muse (Meta), Grok, Perplexity, Mistral (lista em `Carteiraok_OAuth::RETORNOS`).
+- Pela chave (Bearer `cokm_...`): criada em Minha conta, aparece uma vez, só o hash fica no banco, vence com 180 dias sem uso.
+
+Fora desta versão: apagar lançamentos em geral e mexer em configurações.
 
 ## Regras
 
@@ -39,10 +58,10 @@ Fora desta versão: apagar lançamentos e mexer em configurações.
 
 ## Segurança
 
-- Login OAuth 2.1 com PKCE (S256) e cadastro automático do cliente. Endereços de retorno aceitos: claude.ai, claude.com, anthropic.com e localhost (MCP Inspector).
+- Login OAuth 2.1 com PKCE (S256) e cadastro automático do cliente. Endereços de retorno aceitos: só os de `RETORNOS` e localhost (MCP Inspector).
 - Token de acesso vale 24 h e é renovado sozinho (renovação vale 180 dias e troca a cada uso). Só o hash dos tokens fica no banco (tabela `conectores`, DB 13), e ela entra na exclusão de conta (LGPD).
 - O token só vale para a carteira de quem autorizou. Se a pessoa sair da carteira, para de valer.
-- Liga/desliga geral: Carteiraok › Configurações › Conector do Claude.
+- Liga/desliga geral: Carteiraok › Configurações › Conector dos assistentes de IA.
 
 ## Endereços técnicos
 

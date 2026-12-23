@@ -27,7 +27,8 @@ class Carteiraok_Util {
 			'whatsapp_ligado'     => 0, // liga o robô do WhatsApp (precisa de token, ID do número e chave secreta do app)
 			'captura_ligada'      => 1, // compras e Pix capturados do celular (Atalhos do iPhone / MacroDroid), cada pessoa com a sua chave
 			'local_permitido'     => 1, // módulo Localização (OwnTracks); cada pessoa liga o seu, desligado por padrão
-			'mcp_ligado'          => 1, // conector do Claude (MCP + login OAuth); cada pessoa liga o seu
+			'mcp_ligado'          => 1, // conector dos assistentes de IA (MCP + login OAuth ou chave); cada pessoa liga o seu
+			'whatsapp_numero'     => '5571936185107', // número do robô, para o link "abrir a conversa" da Ajuda
 			'telegram_token'      => '',
 			'telegram_chat'       => '',
 			'ia_leituras_dia'     => 30, // leituras de arquivo por carteira por dia (0 = sem limite)

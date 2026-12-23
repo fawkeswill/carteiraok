@@ -16,12 +16,14 @@ class Carteiraok_Painel {
 		'lancar'    => '+ Lançar',
 		'ano'       => 'Ano',
 		'destino'   => 'Para onde vai',
+		'orcamento' => 'Orçamento',
 		'cartoes'   => 'Cartões',
 		'fixas'     => 'Fixas',
 		'historico' => 'Histórico',
 		'cadastros' => 'Cadastros',
 		'pessoas'   => 'Pessoas',
 		'conta'     => 'Minha conta',
+		'ajuda'     => 'Ajuda',
 	);
 
 	const NOMES_MES = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
@@ -249,8 +251,9 @@ class Carteiraok_Painel {
 		if ( ! empty( $g['erro'] ) ) {
 			$h .= '<div class="cok-caixa cok-erro"><p>' . esc_html( self::mensagem( (string) $g['erro'] ) ) . '</p></div>';
 		}
-		if ( ! empty( $g['bemvindo'] ) ) {
-			$h .= '<div class="cok-caixa cok-ok"><p><strong>Bem-vindo!</strong> Sua carteira já tem grupos prontos (Moradia, Alimentação, Automóvel...). Comece cadastrando seus cartões e bancos em <a href="' . esc_url( self::url( array( 'aba' => 'cadastros' ) ) ) . '">Cadastros</a> e salário e contas que se repetem em <a href="' . esc_url( self::url( array( 'aba' => 'fixas' ) ) ) . '">Fixas</a>.</p></div>';
+		if ( 'mes' === $aba ) {
+			$h .= Carteiraok_Ajuda::guia( $uid, ! empty( $g['guia'] ) );
+			$h .= Carteiraok_Ajuda::cartao_mes( $cid, $uid, self::form_inicio( 'esconder_passos', '' ) );
 		}
 
 		switch ( $aba ) {
@@ -291,6 +294,12 @@ class Carteiraok_Painel {
 			case 'conta':
 				$h .= self::aba_conta( $cid, $uid );
 				break;
+			case 'orcamento':
+				$h .= self::aba_orcamento( $cid, $uid, $mes );
+				break;
+			case 'ajuda':
+				$h .= Carteiraok_Ajuda::aba( $cid, $uid );
+				break;
 			default:
 				$h .= self::aba_mes( $cid, $mes );
 		}
@@ -301,7 +310,7 @@ class Carteiraok_Painel {
 	}
 
 	/** Abas que ficam no "Mais" do menu de baixo (celular). */
-	const MAIS = array( 'historico', 'fixas', 'destino', 'cadastros', 'pessoas', 'conta' );
+	const MAIS = array( 'orcamento', 'historico', 'fixas', 'destino', 'cadastros', 'pessoas', 'conta', 'ajuda' );
 
 	/** Ícones simples (traço) do menu de baixo e do topo. */
 	private static function icone( $nome ) {
@@ -354,9 +363,13 @@ class Carteiraok_Painel {
 			'chave'       => 'Compras do celular ligadas. Copie a chave abaixo para o Atalhos.',
 			'local'         => 'Localização ligada. Agora configure o OwnTracks no celular com os dados abaixo.',
 			'local_senha'   => 'Senha nova do OwnTracks criada. Troque no app: a antiga não funciona mais.',
-			'local_off'     => 'Localização desligada. Nada novo é gravado e o Claude não vê mais onde você está.',
+			'local_off'     => 'Localização desligada. Nada novo é gravado e os assistentes não veem mais onde você está.',
 			'local_apagado' => 'Histórico de localização apagado.',
-			'claude'      => 'Conexão do Claude desligada. Ele não acessa mais a sua carteira por ela.',
+			'claude'      => 'Assistente removido. Ele não acessa mais a sua carteira.',
+			'ia_ligada'   => 'Acesso dos assistentes ligado.',
+			'ia_desligada' => 'Todos os assistentes foram desligados. Nenhum entra na sua carteira.',
+			'ia_funcoes'  => 'Funções salvas. Já valem na próxima pergunta (alguns assistentes só atualizam a lista ao reconectar).',
+			'ia_chave'    => 'Chave criada. Copie agora: ela não aparece de novo.',
 			'desligado'   => 'Compras do celular desligadas. A chave antiga não funciona mais.',
 			'convite'     => 'Convite criado. Mande o link para a outra pessoa.',
 			'descartado'  => 'Leitura descartada. Nada foi lançado.',
@@ -559,6 +572,14 @@ class Carteiraok_Painel {
 				. '<span class="cok-comp-ic">' . self::icone( 'cartoes' ) . '</span>'
 				. '<span class="cok-comp-txt"><small>Comprometido nos cartões</small>Próximos 6 meses</span>'
 				. '<strong class="cok-val">' . self::m( $comprometido ) . '</strong>'
+				. '<span class="cok-comp-seta">' . self::icone( 'seta' ) . '</span></a>';
+		}
+		$orc = Carteiraok_Orcamento::situacao( $cid, $mes );
+		if ( $orc['itens'] ) {
+			$h .= '<a class="cok-comprometido-cartao" href="' . esc_url( self::url( array( 'aba' => 'orcamento', 'mes' => substr( $mes, 0, 7 ) ) ) ) . '">'
+				. '<span class="cok-comp-ic" aria-hidden="true">🎯</span>'
+				. '<span class="cok-comp-txt"><small>Orçamento: ' . (int) $orc['pct'] . '% usado</small>' . ( $orc['resta'] >= 0 ? 'Ainda pode gastar' : 'Vai passar do limite em' ) . '</span>'
+				. '<strong class="cok-val' . ( $orc['resta'] < 0 ? ' cok-orc-neg' : '' ) . '">' . self::m( abs( $orc['resta'] ) ) . '</strong>'
 				. '<span class="cok-comp-seta">' . self::icone( 'seta' ) . '</span></a>';
 		}
 		return $h;
@@ -2064,7 +2085,7 @@ class Carteiraok_Painel {
 		}
 		$sou_dono = $eu && 'dono' === $eu->papel;
 		// Abas internas: sem JS aparece tudo, uma seção embaixo da outra; com JS, uma por vez (link #parte-...).
-		$partes = array( 'dados' => 'Meus dados', 'celular' => 'Celular', 'avisos' => 'Avisos', 'claude' => 'Claude e lugares', 'privacidade' => 'Baixar ou excluir' );
+		$partes = array( 'dados' => 'Meus dados', 'celular' => 'Celular', 'avisos' => 'Avisos', 'claude' => 'Assistentes de IA', 'privacidade' => 'Baixar ou excluir' );
 		if ( ! $eu ) {
 			unset( $partes['avisos'] );
 		}
@@ -2085,7 +2106,7 @@ class Carteiraok_Painel {
 				$h .= '<option value="' . (int) $t->id . '"' . selected( $eu_tit, (int) $t->id, false ) . '>' . esc_html( $t->nome ) . '</option>';
 			}
 		}
-		$h .= '</select></label><br><span class="cok-nota">O que você lançar pelo celular, WhatsApp ou Claude já sai com esse nome em "De quem é", </span></p>';
+		$h .= '</select></label><br><span class="cok-nota">O que você lançar pelo celular, WhatsApp ou assistente de IA já sai com esse nome em "De quem é".</span></p>';
 		$h .= '<p><button class="cok-botao">Salvar</button></p></form>';
 
 		$h .= '<h3>Trocar a senha</h3>' . self::form_inicio( 'trocar_senha' );
@@ -2141,7 +2162,7 @@ class Carteiraok_Painel {
 				delete_transient( 'carteiraok_local_nova_' . $uid );
 			}
 			$h .= '<h3 id="localizacao">Localização</h3>';
-			$h .= '<p class="cok-nota">Com o app gratuito <strong>OwnTracks</strong> no celular, o Claude sabe onde você está quando você pergunta ("tem vidraçaria aberta perto de mim?", "onde eu estava ontem às 15h?") e o robô percebe quando você parou num lugar que o Claude indicou. Só você vê. As posições são apagadas sozinhas depois do prazo que você escolher.</p>';
+			$h .= '<p class="cok-nota">Com o app gratuito <strong>OwnTracks</strong> no celular, o assistente de IA que você liberar sabe onde você está quando você pergunta ("tem vidraçaria aberta perto de mim?", "onde eu estava ontem às 15h?") e o robô percebe quando você parou num lugar que ele indicou. Só você vê. As posições são apagadas sozinhas depois do prazo que você escolher.</p>';
 			if ( ! $lig ) {
 				$h .= '<p>Desligada' . ( Carteiraok_Localizacao::ultima( $uid ) ? ' (o histórico continua guardado até o prazo)' : '' ) . '.</p>';
 				$h .= self::form_inicio( 'local_ligar' ) . '<button class="cok-botao">Ligar a localização</button></form>';
@@ -2180,8 +2201,8 @@ class Carteiraok_Painel {
 		if ( Carteiraok_MCP::ligado() ) {
 			$sil = (string) get_user_meta( $uid, Carteiraok_Pendencias::META_SIL, true );
 			list( $si, $sf ) = preg_match( '/^(\d{1,2})-(\d{1,2})$/', $sil, $m ) ? array( (int) $m[1], (int) $m[2] ) : array( 21, 7 );
-			$h .= '<h3 id="pendencias">Lugares que o Claude indicou</h3>';
-			$h .= '<p class="cok-nota">Quando o Claude indica um posto, restaurante ou loja, ele anota. Depois o robô do WhatsApp pergunta se você gastou lá: 40 min depois, de novo 3 h depois e num resumo às 20h (só se você falou com o robô nas últimas 23 h, e nunca no horário de silêncio).</p>';
+			$h .= '<h3 id="pendencias">Lugares que o assistente indicou</h3>';
+			$h .= '<p class="cok-nota">Quando o assistente (como o Claude) indica um posto, restaurante ou loja, ele anota. Depois o robô do WhatsApp pergunta se você gastou lá: 40 min depois, de novo 3 h depois e num resumo às 20h (só se você falou com o robô nas últimas 23 h, e nunca no horário de silêncio).</p>';
 			if ( $abert ) {
 				$h .= '<p><strong>Esperando resposta:</strong> ' . esc_html( implode( ', ', array_map( function ( $p ) {
 					return $p->estabelecimento . ' (' . mysql2date( 'd/m H:i', $p->criado_em ) . ')';
@@ -2202,25 +2223,107 @@ class Carteiraok_Painel {
 		return $h;
 	}
 
-	/** Claude (conector MCP): como ligar e as conexões ativas, com Desligar. */
+	/** Assistentes de IA (conector MCP): liga/desliga, conexões com o que cada uma pode fazer, chave e como ligar. */
 	private static function caixa_claude( $uid ) {
 		if ( ! Carteiraok_MCP::ligado() ) {
 			return '';
 		}
-		$cons = Carteiraok_OAuth::da_pessoa( $uid );
-		$h    = '<h3 id="claude">Claude</h3>';
-		$h   .= '<p class="cok-nota">Ligue o app do Claude (celular, computador ou voz) à sua carteira e pergunte "quanto gastei com combustível este mês?" ou peça "lança 85 de almoço no cartão".</p>';
-		if ( $cons ) {
-			foreach ( $cons as $c ) {
-				$h .= '<div class="cok-forms-linha"><span>✅ ' . esc_html( $c->nome ? $c->nome : 'Claude' ) . ' · ligado em ' . esc_html( mysql2date( 'd/m/Y', $c->criado_em ) ) . ( $c->usado_em ? ' · último uso ' . esc_html( mysql2date( 'd/m H:i', $c->usado_em ) ) : '' ) . '</span>';
-				$h .= self::form_inicio( 'claude_desligar' ) . '<input type="hidden" name="id" value="' . (int) $c->id . '"><button class="cok-botao cok-claro" data-confirma="Desligar esta conexão do Claude?">Desligar</button></form></div>';
-			}
+		$cons   = Carteiraok_OAuth::da_pessoa( $uid );
+		$ligado = Carteiraok_OAuth::pessoa_ligou( $uid );
+		$nova   = get_transient( 'carteiraok_chave_ia_' . $uid );
+		if ( $nova ) {
+			delete_transient( 'carteiraok_chave_ia_' . $uid );
 		}
-		$h .= '<div class="cok-passos"><p><strong>Como ligar' . ( $cons ? ' em outra conta do Claude' : '' ) . ':</strong></p><ol>';
-		$h .= '<li>No Claude (claude.ai ou o app), abra <strong>Configurações › Conectores</strong> e toque em <strong>Adicionar conector personalizado</strong>.</li>';
-		$h .= '<li>Nome: <code>Carteira OK</code>. Endereço:<br><input type="text" readonly value="' . esc_attr( Carteiraok_MCP::url() ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></li>';
-		$h .= '<li>Toque em <strong>Adicionar</strong> e depois em <strong>Conectar</strong>. Entre com o seu e-mail e senha do Carteiraok e toque em <strong>Permitir</strong>.</li></ol>';
-		$h .= '<p class="cok-nota">O Claude consulta e lança, mas não apaga nada nem muda configurações. Desligar aqui corta o acesso na hora.</p></div>';
+		$end = '<input type="text" readonly value="' . esc_attr( Carteiraok_MCP::url() ) . '" onclick="this.select()" aria-label="Endereço do conector" style="width:100%;font-family:monospace">';
+		$h   = '<h3 id="claude">Assistentes de IA</h3>';
+		$h  .= '<p class="cok-nota">Use o Claude, o ChatGPT, o Muse ou outro assistente com a sua carteira. Pergunte "quanto gastei com combustível este mês?" ou peça "lança 85 de almoço no cartão". Você escolhe o que cada um pode fazer.</p>';
+		$h  .= '<div class="cok-caixa"><p>' . ( $ligado ? '✅ <strong>Acesso ligado.</strong> ' . ( $cons ? 'Só os assistentes abaixo entram.' : 'Nenhum assistente conectado ainda.' ) : '⛔ <strong>Acesso desligado.</strong> Nenhum assistente entra na sua carteira, nem os que já estavam conectados.' ) . '</p>';
+		$h  .= self::form_inicio( 'assistentes_ligar' ) . '<input type="hidden" name="ligar" value="' . ( $ligado ? '0' : '1' ) . '"><button class="cok-botao' . ( $ligado ? ' cok-claro" data-confirma="Desligar todos os assistentes? As conexões ficam guardadas para quando você ligar de novo.' : '' ) . '">' . ( $ligado ? 'Desligar todos' : 'Ligar o acesso' ) . '</button></form></div>';
+		if ( $nova ) {
+			$h .= '<div class="cok-caixa-chave"><p><strong>Chave do assistente (copie agora: ela não aparece de novo):</strong></p><p><input type="text" readonly value="' . esc_attr( $nova ) . '" onclick="this.select()" style="width:100%;font-family:monospace"></p>';
+			$h .= '<p><strong>Endereço:</strong><br>' . $end . '</p><p class="cok-nota">No assistente, escolha autenticação por chave (Bearer token) e cole a chave só no campo próprio, nunca no meio de uma conversa. Quem tem a chave entra na sua carteira.</p></div>';
+		}
+		$agora = Carteiraok_Util::agora();
+		foreach ( $cons as $c ) {
+			$chave = 'chave' === $c->client_id;
+			$fun   = Carteiraok_MCP::funcoes_de( $c->funcoes );
+			$venc  = (string) ( $chave ? $c->acesso_expira : $c->renovacao_expira ) < $agora;
+			$nomes = array_map( function ( $f ) {
+				return Carteiraok_MCP::FUNCOES[ $f ][0];
+			}, $fun );
+			$h .= '<details class="cok-det"><summary>' . ( $venc ? '⚠️ ' : ( $ligado ? '✅ ' : '⏸️ ' ) ) . esc_html( $c->nome ? $c->nome : 'Assistente' ) . ( $chave ? ' (chave)' : '' )
+				. '<br><small class="cok-nota">Ligado em ' . esc_html( mysql2date( 'd/m/Y', $c->criado_em ) ) . ( $c->usado_em ? ' · último uso ' . esc_html( mysql2date( 'd/m H:i', $c->usado_em ) ) : ' · nunca usado' ) . ( $venc ? ' · venceu, conecte de novo' : '' ) . '<br>Pode: ' . esc_html( $nomes ? implode( ', ', $nomes ) : 'nada' ) . '</small></summary>';
+			$h .= self::form_inicio( 'assistente_funcoes' ) . '<input type="hidden" name="id" value="' . (int) $c->id . '">' . Carteiraok_MCP::caixas_funcoes( $fun, $uid ) . '<button class="cok-botao">Salvar funções</button></form>';
+			$h .= self::form_inicio( 'claude_desligar' ) . '<input type="hidden" name="id" value="' . (int) $c->id . '"><button class="cok-botao cok-claro" data-confirma="Remover este assistente? Para usar de novo, será preciso conectar outra vez.">Remover este assistente</button></form></details>';
+		}
+		if ( ! $ligado ) {
+			return $h;
+		}
+		$fim = 'Entre com o e-mail e a senha do Carteira OK, marque o que ele pode fazer e toque em <strong>Permitir</strong>.';
+		$h  .= '<div class="cok-passos"><p><strong>Como conectar</strong></p><p>Endereço do conector:<br>' . $end . '</p>';
+		$h  .= '<details><summary>Claude</summary><ol><li>Abra <strong>Configurações › Conectores › Adicionar conector personalizado</strong>.</li><li>Nome: <code>Carteira OK</code>. Cole o endereço e toque em <strong>Adicionar</strong> e <strong>Conectar</strong>.</li><li>' . $fim . '</li></ol></details>';
+		$h  .= '<details><summary>Muse (Meta)</summary><ol><li>Em uma conversa, escreva: <code>Crie um conector chamado Carteira OK para este endereço MCP, com login OAuth</code> e cole o endereço.</li><li>Abra o link de entrada que ele mostrar.</li><li>' . $fim . '</li></ol></details>';
+		$h  .= '<details><summary>ChatGPT</summary><ol><li>Nas configurações, procure <strong>Aplicativos e conectores</strong> e crie um conector (pode ser preciso ligar o modo de desenvolvedor, e nem todo plano tem).</li><li>Nome: <code>Carteira OK</code>. Cole o endereço e escolha <strong>OAuth</strong>.</li><li>' . $fim . '</li></ol></details>';
+		$h  .= '<details><summary>Outro assistente (com chave)</summary><p class="cok-nota">Só para assistente que aceita conector MCP e não consegue fazer o login. A chave para de valer depois de ' . (int) Carteiraok_OAuth::CHAVE_PARADA . ' dias sem uso.</p>'
+			. self::form_inicio( 'assistente_chave' ) . '<label>Nome do assistente <input type="text" name="nome" maxlength="40" required placeholder="Ex.: Gemini"></label>' . Carteiraok_MCP::caixas_funcoes( array( 'ver' ), $uid ) . '<button class="cok-botao">Criar chave</button></form></details>';
+		$h  .= '<p class="cok-nota">O que o assistente ler vai para a empresa dele, pelas regras dela. Ele nunca movimenta dinheiro, não vê sua senha e não muda sua conta.</p></div>';
+		return $h;
+	}
+
+	/* ---------------- Aba Orçamento ---------------- */
+
+	private static function aba_orcamento( $cid, $uid, $mes ) {
+		$s    = Carteiraok_Orcamento::situacao( $cid, $mes );
+		$lim  = Carteiraok_Orcamento::limites( $cid );
+		$med  = Carteiraok_Orcamento::medias( $cid );
+		$h    = self::nav_mes( 'orcamento', $mes );
+		if ( $s['itens'] ) {
+			$h .= '<div class="cok-cartoes-resumo"><div class="cok-num"><span>Limite do mês</span><strong class="cok-val">' . self::m( $s['limite'] ) . '</strong></div>'
+				. '<div class="cok-num"><span>Já gasto (' . (int) $s['pct'] . '%)</span><strong class="cok-val">' . self::m( $s['feito'] ) . '</strong></div>'
+				. ( $s['previsto'] > 0 ? '<div class="cok-num"><span>Ainda previsto</span><strong class="cok-val">' . self::m( $s['previsto'] ) . '</strong></div>' : '' )
+				. '<div class="cok-num"><span>' . ( $s['resta'] >= 0 ? 'Ainda pode gastar' : 'Vai passar' ) . '</span><strong class="cok-val' . ( $s['resta'] >= 0 ? ' cok-pos' : ' cok-orc-neg' ) . '">' . self::m( abs( $s['resta'] ) ) . '</strong></div></div>';
+			$h .= '<h3>Seus limites</h3><div class="cok-cartao cok-orc-lista">';
+			foreach ( $s['itens'] as $i ) {
+				$cor  = 100 === $i['faixa'] ? 'verm' : ( 80 === $i['faixa'] ? 'amar' : 'verd' );
+				$p1   = min( 100, max( 0, $i['pct'] ) );
+				$p2   = max( 0, min( 100 - $p1, (int) round( 100 * $i['previsto'] / max( 1, $i['limite'] ) ) ) );
+				$sub  = $i['resta'] >= 0 ? 'Ainda pode gastar ' . Carteiraok_Util::moeda( $i['resta'] ) : ( $i['feito'] > $i['limite'] ? 'Passou ' : 'Com o previsto, vai passar ' ) . Carteiraok_Util::moeda( -$i['resta'] );
+				$h   .= '<div class="cok-orc cok-orc-' . $cor . '"><div class="cok-orc-topo"><strong>' . esc_html( $i['nome'] ) . '</strong><span class="cok-val">' . self::m( $i['feito'] ) . ' <small>de ' . self::m( $i['limite'] ) . '</small></span></div>'
+					. '<div class="cok-orc-trilho" role="img" aria-label="' . (int) $i['pct'] . '% usado"><i style="width:' . (int) $p1 . '%"></i><b style="width:' . (int) $p2 . '%"></b></div>'
+					. '<div class="cok-orc-sub"><span class="cok-val">' . esc_html( $sub ) . ( $i['previsto'] > 0 ? ' · previsto ' . self::m( $i['previsto'] ) : '' ) . '</span><span>' . (int) $i['pct'] . '%</span></div></div>';
+			}
+			$h .= '</div><p class="cok-nota">No cartão, o gasto conta no mês da fatura, como na tela Mês. A parte clara da barra é o que ainda está previsto.</p>';
+		} else {
+			$h .= '<div class="cok-caixa"><p><strong>Quanto você quer gastar por mês?</strong></p><p>Dê um limite às categorias que mais pesam. O Carteira OK mostra quanto ainda pode gastar e avisa ao chegar a 80% e a 100%.</p></div>';
+		}
+
+		$campo = function ( $g, $rotulo ) use ( $lim, $med ) {
+			$id = (int) $g->id;
+			$v  = isset( $lim[ $id ] ) ? number_format( $lim[ $id ]->limite_centavos / 100, 2, ',', '.' ) : '';
+			$m  = $med[ $id ] ?? 0;
+			return '<label class="cok-orc-campo"><span>' . esc_html( $rotulo ) . ( $m ? '<small>média ' . self::m( $m ) . ' por mês</small>' : '' ) . '</span><input type="text" inputmode="decimal" name="lim[' . $id . ']" value="' . esc_attr( $v ) . '" placeholder="sem limite"' . ( $m ? ' data-media="' . esc_attr( number_format( ceil( $m / 1000 ) * 10, 2, ',', '.' ) ) . '"' : '' ) . '></label>';
+		};
+		$h .= '<details class="cok-det"' . ( $lim ? '' : ' open' ) . '><summary>' . ( $lim ? 'Mudar os limites' : 'Definir os limites' ) . '</summary>' . self::form_inicio( 'orcamento_salvar' );
+		$h .= '<p class="cok-nota">Valor em reais por mês. Deixe em branco o que não quer controlar. A média é dos últimos 3 meses.</p>';
+		if ( array_filter( $med ) ) {
+			$h .= '<p><button type="button" class="cok-mini" data-orc-media>Preencher os vazios com a média</button></p>';
+		}
+		foreach ( Carteiraok_Carteira::grupos( $cid, 'saida' ) as $g ) {
+			$h .= '<div class="cok-orc-grupo">' . $campo( $g, $g->nome );
+			if ( $g->filhos ) {
+				$aberto = array_filter( $g->filhos, function ( $f ) use ( $lim ) {
+					return isset( $lim[ (int) $f->id ] );
+				} );
+				$h .= '<details' . ( $aberto ? ' open' : '' ) . '><summary>por subgrupo</summary>';
+				foreach ( $g->filhos as $f ) {
+					$h .= $campo( $f, $f->nome );
+				}
+				$h .= '</details>';
+			}
+			$h .= '</div>';
+		}
+		$h .= '<button class="cok-botao">Salvar limites</button></form></details>';
+		$h .= '<div class="cok-caixa">' . self::form_inicio( 'orcamento_aviso' ) . '<label class="cok-check"><input type="checkbox" name="aviso" value="1"' . checked( Carteiraok_Orcamento::quer_aviso( $uid ), true, false ) . '> <span>Quero aviso ao chegar a 80% e a 100% do limite</span></label><p class="cok-nota">Pelo WhatsApp, se você falou com o robô nas últimas 23 horas; senão, por e-mail. No máximo um por categoria por dia.</p><button class="cok-mini">Salvar aviso</button></form></div>';
 		return $h;
 	}
 
@@ -3101,6 +3204,55 @@ class Carteiraok_Painel {
 				Carteiraok_OAuth::desligar( $uid, (int) ( $p['id'] ?? 0 ) );
 				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'claude' ) ) . '#claude' );
 				exit;
+
+			case 'assistentes_ligar':
+				$sim = ! empty( $p['ligar'] );
+				Carteiraok_OAuth::ligar_pessoa( $uid, $sim );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => $sim ? 'ia_ligada' : 'ia_desligada' ) ) . '#claude' );
+				exit;
+
+			case 'assistente_funcoes':
+				Carteiraok_OAuth::mudar_funcoes( $uid, (int) ( $p['id'] ?? 0 ), Carteiraok_MCP::funcoes_do_form( $p['funcoes'] ?? array() ) );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'ia_funcoes' ) ) . '#claude' );
+				exit;
+
+			case 'assistente_chave':
+				$r = Carteiraok_MCP::ligado() ? Carteiraok_OAuth::criar_chave( $cid, $uid, $p['nome'] ?? '', Carteiraok_MCP::funcoes_do_form( $p['funcoes'] ?? array() ) ) : new WP_Error( 'desligado', 'O conector está desligado no momento.' );
+				if ( is_wp_error( $r ) ) {
+					self::voltar_erro( 'conta', $r->get_error_message() );
+				}
+				set_transient( 'carteiraok_chave_ia_' . $uid, $r, 10 * MINUTE_IN_SECONDS );
+				wp_safe_redirect( self::url( array( 'aba' => 'conta', 'ok' => 'ia_chave' ) ) . '#claude' );
+				exit;
+
+			case 'orcamento_salvar':
+				$lim = Carteiraok_Orcamento::limites( $cid );
+				foreach ( (array) ( $p['lim'] ?? array() ) as $gid => $v ) {
+					$v = is_scalar( $v ) ? trim( (string) $v ) : '';
+					$c = '' === $v ? 0 : Carteiraok_Util::para_centavos( $v );
+					if ( ( '' !== $v && ! preg_match( '/\\d/', $v ) ) || $c < 0 ) {
+						self::voltar_erro( 'orcamento', 'Não entendi o valor "' . mb_substr( sanitize_text_field( $v ), 0, 20 ) . '". Use, por exemplo, 1.500,00.' );
+					}
+					if ( $c === (int) ( $lim[ (int) $gid ]->limite_centavos ?? 0 ) ) {
+						continue; // não mudou
+					}
+					$r = Carteiraok_Orcamento::definir( $cid, (int) $gid, $c );
+					if ( is_wp_error( $r ) ) {
+						self::voltar_erro( 'orcamento', $r->get_error_message() );
+					}
+				}
+				self::voltar( array( 'aba' => 'orcamento', 'ok' => 'salvo' ) );
+				break;
+
+			case 'orcamento_aviso':
+				update_user_meta( $uid, Carteiraok_Orcamento::META_AVISO, ! empty( $p['aviso'] ) ? '1' : '0' );
+				self::voltar( array( 'aba' => 'orcamento', 'ok' => 'salvo' ) );
+				break;
+
+			case 'esconder_passos':
+				update_user_meta( $uid, Carteiraok_Ajuda::META_PASSOS, 'off' );
+				self::voltar( array( 'aba' => 'mes' ) );
+				break;
 
 			case 'captura_desligar':
 				Carteiraok_Captura::desligar( $uid );

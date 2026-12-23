@@ -205,6 +205,19 @@ class Carteiraok_DB {
 			KEY carteira_data (carteira_id,data)
 		) {$c};" );
 
+		// DB 19: orçamento, um limite mensal por grupo ou subgrupo de saída.
+		$t = self::tabela( 'orcamentos' );
+		dbDelta( "CREATE TABLE {$t} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			carteira_id BIGINT UNSIGNED NOT NULL,
+			grupo_id BIGINT UNSIGNED NOT NULL,
+			limite_centavos BIGINT NOT NULL,
+			criado_em DATETIME NOT NULL,
+			atualizado_em DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY um_por_grupo (carteira_id, grupo_id)
+		) {$c};" );
+
 		// DB 13: conexões do Claude (conector MCP). Só o hash dos tokens; uma linha por aparelho/conta do Claude.
 		$t = self::tabela( 'conectores' );
 		dbDelta( "CREATE TABLE {$t} (
@@ -213,6 +226,7 @@ class Carteiraok_DB {
 			user_id BIGINT UNSIGNED NOT NULL,
 			client_id VARCHAR(40) NOT NULL,
 			nome VARCHAR(80) NULL,
+			funcoes VARCHAR(200) NULL,
 			acesso_hash CHAR(64) NULL,
 			acesso_expira DATETIME NULL,
 			renovacao_hash CHAR(64) NULL,

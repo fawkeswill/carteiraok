@@ -315,6 +315,10 @@ class Carteiraok_WhatsApp {
 				self::enviar_texto( $de, Carteiraok_Rapido::resumo_texto( $cid ) );
 				return;
 			}
+			if ( preg_match( '/^(meu |ver )?(orcamento|limites?)( do mes)?\W*$/', $norm ) ) {
+				self::enviar_texto( $de, Carteiraok_Orcamento::texto( $cid ) );
+				return;
+			}
 			if ( preg_match( '/^([+\-]|\x{2212})\s*([12])\s*(mes|mês)?\W*$/u', $norm, $mm ) ) {
 				self::mudar_mes( $de, $cid, ( '+' === $mm[1] ? 1 : -1 ) * (int) $mm[2] );
 				return;
@@ -386,7 +390,9 @@ class Carteiraok_WhatsApp {
 			. "💸 *Paguei / recebi:* \"paguei a luz 180\", \"recebi o salário\": se a conta já estava prevista, eu marco como paga em vez de lançar de novo (e pergunto por onde foi, se você não disser)\n"
 			. "↔️ *Transferir:* \"transferi 500 do itaú pro nubank\", \"saquei 200 do itaú\" (só muda o saldo das contas)\n"
 			. "☀️ *bom dia:* o que vence hoje e amanhã (todo dia de manhã eu também aviso sozinho)\n"
-			. "📊 *resumo:* como está o mês\n\n"
+			. "📊 *resumo:* como está o mês\n"
+			. "🎯 *orçamento:* quanto ainda pode gastar em cada categoria\n\n"
+			. 'Como usar cada tela: ' . Carteiraok_Painel::url( array( 'aba' => 'ajuda' ) ) . "\n"
 			. 'Tudo aparece em ' . Carteiraok_Painel::url();
 	}
 
