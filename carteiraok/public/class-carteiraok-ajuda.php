@@ -137,6 +137,8 @@ class Carteiraok_Ajuda {
 			'recebi 5 mil da Roda'             => 'Lança uma entrada.',
 			'paguei a luz 180'                 => 'Marca a conta prevista como paga.',
 			'transferi 500 do itaú pro nubank' => 'Muda o saldo das duas contas, sem contar como gasto.',
+			'quanto gastei com mercado?'       => 'Responde com os seus números. Pergunte de categoria, fatura, saldo, dia ou loja.',
+			'não, foi no Inter'                => 'Corrige o que você acabou de lançar. Vale também "era em 4x", "muda a categoria" e "apaga a última".',
 			'3x'                               => 'Parcela a última compra que veio do celular.',
 			'orçamento'                        => 'Mostra quanto ainda pode gastar em cada categoria.',
 			'resumo'                           => 'Mostra como está o mês.',
@@ -150,7 +152,7 @@ class Carteiraok_Ajuda {
 		foreach ( array(
 			'O Carteira OK mexe no meu banco?' => 'Não. Ele não se conecta ao banco, não pede a senha e não movimenta dinheiro. Só anota o que você manda.',
 			'Por que uma compra no cartão não apareceu neste mês?' => 'No cartão, a compra conta no mês em que a fatura vence. Se ela foi feita depois do fechamento, está no mês seguinte.',
-			'Lancei errado. Como corrijo?' => 'No Mês ou no Histórico, toque no lançamento e escolha Editar ou Apagar.',
+			'Lancei errado. Como corrijo?' => 'Diga ao robô, por exemplo "não, foi no Inter" ou "apaga a última". Ou, no Mês ou no Histórico, toque no lançamento e escolha Editar ou Apagar.',
 			'Mandei a fatura e já tinha lançado as compras. Vai duplicar?' => 'O sistema compara valor e data e junta com o que já existe. Antes de gravar, você vê a lista e pode mudar.',
 			'A compra por aproximação do iPhone não aparece.' => 'Abra Minha conta › Celular e veja "Últimos avisos". Se o aviso chegou sem o valor, refaça o campo "texto" do atalho como está no passo a passo.',
 			'O Apple Pay não mostrou as parcelas.' => 'O iPhone não informa o número de parcelas. Responda "3x" ao robô ou use Editar › Parcelar esta compra.',

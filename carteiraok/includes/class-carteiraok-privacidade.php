@@ -117,6 +117,7 @@ class Carteiraok_Privacidade {
 			Carteiraok_Log::info( 'Usuário ' . (int) $user_id . ' saiu da carteira ' . $cid . ' e excluiu a conta (LGPD).' );
 		}
 		foreach ( array_unique( $apagar_usuarios ) as $id ) {
+			Carteiraok_Assistente::esquecer( $id );
 			$x = get_userdata( $id );
 			if ( $x && ! $x->has_cap( 'edit_posts' ) ) {
 				$email = $x->user_email;

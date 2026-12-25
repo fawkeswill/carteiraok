@@ -15,7 +15,7 @@ class Carteiraok_Rapido {
 			'type'       => 'OBJECT',
 			'properties' => array(
 				'entendi'      => array( 'type' => 'BOOLEAN', 'description' => 'false se a mensagem não é um lançamento ou falta o valor.' ),
-				'intencao'     => array( 'type' => 'STRING', 'enum' => array( 'lancar', 'transferir', 'resumo', 'ajuda', 'ensinar', 'outro' ) ),
+				'intencao'     => array( 'type' => 'STRING', 'enum' => array( 'lancar', 'transferir', 'resumo', 'consultar', 'corrigir', 'ajuda', 'ensinar', 'outro' ) ),
 				'aprendizados' => array(
 					'type'        => 'ARRAY',
 					'description' => 'Regras que a pessoa ensinou para as próximas vezes (só o que ela disse).',
@@ -67,9 +67,9 @@ class Carteiraok_Rapido {
 		);
 	}
 
-	private static function contexto( $carteira_id, $user_id ) {
-		$u      = get_userdata( $user_id );
-		$linhas = array( 'Hoje: ' . Carteiraok_Util::agora( 'Y-m-d' ) . ' (' . Carteiraok_Util::agora( 'l' ) . ').', 'Quem está falando: ' . ( $u ? $u->display_name : '?' ) . '.', '', 'Pessoas e empresas (titular_id):' );
+	public static function contexto( $carteira_id, $user_id ) {
+		$eu     = self::titular_da_pessoa( $carteira_id, $user_id );
+		$linhas = array( 'Hoje: ' . Carteiraok_Util::agora( 'Y-m-d' ) . ' (' . Carteiraok_Util::agora( 'l' ) . ').', 'Quem está falando: ' . ( $eu ? 'a pessoa de titular_id ' . $eu : 'não sei' ) . '.', '', 'Pessoas e empresas (titular_id):' );
 		foreach ( Carteiraok_Carteira::titulares( $carteira_id ) as $t ) {
 			$linhas[] = $t->id . ': ' . $t->nome . ( 'empresa' === $t->tipo ? ' (empresa)' : '' );
 		}
@@ -116,7 +116,7 @@ class Carteiraok_Rapido {
 	 * Interpreta texto (ou áudio em $audio = [bytes, mime]). Não grava nada.
 	 * @return array|WP_Error dados limpos: entendi, intencao, pergunta, transcricao, lancamentos[]
 	 */
-	public static function interpretar( $carteira_id, $user_id, $texto, $audio = null, $antes = '' ) {
+	public static function interpretar( $carteira_id, $user_id, $texto, $audio = null, $antes = '', $historico = '' ) {
 		$instr = "Você é o assistente do Carteiraok, um app de controle financeiro. A pessoa mandou uma mensagem pelo WhatsApp.\n"
 			. "Se for um gasto, ganho ou investimento, transforme em lançamentos (pode haver mais de um: \"almoço 45 e uber 20\").\n"
 			. "Valores: \"5 mil\" = 5000; \"1,5k\" = 1500; \"120 conto\" = 120. Parcelado (\"em 10x\"): valor TOTAL e parcelas=10 (se disser \"10x de 360\", valor = 3600).\n"
@@ -124,7 +124,10 @@ class Carteiraok_Rapido {
 			. "Escolha titular_id e meio_id SÓ da lista abaixo (0 se não houver um claro); grupo_id também só da lista. \"No itaú\", \"no nubank\", \"no pix do bradesco\" indicam meio_id. \"Da Fawkes\"/\"pra empresa\" indicam titular_id da empresa.\n"
 			. "Se for dinheiro passando entre contas da própria pessoa (\"transferi 500 do itaú pro nubank\", \"passei 1 mil do inter pra carteira\", \"saquei 200 do itaú\" = do banco para o dinheiro), intencao=transferir, preencha transferencia e deixe lancamentos vazio. Pagar alguém ou pagar conta NÃO é transferência.\n"
 			. "PAGAMENTO DIVIDIDO: se uma mesma compra foi paga de mais de um jeito (\"paguei 200 no pix e 170 no cartão\", \"metade no débito, metade no crédito\"), faça UM lançamento por forma de pagamento, com a mesma descricao, o valor de cada parte e a forma de cada parte. Se uma parte foi parcelada (\"170 no cartão em 2x\"), parcelas vale só para ela.\n"
-			. "Se a pessoa pedir resumo, saldo, quanto gastou: intencao=resumo. Se pedir ajuda ou cumprimentar: intencao=ajuda.\n"
+			. "Se pedir só um resumo geral do mês, sem nada específico: intencao=resumo. Se cumprimentar ou perguntar o que você faz: intencao=ajuda.\n"
+			. "CONSULTAR: qualquer pergunta sobre o dinheiro dela (\"quanto gastei com mercado?\", \"qual a fatura do nubank?\", \"quanto tenho no itaú?\", \"o que comprei ontem?\", \"dá pra gastar mais?\") ou sobre como usar o app: intencao=consultar, lancamentos vazio.\n"
+			. "CORRIGIR: se quer mudar, apagar ou completar algo que JÁ foi lançado ou uma foto já lida (\"não, foi no inter\", \"era 4x\", \"muda a categoria\", \"o valor certo é 247,16\", \"apaga a última\", \"pode gravar\", \"faltou a parte do pix\"), ou se quer mexer em limite de orçamento ou anotar fatura de cartão paga (\"paguei a fatura do nubank\"): intencao=corrigir, lancamentos vazio.\n"
+			. "A \"Conversa recente\", quando vier, serve SÓ para entender a mensagem de agora. Nunca lance de novo o que aparece nela. Gasto novo e completo na mensagem de agora continua sendo intencao=lancar.\n"
 			. "Se faltar o valor, entendi=false e faça uma pergunta curta.\n"
 			. "CONVERSA: se vier \"Conversa anterior\", a mensagem atual é a resposta a uma pergunta nossa: junte as duas (valor, data e lugar da conversa anterior continuam valendo se a resposta não mudar). Datas com ano de 2 dígitos (\"20/1/27\") são 20/01/2027.\n"
 			. "APRENDER: se a pessoa explicar algo que vale para as próximas vezes (\"a Anthropic é assinatura paga no cartão 3226\", \"Bra Pam-10 é da Pamila\") ou começar com aprenda/lembre/anote/guarde, preencha aprendizados (quando, explicacao e os ids da lista; 0 no que ela não disse). Nunca invente regra. Se for só ensino, intencao=ensinar e lancamentos vazio.\n\n"
@@ -139,6 +142,9 @@ class Carteiraok_Rapido {
 		if ( '' !== (string) $antes ) {
 			array_splice( $partes, 1, 0, array( array( 'text' => 'Conversa anterior (a mensagem abaixo responde a isto): ' . mb_substr( (string) $antes, 0, 1200 ) ) ) );
 		}
+		if ( '' !== (string) $historico ) {
+			array_splice( $partes, 1, 0, array( array( 'text' => "Conversa recente (só contexto, já foi tratada):\n" . mb_substr( (string) $historico, -3000 ) ) ) );
+		}
 		$modelo = (string) Carteiraok_Util::config( $audio ? 'gemini_modelo_pdf' : 'gemini_modelo_leve' );
 		$r      = Carteiraok_IA::gerar( $modelo, $partes, self::esquema(), $carteira_id, $user_id, $audio ? 'audio' : 'texto', 40 );
 		if ( 'ok' !== $r['status'] ) {
@@ -147,7 +153,7 @@ class Carteiraok_Rapido {
 		$d   = $r['dados'];
 		$out = array(
 			'entendi'     => ! empty( $d['entendi'] ),
-			'intencao'    => in_array( $d['intencao'] ?? '', array( 'lancar', 'transferir', 'resumo', 'ajuda', 'ensinar', 'outro' ), true ) ? $d['intencao'] : 'outro',
+			'intencao'    => in_array( $d['intencao'] ?? '', array( 'lancar', 'transferir', 'resumo', 'consultar', 'corrigir', 'ajuda', 'ensinar', 'outro' ), true ) ? $d['intencao'] : 'outro',
 			'pergunta'    => mb_substr( sanitize_text_field( (string) ( $d['pergunta'] ?? '' ) ), 0, 300 ),
 			'transcricao' => mb_substr( sanitize_text_field( (string) ( $d['transcricao'] ?? '' ) ), 0, 500 ),
 			'lancamentos' => array(),

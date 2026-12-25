@@ -445,19 +445,19 @@ class Carteiraok_MCP {
 		return trim( preg_replace( '/\s+/', ' ', remove_accents( mb_strtolower( (string) $s ) ) ) );
 	}
 
-	private static function reais( $centavos ) {
+	public static function reais( $centavos ) {
 		return round( (int) $centavos / 100, 2 );
 	}
 
 	/** Reais da API (85.5) → centavos, sem conta em ponto flutuante na gravação. */
-	private static function centavos( $v ) {
+	public static function centavos( $v ) {
 		if ( is_int( $v ) || is_float( $v ) ) {
 			return (int) Carteiraok_Util::para_centavos( sprintf( '%.2f', $v ) );
 		}
 		return (int) Carteiraok_Util::para_centavos( (string) $v );
 	}
 
-	private static function data_ok( $d ) {
+	public static function data_ok( $d ) {
 		$dt = DateTime::createFromFormat( '!Y-m-d', (string) $d );
 		return $dt && $dt->format( 'Y-m-d' ) === (string) $d;
 	}
@@ -481,7 +481,7 @@ class Carteiraok_MCP {
 	}
 
 	/** Acha a categoria pelo id, "Pai > Filho" ou nome (único). Devolve id ou WP_Error com as válidas. */
-	private static function achar_categoria( $cid, $valor, $tipo = null ) {
+	public static function achar_categoria( $cid, $valor, $tipo = null ) {
 		$cats = self::categorias( $cid );
 		if ( $tipo ) {
 			$cats = array_filter( $cats, function ( $c ) use ( $tipo ) {
@@ -516,7 +516,7 @@ class Carteiraok_MCP {
 	}
 
 	/** Acha a conta pelo id, final de 4 dígitos ou nome. */
-	private static function achar_conta( $cid, $valor ) {
+	public static function achar_conta( $cid, $valor ) {
 		$v     = trim( (string) $valor );
 		$meios = Carteiraok_Carteira::meios( $cid );
 		$n     = self::norm( $v );
@@ -546,7 +546,7 @@ class Carteiraok_MCP {
 		return new WP_Error( 'conta', ( $achou ? 'Mais de uma conta combina com "' . $v . '".' : 'Conta "' . $v . '" não existe.' ) . ' Contas válidas:', $validas );
 	}
 
-	private static function achar_titular( $cid, $valor ) {
+	public static function achar_titular( $cid, $valor ) {
 		$v = trim( (string) $valor );
 		$n = self::norm( $v );
 		$achou = array();
@@ -567,7 +567,7 @@ class Carteiraok_MCP {
 	}
 
 	/** Lançamento para a resposta. */
-	private static function linha( $l ) {
+	public static function linha( $l ) {
 		$meses = array( 1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez' );
 		$r     = array(
 			'id'        => (int) $l->id,
@@ -598,7 +598,7 @@ class Carteiraok_MCP {
 		return $r;
 	}
 
-	private static function sql_base() {
+	public static function sql_base() {
 		return 'SELECT l.*, g.nome AS grupo, gp.nome AS grupo_pai, m.apelido AS meio, m.tipo AS meio_tipo, m.final4, t.nome AS titular
 			FROM ' . Carteiraok_DB::tabela( 'lancamentos' ) . ' l
 			LEFT JOIN ' . Carteiraok_DB::tabela( 'grupos' ) . ' g ON g.id = l.grupo_id
@@ -607,7 +607,7 @@ class Carteiraok_MCP {
 			LEFT JOIN ' . Carteiraok_DB::tabela( 'titulares' ) . ' t ON t.id = l.titular_id ';
 	}
 
-	private static function um( $cid, $id ) {
+	public static function um( $cid, $id ) {
 		global $wpdb;
 		return $wpdb->get_row( $wpdb->prepare( self::sql_base() . 'WHERE l.id = %d AND l.carteira_id = %d', $id, $cid ) ); // phpcs:ignore
 	}
@@ -931,7 +931,7 @@ class Carteiraok_MCP {
 	}
 
 	/** Até 30 dias (pela data ou pelo dia em que foi lançado), como no editar. */
-	private static function recente( $l ) {
+	public static function recente( $l ) {
 		$limite = gmdate( 'Y-m-d', strtotime( Carteiraok_Util::agora( 'Y-m-d' ) . ' 12:00:00 -30 days' ) );
 		return $l->data >= $limite || substr( (string) $l->criado_em, 0, 10 ) >= $limite;
 	}

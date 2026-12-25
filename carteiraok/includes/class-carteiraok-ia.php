@@ -91,7 +91,7 @@ class Carteiraok_IA {
 	}
 
 	/** Frase e áudio (modelo leve, rápido e barato) contam num limite; leitura de arquivo, no outro. */
-	const TIPOS_FRASE = array( 'texto', 'audio' );
+	const TIPOS_FRASE = array( 'texto', 'audio', 'conversa' );
 
 	public static function eh_frase( $tipo ) {
 		return in_array( (string) $tipo, self::TIPOS_FRASE, true );
@@ -180,6 +180,59 @@ class Carteiraok_IA {
 			return array( 'status' => 'erro', 'mensagem' => 'Não consegui entender este arquivo. Confira se ele abre normalmente e tente de novo.' );
 		}
 		return array( 'status' => 'ok', 'dados' => $dados );
+	}
+
+	/** Ainda cabe conversa hoje? (mesmo limite das frases) */
+	public static function pode_conversar( $carteira_id ) {
+		$limite = (int) Carteiraok_Util::config( 'ia_frases_dia' );
+		return self::ativa() && ( $limite <= 0 || self::usos_hoje( $carteira_id, true ) < $limite );
+	}
+
+	/**
+	 * Uma rodada de conversa com funções. $conteudos no formato da API; devolve o "content" do modelo como objeto
+	 * (para voltar igual na rodada seguinte) ou WP_Error. Soma os tokens em $uso; quem chama registra no fim.
+	 */
+	public static function conversar( $sistema, array $conteudos, array $funcoes, $timeout, array &$uso ) {
+		$modelo = (string) Carteiraok_Util::config( 'gemini_modelo_pdf' );
+		if ( ! $modelo ) {
+			$esc = self::detectar_modelos();
+			if ( is_wp_error( $esc ) ) {
+				return $esc;
+			}
+			$modelo = $esc['pdf'];
+		}
+		$uso['modelo'] = $modelo;
+		$r = wp_remote_post( self::BASE . '/models/' . rawurlencode( $modelo ) . ':generateContent', array(
+			'timeout' => $timeout,
+			'headers' => array( 'Content-Type' => 'application/json', 'x-goog-api-key' => self::chave() ),
+			'body'    => wp_json_encode( array(
+				'systemInstruction' => array( 'parts' => array( array( 'text' => $sistema ) ) ),
+				'contents'          => $conteudos,
+				'tools'             => array( array( 'functionDeclarations' => $funcoes ) ),
+				'generationConfig'  => array( 'temperature' => 0.2, 'thinkingConfig' => array( 'thinkingLevel' => 'low' ) ),
+			) ),
+		) );
+		if ( is_wp_error( $r ) ) {
+			Carteiraok_Log::aviso( 'IA (conversa): falha de conexão (' . $r->get_error_code() . ').' );
+			return $r;
+		}
+		$codigo = (int) wp_remote_retrieve_response_code( $r );
+		$json   = json_decode( wp_remote_retrieve_body( $r ) );
+		if ( 200 !== $codigo ) {
+			Carteiraok_Log::erro( 'IA (conversa): Gemini HTTP ' . $codigo . ': ' . mb_substr( (string) ( $json->error->message ?? '' ), 0, 200 ) );
+			return new WP_Error( 'ia', 'HTTP ' . $codigo );
+		}
+		foreach ( array( 'promptTokenCount', 'candidatesTokenCount', 'thoughtsTokenCount' ) as $k ) {
+			$uso[ $k ] = (int) ( $uso[ $k ] ?? 0 ) + (int) ( $json->usageMetadata->$k ?? 0 );
+		}
+		$c = $json->candidates[0]->content ?? null;
+		return $c && ! empty( $c->parts ) ? $c : new WP_Error( 'ia', 'resposta vazia' );
+	}
+
+	public static function registrar_conversa( $carteira_id, $user_id, array $uso, $segundos ) {
+		if ( ! empty( $uso['promptTokenCount'] ) ) {
+			self::registrar( $carteira_id, $user_id, 'conversa', $uso['modelo'], $uso, $segundos );
+		}
 	}
 
 	private static function registrar( $carteira_id, $user_id, $tipo, $modelo, array $uso, $segundos ) {

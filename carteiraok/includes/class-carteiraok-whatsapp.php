@@ -86,7 +86,19 @@ class Carteiraok_WhatsApp {
 		return ( 10 === strlen( $d ) || 11 === strlen( $d ) ) ? '55' . $d : $d;
 	}
 
-	public static function enviar_texto( $para, $texto ) {
+	/** Pessoa com quem o robô está conversando agora: o que ele responde entra na memória da conversa. */
+	private static $falando = array( 0, '' );
+
+	private static function lembrar_resposta( $para, $texto ) {
+		if ( self::$falando[0] && preg_replace( '/\D/', '', (string) $para ) === self::$falando[1] ) {
+			Carteiraok_Assistente::anotar( self::$falando[0], 'robo', $texto );
+		}
+	}
+
+	public static function enviar_texto( $para, $texto, $lembrar = true ) {
+		if ( $lembrar ) {
+			self::lembrar_resposta( $para, $texto );
+		}
 		$r = self::chamar( 'POST', rawurlencode( Carteiraok_Util::config( 'whatsapp_phone_id' ) ) . '/messages', array(
 			'messaging_product' => 'whatsapp',
 			'to'                => preg_replace( '/\D/', '', (string) $para ),
@@ -101,6 +113,7 @@ class Carteiraok_WhatsApp {
 
 	/** Texto com até 3 botões (id => título de até 20 caracteres). */
 	public static function enviar_botoes( $para, $texto, array $botoes ) {
+		self::lembrar_resposta( $para, $texto );
 		$lista = array();
 		foreach ( array_slice( $botoes, 0, 3, true ) as $id => $titulo ) {
 			$lista[] = array( 'type' => 'reply', 'reply' => array( 'id' => (string) $id, 'title' => mb_substr( (string) $titulo, 0, 20 ) ) );
@@ -116,7 +129,7 @@ class Carteiraok_WhatsApp {
 			),
 		) );
 		if ( is_wp_error( $r ) ) {
-			return self::enviar_texto( $para, $texto ); // sem botões, ao menos a mensagem chega
+			return self::enviar_texto( $para, $texto, false ); // sem botões, ao menos a mensagem chega
 		}
 		return $r;
 	}
@@ -290,12 +303,16 @@ class Carteiraok_WhatsApp {
 		// O número exato que a Meta usa para essa pessoa (com 55, e às vezes sem o 9): é para ele que mandamos depois.
 		update_user_meta( $uid, self::META_ID, preg_replace( '/\D/', '', (string) $de ) );
 
+		self::$falando = array( $uid, $de );
+
 		if ( 'interactive' === $tipo || 'button' === $tipo ) {
+			Carteiraok_Assistente::anotar( $uid, 'pessoa', '(tocou em) ' . (string) ( $m['interactive']['button_reply']['title'] ?? ( $m['interactive']['list_reply']['title'] ?? ( $m['button']['text'] ?? '' ) ) ) );
 			$id = (string) ( $m['interactive']['button_reply']['id'] ?? ( $m['interactive']['list_reply']['id'] ?? ( $m['button']['payload'] ?? '' ) ) );
 			self::botao( $de, $cid, $uid, $id );
 			return;
 		}
 		if ( 'document' === $tipo || 'image' === $tipo ) {
+			Carteiraok_Assistente::anotar( $uid, 'pessoa', '(mandou ' . ( 'image' === $tipo ? 'uma foto' : 'um arquivo' ) . ') ' . (string) ( $m[ $tipo ]['caption'] ?? '' ) );
 			self::arquivo( $de, $cid, $uid, (array) $m[ $tipo ] );
 			return;
 		}
@@ -311,7 +328,8 @@ class Carteiraok_WhatsApp {
 		if ( 'text' === $tipo ) {
 			$texto = trim( (string) ( $m['text']['body'] ?? '' ) );
 			$norm  = remove_accents( mb_strtolower( $texto ) );
-			if ( preg_match( '/^(resumo|saldo|extrato|como estou|quanto gastei)\b/', $norm ) ) {
+			Carteiraok_Assistente::anotar( $uid, 'pessoa', $texto );
+			if ( preg_match( '/^(resumo|extrato|como estou|quanto gastei)( (do|deste|este|esse|no) mes)?\W*$/', $norm ) ) {
 				self::enviar_texto( $de, Carteiraok_Rapido::resumo_texto( $cid ) );
 				return;
 			}
@@ -389,6 +407,8 @@ class Carteiraok_WhatsApp {
 			. "📄 *Foto ou PDF:* fatura do cartão, nota fiscal, comprovante de Pix ou extrato do banco\n"
 			. "💸 *Paguei / recebi:* \"paguei a luz 180\", \"recebi o salário\": se a conta já estava prevista, eu marco como paga em vez de lançar de novo (e pergunto por onde foi, se você não disser)\n"
 			. "↔️ *Transferir:* \"transferi 500 do itaú pro nubank\", \"saquei 200 do itaú\" (só muda o saldo das contas)\n"
+			. "🔎 *Perguntar:* \"quanto gastei com mercado este mês?\", \"qual a fatura do nubank?\", \"quanto tenho no itaú?\"\n"
+			. "✏️ *Corrigir:* \"não, foi no inter\", \"era em 4x\", \"apaga a última\" (eu lembro do que a gente acabou de falar)\n"
 			. "☀️ *bom dia:* o que vence hoje e amanhã (todo dia de manhã eu também aviso sozinho)\n"
 			. "📊 *resumo:* como está o mês\n"
 			. "🎯 *orçamento:* quanto ainda pode gastar em cada categoria\n\n"
@@ -398,10 +418,26 @@ class Carteiraok_WhatsApp {
 
 	/** Texto ou áudio → lança na hora → botão Desfazer. */
 	private static function frase( $de, $cid, $uid, $texto, $audio = null, $quitar = null, $antes = '' ) {
-		$r = Carteiraok_Rapido::interpretar( $cid, $uid, $texto, $audio, $antes );
+		$r = Carteiraok_Rapido::interpretar( $cid, $uid, $texto, $audio, $antes, Carteiraok_Assistente::historico( $uid, ! $audio ) );
 		if ( is_wp_error( $r ) ) {
 			self::enviar_texto( $de, $r->get_error_message() );
 			return;
+		}
+		if ( $r['transcricao'] && $audio ) {
+			Carteiraok_Assistente::anotar( $uid, 'pessoa', $r['transcricao'] );
+		}
+		// Pergunta, correção ou algo que o caminho rápido não resolveu: conversa com contexto e funções.
+		// O menu de ajuda só sai para quem pediu: "ajuda" dita pela IA para outra coisa também vai para a conversa.
+		$menu = 'ajuda' === $r['intencao'] && preg_match( '/\b(ajuda|menu|o que (voce|vc|tu) (sabe|faz|consegue|pode)|como (voce |vc )?funciona)\b/', remove_accents( mb_strtolower( (string) $texto . ' ' . $r['transcricao'] ) ) );
+		if ( in_array( $r['intencao'], array( 'consultar', 'corrigir', 'outro' ), true ) || ( 'ajuda' === $r['intencao'] && ! $menu ) || ( ! $r['lancamentos'] && 'lancar' === $r['intencao'] && ! $r['pergunta'] ) ) {
+			$dito = $audio ? $r['transcricao'] : $texto;
+			if ( '' !== $dito && Carteiraok_Assistente::responder( $de, $cid, $uid, $dito, $audio ? '🎤 "' . $dito . "\"\n\n" : '' ) ) {
+				return;
+			}
+			if ( in_array( $r['intencao'], array( 'consultar', 'corrigir' ), true ) ) {
+				self::enviar_texto( $de, 'Não consegui ver isso agora. Tente de novo em alguns minutos ou abra o painel: ' . Carteiraok_Painel::url() );
+				return;
+			}
 		}
 		// Só guarda regra nova se a pessoa respondeu a uma dúvida nossa ou pediu ("aprenda...").
 		$fala         = remove_accents( mb_strtolower( trim( (string) $texto ) ?: (string) $r['transcricao'] ) );
@@ -503,7 +539,7 @@ class Carteiraok_WhatsApp {
 			}
 		}
 		$eco = $r['transcricao'] ? '🎤 "' . $r['transcricao'] . "\"\n\n" : '';
-		if ( count( array_unique( array_filter( array_column( $novos, 'forma' ) ) ) ) > 1 ) {
+		if ( count( array_unique( array_filter( array_column( $novos, 'forma' ) ) ) ) > 1 && 1 === count( array_unique( array_map( 'mb_strtolower', array_column( $novos, 'descricao' ) ) ) ) ) {
 			$soma  = array_sum( array_column( $novos, 'valor' ) );
 			$eco  .= '🧾 Uma compra paga de ' . count( $novos ) . ' jeitos, total ' . Carteiraok_Util::moeda( $soma ) . ".\n";
 		}
@@ -671,6 +707,7 @@ class Carteiraok_WhatsApp {
 
 	/** Lista de opções (até 10): id => [título até 24, descrição até 72]. */
 	public static function enviar_lista( $para, $texto, $botao, array $opcoes ) {
+		self::lembrar_resposta( $para, $texto );
 		$linhas = array();
 		foreach ( array_slice( $opcoes, 0, 10, true ) as $id => $o ) {
 			$l = array( 'id' => (string) $id, 'title' => mb_substr( (string) $o[0], 0, 24 ) );
@@ -694,7 +731,7 @@ class Carteiraok_WhatsApp {
 		) );
 		if ( is_wp_error( $r ) ) {
 			Carteiraok_Log::aviso( 'WhatsApp: lista não saiu (' . $r->get_error_message() . ').' );
-			return self::enviar_texto( $para, $texto . "\n\nMarque como paga no painel: " . Carteiraok_Painel::url() );
+			return self::enviar_texto( $para, $texto . "\n\nMarque como paga no painel: " . Carteiraok_Painel::url(), false );
 		}
 		return $r;
 	}
@@ -1018,6 +1055,10 @@ class Carteiraok_WhatsApp {
 			self::processar( $de, $cid, $uid, $r, false );
 			return;
 		}
+		if ( 'apgsim' === $acao || 'apgnao' === $acao ) {
+			Carteiraok_Assistente::botao_apagar( $de, $cid, $uid, $acao, $arg );
+			return;
+		}
 		if ( 'esq' === $acao ) {
 			Carteiraok_Categorias::apagar_nota( $cid, (int) $arg );
 			self::enviar_texto( $de, '🧽 Esqueci essa regra.' );
@@ -1147,6 +1188,13 @@ class Carteiraok_WhatsApp {
 			if ( ! is_array( $d ) || (int) $d['cid'] !== $cid ) {
 				self::enviar_texto( $de, 'Não dá mais para desfazer por aqui. Apague no painel: ' . Carteiraok_Painel::url() );
 				return;
+			}
+			if ( ! empty( $d['assistente'] ) ) {
+				$ok = Carteiraok_Assistente::desfazer( $cid, $d );
+				if ( is_wp_error( $ok ) ) {
+					self::enviar_texto( $de, $ok->get_error_message() );
+					return;
+				}
 			}
 			foreach ( (array) $d['ids'] as $lid ) {
 				Carteiraok_Lancamentos::apagar( $cid, (int) $lid );
